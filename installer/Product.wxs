@@ -15,7 +15,7 @@
 
   <Package
     Name="EduFocus"
-    Manufacturer="ThanhTrunggDEV"
+    Manufacturer="Đào Duy Hưng &amp; Nguyễn Trường Giang"
     Version="$(Version)"
     UpgradeCode="E3A4B2C1-9F8D-4E7A-B3C2-1A2B3C4D5E6F"
     Language="1033"

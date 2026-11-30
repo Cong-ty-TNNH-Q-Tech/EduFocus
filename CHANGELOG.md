@@ -7,6 +7,19 @@ và dự án tuân theo [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [2.4.1] - 2026-11-30
+
+### Changed (Installer)
+
+- **Đổi tên publisher trong Apps & Features:** MSI `Manufacturer` đổi từ `ThanhTrunggDEV` thành
+  `Đào Duy Hưng & Nguyễn Trường Giang` (hai tác giả trong mục About của ứng dụng). `UpgradeCode`,
+  đường dẫn cài đặt và registry key giữ nguyên nên bản cũ vẫn nâng cấp bình thường.
+
+### Breaking changes
+
+- Không có. Chỉ thay đổi metadata hiển thị của MSI; `UpgradeCode`, phạm vi per-machine và đường dẫn
+  `%ProgramFiles%\EduFocus` không đổi.
+
 ## [2.4.0] - 2026-11-30
 
 ### Changed (Thông báo - mỗi cảnh báo một push)
