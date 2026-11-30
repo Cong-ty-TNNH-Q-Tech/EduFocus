@@ -12,16 +12,15 @@ public sealed record PlannedNotification(
 
 public static class NotificationPlanner
 {
-    public const int AttentionWindowMinutes = 15;
     public const int MaxDedupeKeyLength = 160;
 
-    public static PlannedNotification? ForAlert(ValidatedSyncEvent validated, DateTimeOffset occurredAtUtc) =>
+    public static PlannedNotification? ForAlert(ValidatedSyncEvent validated, string clientEventId) =>
         validated.Type switch
         {
-            SyncEventType.AttentionAlert => Attention(validated.AttentionAlert!, occurredAtUtc),
-            SyncEventType.ProtectionOff => ProtectionOff(validated.ProtectionOff!, occurredAtUtc),
-            SyncEventType.SecurityAlert => SecurityAlert(validated.SecurityAlert!, occurredAtUtc),
-            SyncEventType.BlockedAttempt => BlockedAttempt(validated.BlockedAttempt!, occurredAtUtc),
+            SyncEventType.AttentionAlert => Attention(validated.AttentionAlert!, clientEventId),
+            SyncEventType.ProtectionOff => ProtectionOff(validated.ProtectionOff!, clientEventId),
+            SyncEventType.SecurityAlert => SecurityAlert(validated.SecurityAlert!, clientEventId),
+            SyncEventType.BlockedAttempt => BlockedAttempt(validated.BlockedAttempt!, clientEventId),
             _ => null,
         };
 
@@ -31,51 +30,33 @@ public static class NotificationPlanner
             Truncate($"daily_summary:{localDate:yyyyMMdd}"),
             localDate);
 
-    private static PlannedNotification Attention(AttentionAlertPayload payload, DateTimeOffset occurredAtUtc)
-    {
-        var window = FloorUtc(occurredAtUtc, TimeSpan.FromMinutes(AttentionWindowMinutes));
-        return new(
+    private static PlannedNotification Attention(AttentionAlertPayload payload, string clientEventId) =>
+        new(
             NotificationCategory.AttentionAlert,
-            Truncate($"attention_alert:{ContractName(payload.Kind)}:{window:yyyyMMddHHmm}"),
+            Truncate($"attention_alert:{ContractName(payload.Kind)}:{clientEventId}"),
             payload.LocalDate);
-    }
 
     private static PlannedNotification ProtectionOff(
         ProtectionOffPayload payload,
-        DateTimeOffset occurredAtUtc)
-    {
-        var window = FloorUtc(occurredAtUtc, TimeSpan.FromHours(1));
-        return new(
+        string clientEventId) =>
+        new(
             NotificationCategory.ProtectionOff,
-            Truncate($"protection_off:{ContractName(payload.Source)}:{window:yyyyMMddHH}"),
+            Truncate($"protection_off:{ContractName(payload.Source)}:{clientEventId}"),
             payload.LocalDate);
-    }
 
-    private static PlannedNotification SecurityAlert(SecurityAlertPayload payload, DateTimeOffset occurredAtUtc)
-    {
-        var window = FloorUtc(occurredAtUtc, TimeSpan.FromHours(1));
-        return new(
+    private static PlannedNotification SecurityAlert(SecurityAlertPayload payload, string clientEventId) =>
+        new(
             NotificationCategory.SecurityAlert,
-            Truncate($"security_alert:{ContractName(payload.Kind)}:{window:yyyyMMddHH}"),
+            Truncate($"security_alert:{ContractName(payload.Kind)}:{clientEventId}"),
             payload.LocalDate);
-    }
 
     private static PlannedNotification BlockedAttempt(
         BlockedAttemptPayload payload,
-        DateTimeOffset occurredAtUtc)
-    {
-        var window = FloorUtc(occurredAtUtc, TimeSpan.FromMinutes(AttentionWindowMinutes));
-        return new(
+        string clientEventId) =>
+        new(
             NotificationCategory.BlockedAttempt,
-            Truncate($"blocked_attempt:{window:yyyyMMddHHmm}"),
+            Truncate($"blocked_attempt:{clientEventId}"),
             payload.LocalDate);
-    }
-
-    private static DateTimeOffset FloorUtc(DateTimeOffset value, TimeSpan window)
-    {
-        var ticks = value.UtcTicks - (value.UtcTicks % window.Ticks);
-        return new DateTimeOffset(ticks, TimeSpan.Zero);
-    }
 
     private static string Truncate(string key) =>
         key.Length <= MaxDedupeKeyLength ? key : key[..MaxDedupeKeyLength];

@@ -1126,10 +1126,10 @@ EduFocus.WPF ──(opt-in, token efd_)──► EduFocus Cloud API ──(Web P
 - **Kích hoạt:** chỉ sau khi phụ huynh xác thực PIN, đọc privacy notice bản 2.1 và ghép nối thành
   công; trạng thái lưu trong `AppSettings` cùng token (bảo vệ DPAPI) và có thể ngắt bất kỳ lúc nào.
 - **Sự kiện rời máy:** `daily_summary` (tổng hợp ngày, latest-wins), `attention_alert` (distracted/
-  absent ≥ 5 phút), `protection_off` (chỉ khi phụ huynh chủ động tắt/thoát), `security_alert`
-  (`clock_jump` từ audit `TamperDetected`), `blocked_attempt` (lượt truy cập web bị chặn, chỉ ngày địa
-  phương, tối đa 1 lần/15 phút). Không gửi URL, domain, window title, app name, sample thô, dữ liệu
-  camera, PIN hay recovery code.
+  absent ≥ 5 phút, mỗi observation sau ngưỡng), `protection_off` (chỉ khi phụ huynh chủ động
+  tắt/thoát), `security_alert` (`clock_jump` từ audit `TamperDetected`), `blocked_attempt` (mỗi lượt
+  truy cập web bị chặn, chỉ ngày địa phương). Không gửi URL, domain, window title, app name, sample
+  thô, dữ liệu camera, PIN hay recovery code.
 - **Outbox:** bảng SQLite riêng, `ClientEventId` UUID, ingest idempotent, retry backoff 1 → 60 phút,
   giới hạn 5.000 sự kiện/7 ngày; xóa cục bộ sau khi server xác nhận.
 - **Pairing:** mã 8 ký tự Crockford base32 hết hạn 10 phút (server lưu hash) hoặc QR; token đục

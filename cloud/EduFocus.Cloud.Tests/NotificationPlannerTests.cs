@@ -11,7 +11,7 @@ public sealed class NotificationPlannerTests
     private static readonly DateOnly LocalDate = new(2026, 11, 17);
 
     [Fact]
-    public void Attention_alerts_dedupe_within_fifteen_minute_windows()
+    public void Attention_alerts_get_one_dedupe_key_per_event()
     {
         var alert = new AttentionAlertPayload(
             AttentionAlertKind.Distracted,
@@ -22,19 +22,31 @@ public sealed class NotificationPlannerTests
             SyncEventType.AttentionAlert,
             AttentionAlert: alert);
 
-        var first = NotificationPlanner.ForAlert(
-            validated, DateTimeOffset.Parse("2026-11-17T10:01:00Z"));
-        var sameWindow = NotificationPlanner.ForAlert(
-            validated, DateTimeOffset.Parse("2026-11-17T10:14:59Z"));
-        var nextWindow = NotificationPlanner.ForAlert(
-            validated, DateTimeOffset.Parse("2026-11-17T10:15:00Z"));
+        var first = NotificationPlanner.ForAlert(validated, "event-1");
+        var second = NotificationPlanner.ForAlert(validated, "event-2");
 
         Assert.NotNull(first);
-        Assert.Equal("attention_alert:distracted:202611171000", first.DedupeKey);
-        Assert.Equal(first.DedupeKey, sameWindow!.DedupeKey);
-        Assert.NotEqual(first.DedupeKey, nextWindow!.DedupeKey);
+        Assert.Equal("attention_alert:distracted:event-1", first.DedupeKey);
+        Assert.NotEqual(first.DedupeKey, second!.DedupeKey);
         Assert.Equal(NotificationCategory.AttentionAlert, first.Category);
         Assert.Equal(LocalDate, first.LocalDate);
+    }
+
+    [Fact]
+    public void Same_event_id_still_maps_to_the_same_dedupe_key()
+    {
+        var validated = new ValidatedSyncEvent(
+            SyncEventType.AttentionAlert,
+            AttentionAlert: new AttentionAlertPayload(
+                AttentionAlertKind.Distracted,
+                LocalDate,
+                DateTimeOffset.Parse("2026-11-17T10:00:00Z"),
+                360));
+
+        var first = NotificationPlanner.ForAlert(validated, "event-1");
+        var replay = NotificationPlanner.ForAlert(validated, "event-1");
+
+        Assert.Equal(first!.DedupeKey, replay!.DedupeKey);
     }
 
     [Fact]
@@ -46,69 +58,62 @@ public sealed class NotificationPlannerTests
                 SyncEventType.AttentionAlert,
                 AttentionAlert: new AttentionAlertPayload(
                     AttentionAlertKind.Distracted, LocalDate, occurredAt, 360)),
-            occurredAt);
+            "event-1");
         var absent = NotificationPlanner.ForAlert(
             new ValidatedSyncEvent(
                 SyncEventType.AttentionAlert,
                 AttentionAlert: new AttentionAlertPayload(
                     AttentionAlertKind.Absent, LocalDate, occurredAt, 360)),
-            occurredAt);
+            "event-1");
 
         Assert.NotEqual(distracted!.DedupeKey, absent!.DedupeKey);
     }
 
     [Fact]
-    public void Protection_off_dedupes_per_source_and_hour()
+    public void Protection_off_keys_include_source_and_event()
     {
-        var validated = new ValidatedSyncEvent(
+        var parent = new ValidatedSyncEvent(
             SyncEventType.ProtectionOff,
             ProtectionOff: new ProtectionOffPayload(ProtectionOffSource.Parent, LocalDate));
+        var schedule = new ValidatedSyncEvent(
+            SyncEventType.ProtectionOff,
+            ProtectionOff: new ProtectionOffPayload(ProtectionOffSource.Schedule, LocalDate));
 
-        var first = NotificationPlanner.ForAlert(
-            validated, DateTimeOffset.Parse("2026-11-17T10:01:00Z"));
-        var sameHour = NotificationPlanner.ForAlert(
-            validated, DateTimeOffset.Parse("2026-11-17T10:59:00Z"));
-        var nextHour = NotificationPlanner.ForAlert(
-            validated, DateTimeOffset.Parse("2026-11-17T11:00:00Z"));
+        var first = NotificationPlanner.ForAlert(parent, "event-1");
+        var second = NotificationPlanner.ForAlert(parent, "event-2");
+        var otherSource = NotificationPlanner.ForAlert(schedule, "event-1");
 
-        Assert.Equal("protection_off:parent:2026111710", first!.DedupeKey);
-        Assert.Equal(first.DedupeKey, sameHour!.DedupeKey);
-        Assert.NotEqual(first.DedupeKey, nextHour!.DedupeKey);
+        Assert.Equal("protection_off:parent:event-1", first!.DedupeKey);
+        Assert.NotEqual(first.DedupeKey, second!.DedupeKey);
+        Assert.NotEqual(first.DedupeKey, otherSource!.DedupeKey);
     }
 
     [Fact]
-    public void Security_alerts_dedupe_per_kind_and_hour()
+    public void Security_alert_keys_include_kind_and_event()
     {
         var validated = new ValidatedSyncEvent(
             SyncEventType.SecurityAlert,
             SecurityAlert: new SecurityAlertPayload(SecurityAlertKind.ClockJump, LocalDate));
 
-        var first = NotificationPlanner.ForAlert(
-            validated, DateTimeOffset.Parse("2026-11-17T10:01:00Z"));
-        var sameHour = NotificationPlanner.ForAlert(
-            validated, DateTimeOffset.Parse("2026-11-17T10:59:00Z"));
+        var first = NotificationPlanner.ForAlert(validated, "event-1");
+        var second = NotificationPlanner.ForAlert(validated, "event-2");
 
-        Assert.Equal("security_alert:clock_jump:2026111710", first!.DedupeKey);
-        Assert.Equal(first.DedupeKey, sameHour!.DedupeKey);
+        Assert.Equal("security_alert:clock_jump:event-1", first!.DedupeKey);
+        Assert.NotEqual(first.DedupeKey, second!.DedupeKey);
     }
 
     [Fact]
-    public void Blocked_attempts_dedupe_within_fifteen_minute_windows()
+    public void Blocked_attempts_get_one_dedupe_key_per_event()
     {
         var validated = new ValidatedSyncEvent(
             SyncEventType.BlockedAttempt,
             BlockedAttempt: new BlockedAttemptPayload(LocalDate));
 
-        var first = NotificationPlanner.ForAlert(
-            validated, DateTimeOffset.Parse("2026-11-17T10:01:00Z"));
-        var sameWindow = NotificationPlanner.ForAlert(
-            validated, DateTimeOffset.Parse("2026-11-17T10:14:59Z"));
-        var nextWindow = NotificationPlanner.ForAlert(
-            validated, DateTimeOffset.Parse("2026-11-17T10:15:00Z"));
+        var first = NotificationPlanner.ForAlert(validated, "event-1");
+        var second = NotificationPlanner.ForAlert(validated, "event-2");
 
-        Assert.Equal("blocked_attempt:202611171000", first!.DedupeKey);
-        Assert.Equal(first.DedupeKey, sameWindow!.DedupeKey);
-        Assert.NotEqual(first.DedupeKey, nextWindow!.DedupeKey);
+        Assert.Equal("blocked_attempt:event-1", first!.DedupeKey);
+        Assert.NotEqual(first.DedupeKey, second!.DedupeKey);
         Assert.Equal(NotificationCategory.BlockedAttempt, first.Category);
         Assert.Equal(LocalDate, first.LocalDate);
     }
@@ -131,6 +136,6 @@ public sealed class NotificationPlannerTests
             DailySummary: new DailySummaryPayload(
                 LocalDate, null, DateTimeOffset.UtcNow, 1, 60, 60, 0, 0, 60, 60, 60, 0, 0, 0, 0, 100, 100));
 
-        Assert.Null(NotificationPlanner.ForAlert(validated, DateTimeOffset.UtcNow));
+        Assert.Null(NotificationPlanner.ForAlert(validated, "summary-1"));
     }
 }

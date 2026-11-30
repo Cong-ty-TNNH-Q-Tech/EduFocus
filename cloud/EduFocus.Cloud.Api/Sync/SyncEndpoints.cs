@@ -226,7 +226,7 @@ public static class SyncEndpoints
         if (validation.Value!.Type != ContractEventType.DailySummary)
         {
             notificationPlanned = await PlanAlertNotificationAsync(
-                db, family.Id, validation.Value!, dto.OccurredAtUtc, now, cancellationToken);
+                db, family.Id, clientEventId, validation.Value!, now, cancellationToken);
         }
 
         await CompleteEventAsync(db, entity, SyncEventStatus.Processed, now, cancellationToken);
@@ -238,12 +238,12 @@ public static class SyncEndpoints
     private static async Task<bool> PlanAlertNotificationAsync(
         CloudDbContext db,
         Guid familyId,
+        string clientEventId,
         ValidatedSyncEvent validated,
-        DateTimeOffset occurredAtUtc,
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        var planned = NotificationPlanner.ForAlert(validated, occurredAtUtc);
+        var planned = NotificationPlanner.ForAlert(validated, clientEventId);
         if (planned is null)
         {
             return false;

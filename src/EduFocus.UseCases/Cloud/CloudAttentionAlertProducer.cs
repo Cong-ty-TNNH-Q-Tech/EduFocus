@@ -9,16 +9,15 @@ namespace EduFocus.UseCases.Cloud;
 
 /// <summary>
 /// Turns sustained Distracted/Absent streaks into parent alerts (#88). The
-/// first alert needs five continuous minutes, later updates are throttled to
-/// one per fifteen minutes, and any state change or monitoring pause restarts
-/// the streak. Only the state and its duration are used; frames and images are
-/// never touched, and Focused, Drowsy, CameraUnavailable and inference errors
-/// never alert.
+/// first alert needs five continuous minutes and every later observation is
+/// queued without throttling, while any state change or monitoring pause
+/// restarts the streak. Only the state and its duration are used; frames and
+/// images are never touched, and Focused, Drowsy, CameraUnavailable and
+/// inference errors never alert.
 /// </summary>
 public sealed class CloudAttentionAlertProducer : IAttentionStateObserver
 {
     public static readonly TimeSpan MinimumAlertDuration = TimeSpan.FromMinutes(5);
-    public static readonly TimeSpan UpdateInterval = TimeSpan.FromMinutes(15);
 
     private readonly ICloudEventSink _sink;
     private readonly IAppLogger _logger;
@@ -27,7 +26,6 @@ public sealed class CloudAttentionAlertProducer : IAttentionStateObserver
 
     private AttentionState? _currentState;
     private DateTimeOffset _stateStartedAtUtc;
-    private DateTimeOffset? _lastAlertAtUtc;
 
     public CloudAttentionAlertProducer(
         ICloudEventSink sink,
@@ -57,7 +55,6 @@ public sealed class CloudAttentionAlertProducer : IAttentionStateObserver
             {
                 _currentState = state;
                 _stateStartedAtUtc = observedAtUtc;
-                _lastAlertAtUtc = null;
                 return;
             }
 
@@ -67,10 +64,7 @@ public sealed class CloudAttentionAlertProducer : IAttentionStateObserver
             var duration = observedAtUtc - _stateStartedAtUtc;
             if (duration < MinimumAlertDuration)
                 return;
-            if (_lastAlertAtUtc is { } last && observedAtUtc - last < UpdateInterval)
-                return;
 
-            _lastAlertAtUtc = observedAtUtc;
             alert = new Alert(state.Value, _stateStartedAtUtc, (int)duration.TotalSeconds);
         }
 
@@ -107,7 +101,6 @@ public sealed class CloudAttentionAlertProducer : IAttentionStateObserver
     {
         _currentState = null;
         _stateStartedAtUtc = default;
-        _lastAlertAtUtc = null;
     }
 
     private sealed record Alert(AttentionState State, DateTimeOffset StateStartedAtUtc, int DurationSeconds);

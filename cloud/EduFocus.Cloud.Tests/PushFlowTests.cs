@@ -341,7 +341,7 @@ public sealed class PushFlowTests
     }
 
     [Fact]
-    public async Task Duplicate_alerts_within_window_create_single_notification()
+    public async Task Alerts_in_same_window_create_one_notification_per_event()
     {
         var connectionString = TestConnectionString();
         if (connectionString is null)
@@ -357,6 +357,7 @@ public sealed class PushFlowTests
         using var desktop = CreateClient(factory, paired.DesktopToken);
         using var mobile = CreateClient(factory, paired.MobileToken);
         await PutPreferencesAsync(mobile, Preferences(quietStart: 0, quietEnd: 0));
+        await RegisterAsync(mobile);
 
         var windowStart = FloorToQuarterHour(DateTimeOffset.UtcNow.AddMinutes(-30));
         var results = await IngestAsync(
@@ -365,10 +366,18 @@ public sealed class PushFlowTests
             AttentionAlert("alert-2", windowStart.AddMinutes(2)));
         Assert.All(results, result => Assert.Equal(SyncEventResultStatus.Applied, result.Status));
 
+        await DispatchAsync(factory);
+
         await using var db = CreateContext(connectionString);
-        var notification = await db.Notifications.AsNoTracking().SingleAsync();
-        Assert.Equal(NotificationCategory.AttentionAlert, notification.Category);
+        var notifications = await db.Notifications.AsNoTracking().ToListAsync();
+        Assert.Equal(2, notifications.Count);
+        Assert.All(notifications, notification =>
+        {
+            Assert.Equal(NotificationCategory.AttentionAlert, notification.Category);
+            Assert.Equal(NotificationStatus.Sent, notification.Status);
+        });
         Assert.Equal(2, await db.SyncEvents.CountAsync());
+        Assert.Equal(2, fake.Messages.Count);
     }
 
     [Fact]

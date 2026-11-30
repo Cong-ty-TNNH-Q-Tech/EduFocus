@@ -76,11 +76,12 @@ khung hình/ảnh/video, PIN, mã khôi phục, hash PIN, ghi chú phụ huynh.
   retry backoff 1 → 60 phút, tối đa 5.000 sự kiện/7 ngày.
 - `daily_summary` dùng upsert **latest-wins** theo `(family, device, localDate)` với
   `generatedAtUtc` để bản mới hơn thay bản cũ.
-- `attention_alert` chỉ phát khi trạng thái kéo dài ≥ 5 phút, tối đa 1 thông báo/15 phút/loại.
+- `attention_alert` chỉ phát khi trạng thái kéo dài ≥ 5 phút; sau đó mỗi observation (~1 giây) tạo một
+  thông báo cho đến khi trạng thái đổi hoặc monitoring dừng.
 - `protection_off` chỉ phát khi phụ huynh chủ động tắt hoặc thoát bằng PIN; **không** phát khi lịch
   tự tắt/thay đổi.
-- `blocked_attempt` chỉ phát cho lượt truy cập web bị chặn (không gồm chặn ứng dụng), tối đa 1 lần/15
-  phút; payload chỉ có ngày địa phương.
+- `blocked_attempt` chỉ phát cho lượt truy cập web bị chặn (không gồm chặn ứng dụng), một sự kiện cho
+  mỗi attempt mới; payload chỉ có ngày địa phương.
 - Quiet hours mặc định 22:00–06:00 theo múi giờ gia đình; tóm tắt ngày mặc định 20:30. Cả hai
   chỉnh được trên app phụ huynh.
 - Payload push chỉ gồm mã loại/ngày/mã thông báo, được mã hóa RFC8291 bằng khóa do app tạo trước khi

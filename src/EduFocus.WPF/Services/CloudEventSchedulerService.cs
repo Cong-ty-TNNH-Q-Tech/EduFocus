@@ -7,7 +7,7 @@ namespace EduFocus.WPF.Services;
 
 /// <summary>
 /// Drives the cloud producers: the daily summary while protection is on and the
-/// tamper scan every 30 minutes, plus a one-minute blocked-attempt watcher so
+/// tamper scan every 30 minutes, plus a five-second blocked-attempt watcher so
 /// web blocks reach the parent quickly. Cloud outages surface as warnings only,
 /// so the timers must keep running and never throw into the dispatcher.
 /// </summary>

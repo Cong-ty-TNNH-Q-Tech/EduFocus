@@ -286,7 +286,7 @@ public sealed class SyncIngestTests
     }
 
     [Fact]
-    public async Task Blocked_attempt_events_queue_one_deduplicated_notification()
+    public async Task Blocked_attempt_events_queue_one_notification_each()
     {
         var connectionString = Environment.GetEnvironmentVariable(TestDbVariable);
         if (string.IsNullOrWhiteSpace(connectionString))
@@ -319,10 +319,15 @@ public sealed class SyncIngestTests
         Assert.Equal(SyncEventResultStatus.Applied, second[0].Status);
 
         await using var db = CreateContext(connectionString);
-        var notification = await db.Notifications.AsNoTracking().SingleAsync();
-        Assert.Equal(NotificationCategory.BlockedAttempt, notification.Category);
-        Assert.Equal(NotificationStatus.Pending, notification.Status);
-        Assert.StartsWith("blocked_attempt:", notification.DedupeKey);
+        var notifications = await db.Notifications.AsNoTracking().ToListAsync();
+        Assert.Equal(2, notifications.Count);
+        Assert.All(notifications, notification =>
+        {
+            Assert.Equal(NotificationCategory.BlockedAttempt, notification.Category);
+            Assert.Equal(NotificationStatus.Pending, notification.Status);
+            Assert.StartsWith("blocked_attempt:", notification.DedupeKey);
+        });
+        Assert.Equal(2, notifications.Select(n => n.DedupeKey).Distinct().Count());
     }
 
     private static async Task<IReadOnlyList<SyncEventResult>> PostBatchAsync(

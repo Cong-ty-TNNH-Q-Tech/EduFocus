@@ -68,24 +68,24 @@ public sealed class CloudBlockedAttemptProducerTests
     }
 
     [Fact]
-    public async Task Alerts_are_throttled_to_one_per_fifteen_minutes()
+    public async Task Each_new_attempt_queues_an_alert()
     {
         var harness = new Harness();
         await harness.Producer.TryPublishAsync();
 
         harness.Attempts.LatestCreatedAtUtc = Now.UtcDateTime.AddMinutes(1);
         harness.Time.Advance(TimeSpan.FromMinutes(1));
-        await harness.Producer.TryPublishAsync();
+        (await harness.Producer.TryPublishAsync()).Should().BeTrue();
 
         harness.Attempts.LatestCreatedAtUtc = Now.UtcDateTime.AddMinutes(2);
         harness.Time.Advance(TimeSpan.FromMinutes(5));
-        (await harness.Producer.TryPublishAsync()).Should().BeFalse();
+        (await harness.Producer.TryPublishAsync()).Should().BeTrue();
 
         harness.Attempts.LatestCreatedAtUtc = Now.UtcDateTime.AddMinutes(20);
         harness.Time.Advance(TimeSpan.FromMinutes(10));
         (await harness.Producer.TryPublishAsync()).Should().BeTrue();
 
-        harness.Sink.Enqueued.Should().HaveCount(2);
+        harness.Sink.Enqueued.Should().HaveCount(3);
     }
 
     [Fact]

@@ -8,22 +8,19 @@ namespace EduFocus.UseCases.Cloud;
 
 /// <summary>
 /// Watches the local blocked-attempt log for web blocks and raises one generic
-/// parent alert per <see cref="ThrottleWindow"/> (#88 follow-up). Only the local
-/// date leaves the device; domains, URLs and window titles never reach the
-/// cloud. The first poll only establishes the cursor, so alerts are never
-/// backfilled from attempts that happened before this process started.
+/// parent alert for every new attempt (#88 follow-up). Only the local date
+/// leaves the device; domains, URLs and window titles never reach the cloud.
+/// The first poll only establishes the cursor, so alerts are never backfilled
+/// from attempts that happened before this process started.
 /// </summary>
 public sealed class CloudBlockedAttemptProducer
 {
-    public static readonly TimeSpan ThrottleWindow = TimeSpan.FromMinutes(15);
-
     private readonly IBlockedAttemptRepository _attempts;
     private readonly ICloudEventSink _sink;
     private readonly IAppLogger _logger;
     private readonly TimeProvider _timeProvider;
 
     private DateTime? _cursorUtc;
-    private DateTimeOffset? _lastQueuedAtUtc;
 
     public CloudBlockedAttemptProducer(
         IBlockedAttemptRepository attempts,
@@ -43,9 +40,6 @@ public sealed class CloudBlockedAttemptProducer
         {
             var now = _timeProvider.GetUtcNow();
 
-            if (_lastQueuedAtUtc is { } lastQueuedAt && lastQueuedAt > now)
-                _lastQueuedAtUtc = null;
-
             if (_cursorUtc is { } cursor && cursor > now.UtcDateTime)
                 _cursorUtc = now.UtcDateTime;
 
@@ -63,21 +57,14 @@ public sealed class CloudBlockedAttemptProducer
 
             _cursorUtc = latest;
 
-            if (_lastQueuedAtUtc is { } lastQueued && now - lastQueued < ThrottleWindow)
-                return false;
-
             var attemptAt = new DateTimeOffset(DateTime.SpecifyKind(latest.Value, DateTimeKind.Utc));
             var localDate = DateOnly.FromDateTime(
                 TimeZoneInfo.ConvertTime(attemptAt, _timeProvider.LocalTimeZone).DateTime);
             var payload = JsonSerializer.SerializeToElement(new { localDate });
 
-            var queued = await _sink
+            return await _sink
                 .TryEnqueueAsync(CloudEventTypes.BlockedAttempt, payload, clientEventId: null, cancellationToken)
                 .ConfigureAwait(false);
-            if (queued)
-                _lastQueuedAtUtc = now;
-
-            return queued;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

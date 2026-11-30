@@ -7,6 +7,31 @@ và dự án tuân theo [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [2.4.0] - 2026-11-30
+
+### Changed (Thông báo - mỗi cảnh báo một push)
+
+- **Không còn gộp thông báo theo khoảng thời gian:** backend tạo một `NotificationRecord` riêng cho
+  từng event `attention_alert`, `protection_off`, `security_alert` và `blocked_attempt`; dedupe key
+  dùng `clientEventId` nên chỉ chặn bản ghi trùng khi client retry cùng một event, không gộp các cảnh
+  báo khác nhau trong cùng cửa sổ thời gian. Báo cáo tổng hợp ngày vẫn gửi tối đa một lần/ngày.
+- **Desktop bỏ throttle nhắc nhở và chặn truy cập:** `CloudAttentionAlertProducer` gửi cảnh báo ngay
+  khi trạng thái mất tập trung/vắng mặt kéo dài quá 5 phút và tiếp tục gửi cho mỗi lần quan sát
+  (~1 giây) cho đến khi trạng thái đổi; `CloudBlockedAttemptProducer` gửi cảnh báo cho từng attempt
+  web mới phát hiện ở mỗi chu kỳ poll 5 giây thay vì tối đa một lần/15 phút.
+
+### Fixed (Tài liệu và kiểm thử)
+
+- Cập nhật `docs/cloud-backend.md`, `docs/use_cases.md`, `docs/system_architecture.md`,
+  `docs/ba_document.md` và `ADR-20` theo hành vi mỗi cảnh báo một push; bổ sung test backend cho
+  dedupe theo `clientEventId` và test desktop cho nhịp gửi không throttle.
+
+### Breaking changes
+
+- Không thay đổi schema dữ liệu hay giao thức API. Hành vi gửi push thay đổi có chủ đích: phụ huynh
+  nhận nhiều thông báo hơn (mỗi cảnh báo), cần lưu ý giới hạn outbox 5.000 event/7 ngày và rate limit
+  đồng bộ 60 request/phút.
+
 ## [2.3.0] - 2026-11-26
 
 ### Added (Push realtime & Android)

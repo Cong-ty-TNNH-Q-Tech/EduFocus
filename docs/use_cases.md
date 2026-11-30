@@ -1087,8 +1087,9 @@ huynh ở ngoài nhà.
 
 **Luồng chính**
 1. Backend ingest sự kiện (idempotent theo `clientEventId`).
-2. Job thông báo kiểm tra preference, quiet hours theo múi giờ gia đình và dedupe
-   (`1/15 phút/loại` cho attention và blocked attempt) rồi tạo bản ghi `Notification`.
+2. Job thông báo kiểm tra preference, quiet hours theo múi giờ gia đình và idempotency theo
+   `clientEventId` rồi tạo một bản ghi `Notification` cho mỗi alert event (daily summary vẫn
+   1 lần/ngày).
 3. Nếu ngoài quiet hours, backend mã hóa payload `{type, date, notificationId}` theo RFC8291 và gửi
    Web Push qua UnifiedPush endpoint (ví dụ ntfy).
 4. App nhận message, giải mã payload, tải chi tiết cần thiết từ API (nếu đang mở) rồi dựng nội dung

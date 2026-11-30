@@ -105,7 +105,8 @@ Mỗi sự kiện có `clientEventId` (UUID do desktop sinh) để ingest idempo
 }
 ```
 
-- Chỉ sinh khi trạng thái kéo dài **≥ 5 phút** và tối đa **1 thông báo/15 phút/loại**.
+- Chỉ sinh khi trạng thái kéo dài **≥ 5 phút**; sau đó **mỗi observation (~1 giây)** tạo một alert
+  cho đến khi trạng thái đổi hoặc monitoring dừng.
 - `kind`: `distracted` | `absent`. Server từ chối `durationSeconds < 60`.
 
 ### 3.3. `protection_off`
@@ -147,11 +148,11 @@ Mỗi sự kiện có `clientEventId` (UUID do desktop sinh) để ingest idempo
 }
 ```
 
-- Sinh khi desktop ghi nhận lượt truy cập web bị chặn (domain/URL, không gồm chặn ứng dụng), tối đa
-  1 sự kiện/15 phút. Payload chỉ có ngày địa phương; **không** gửi domain, URL, tiêu đề cửa sổ hay tên
-  ứng dụng.
-- Server dedupe theo cửa sổ 15 phút (`blocked_attempt:{window15m}`), tôn trọng preference và quiet
-  hours; app mở báo cáo ngày khi phụ huynh chạm thông báo.
+- Sinh khi desktop ghi nhận lượt truy cập web bị chặn (domain/URL, không gồm chặn ứng dụng); watcher
+  poll 5 giây và gửi một sự kiện cho mỗi attempt mới. Payload chỉ có ngày địa phương; **không** gửi
+  domain, URL, tiêu đề cửa sổ hay tên ứng dụng.
+- Mỗi sự kiện tạo một notification riêng (`blocked_attempt:{clientEventId}`), tôn trọng preference và
+  quiet hours; app mở báo cáo ngày khi phụ huynh chạm thông báo.
 
 ## 4. API v1
 
@@ -209,8 +210,8 @@ hiệu. Claim dùng cập nhật nguyên tử để hai điện thoại không t
 - Idempotent theo `(familyId, clientEventId)`; event đã nhận trả `duplicate`, không tạo notification
   lần hai. Event bị từ chối vẫn lưu `SyncEvents.Status = Rejected` để chống retry lặp.
 - `daily_summary` upsert theo `(familyId, deviceId, localDate)`, chỉ ghi đè khi `generatedAtUtc` mới
-  hơn. Alert events tạo `NotificationRecord` (Pending) theo dedupe rồi cả hai loại đều chuyển
-  `Processed` ngay trong cùng transaction; payload không lưu lại.
+  hơn. Mỗi alert event tạo một `NotificationRecord` (Pending) riêng, dedupe theo `clientEventId` để
+  retry không tạo trùng; sau đó chuyển `Processed` ngay trong cùng transaction; payload không lưu lại.
 - Lỗi DB → `503 store_unavailable` để desktop retry; rate limit desktop **60 request/phút/token**.
 - Outbox phía desktop: retry backoff 1 → 60 phút, tối đa 5.000 sự kiện/7 ngày; quá hạn thì bỏ bản
   ghi cũ nhất và ghi audit cục bộ.
@@ -230,15 +231,16 @@ hiệu. Claim dùng cập nhật nguyên tử để hai điện thoại không t
   hours. Khi có WSS, gửi trực tiếp cho device đang kết nối; nếu không có stream, Web Push chỉ được
   dùng cho registration còn hợp lệ. WSS bật mà thiết bị mobile chưa kết nối thì notification giữ
   `Pending` với `FailureCode = no_transport` và không tăng `AttemptCount`.
-- Dedupe khóa unique `(FamilyId, DedupeKey)`:
+- Dedupe khóa unique `(FamilyId, DedupeKey)`; key cảnh báo gắn `clientEventId` nên mỗi sự kiện
+  tạo đúng một notification, còn retry cùng sự kiện vẫn idempotent:
 
   | Category | DedupeKey | Tần suất |
   |---|---|---|
-  | `attention_alert` | `attention_alert:{kind}:{window15m}` | 1 lần/15 phút/loại |
+  | `attention_alert` | `attention_alert:{kind}:{clientEventId}` | 1 lần/sự kiện |
   | `daily_summary` | `daily_summary:{localDate}` | 1 lần/ngày/gia đình (job #84) |
-  | `protection_off` | `protection_off:{source}:{hourUtc}` | 1 lần/giờ/source |
-  | `security_alert` | `security_alert:{kind}:{hourUtc}` | 1 lần/giờ/kind |
-  | `blocked_attempt` | `blocked_attempt:{window15m}` | 1 lần/15 phút |
+  | `protection_off` | `protection_off:{source}:{clientEventId}` | 1 lần/sự kiện |
+  | `security_alert` | `security_alert:{kind}:{clientEventId}` | 1 lần/sự kiện |
+  | `blocked_attempt` | `blocked_attempt:{clientEventId}` | 1 lần/sự kiện |
 
 - Trạng thái: `Pending` → `Sent` | `Failed` | `Suppressed` (`preference_disabled`, `quiet_hours`,
   `no_device`, `family_unavailable`). Lỗi tạm thời retry tối đa 3 lần, backoff 2 → 4 phút; hết lượt

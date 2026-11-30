@@ -59,7 +59,7 @@ public sealed class CloudAttentionAlertProducerTests
     }
 
     [Fact]
-    public async Task Updates_are_throttled_to_one_per_fifteen_minutes()
+    public async Task Every_observation_after_the_threshold_queues_an_alert()
     {
         var harness = new Harness();
 
@@ -68,8 +68,10 @@ public sealed class CloudAttentionAlertProducerTests
         await harness.ObserveAsync(AttentionState.Distracted, minutes: 19);
         await harness.ObserveAsync(AttentionState.Distracted, minutes: 20);
 
-        harness.Sink.Enqueued.Should().HaveCount(2);
-        harness.Sink.Enqueued[1].Payload.GetProperty("durationSeconds").GetInt32().Should().Be(1_200);
+        harness.Sink.Enqueued.Should().HaveCount(3);
+        harness.Sink.Enqueued[0].Payload.GetProperty("durationSeconds").GetInt32().Should().Be(300);
+        harness.Sink.Enqueued[1].Payload.GetProperty("durationSeconds").GetInt32().Should().Be(1_140);
+        harness.Sink.Enqueued[2].Payload.GetProperty("durationSeconds").GetInt32().Should().Be(1_200);
     }
 
     [Fact]
