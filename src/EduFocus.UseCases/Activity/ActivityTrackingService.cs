@@ -486,6 +486,14 @@ public sealed class ActivityTrackingService : IActivityUseCase, IAsyncDisposable
             isOnlineClass,
             now);
 
+        // Activity tracking only runs while protection is enabled. Count any
+        // active, non-blocked foreground as study time; blocked contexts stay
+        // distraction and idle time is excluded above. A missing snapshot means
+        // the foreground read failed, so it stays Unknown instead of crediting
+        // study time blindly.
+        if (!isIdle && snapshot is not null && category != ActivityCategory.Distraction)
+            category = ActivityCategory.Study;
+
         // Coverage measures expected monitoring time, not active input: an
         // idle window is still eligible unless monitoring is limited to
         // online classes. The duration already excludes suspend gaps.

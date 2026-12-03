@@ -52,7 +52,7 @@ public sealed class ActivityTrackingServiceTests
         sample.SessionId.Should().Be(harness.Session.Id);
         sample.SampledAtUtc.Should().Be(Now.AddSeconds(17));
         sample.DurationSeconds.Should().Be(17);
-        sample.Category.Should().Be(ActivityCategory.Neutral);
+        sample.Category.Should().Be(ActivityCategory.Study);
         sample.IsForeground.Should().BeTrue();
         sample.AppName.Should().Be("Google Chrome");
         sample.ProcessName.Should().Be("chrome");
@@ -60,7 +60,7 @@ public sealed class ActivityTrackingServiceTests
         sample.UrlSource.Should().Be(UrlSource.None);
         sample.IdleSeconds.Should().Be(0);
 
-        harness.Session.NeutralSeconds.Should().Be(17);
+        harness.Session.StudySeconds.Should().Be(17);
 
         (await harness.SampleOnceAsync()).Should().BeFalse();
         harness.Samples.Samples.Should().ContainSingle();
@@ -92,7 +92,7 @@ public sealed class ActivityTrackingServiceTests
 
         harness.Samples.Samples.Should().HaveCount(2);
         harness.Samples.Samples[1].IdleSeconds.Should().Be(0);
-        harness.Session.NeutralSeconds.Should().Be(45);
+        harness.Session.StudySeconds.Should().Be(45);
     }
 
     [Fact]
@@ -209,8 +209,8 @@ public sealed class ActivityTrackingServiceTests
 
         var sample = harness.Samples.Samples.Should().ContainSingle().Subject;
         sample.IsOnlineClass.Should().BeFalse();
-        sample.Category.Should().Be(ActivityCategory.Neutral);
-        harness.Session.NeutralSeconds.Should().Be(17);
+        sample.Category.Should().Be(ActivityCategory.Study);
+        harness.Session.StudySeconds.Should().Be(17);
         harness.Session.OnlineClassSeconds.Should().Be(0);
     }
 
@@ -359,7 +359,7 @@ public sealed class ActivityTrackingServiceTests
         var sample = harness.Samples.Samples.Should().ContainSingle().Subject;
         sample.ProcessName.Should().BeNull();
         sample.AppName.Should().BeNull();
-        sample.Category.Should().Be(ActivityCategory.Unknown);
+        sample.Category.Should().Be(ActivityCategory.Study);
     }
 
     [Fact]
@@ -402,7 +402,7 @@ public sealed class ActivityTrackingServiceTests
         (await harness.SampleAfterAsync(TimeSpan.FromSeconds(15))).Should().BeTrue();
 
         harness.Samples.Samples.Should().ContainSingle();
-        harness.Session.NeutralSeconds.Should().Be(15);
+        harness.Session.StudySeconds.Should().Be(15);
     }
 
     [Fact]
@@ -421,7 +421,7 @@ public sealed class ActivityTrackingServiceTests
         (await harness.SampleAfterAsync(TimeSpan.FromSeconds(15))).Should().BeFalse();
 
         harness.Samples.Samples.Should().ContainSingle();
-        harness.Session.NeutralSeconds.Should().Be(17);
+        harness.Session.StudySeconds.Should().Be(17);
     }
 
     [Fact]
@@ -434,13 +434,13 @@ public sealed class ActivityTrackingServiceTests
 
         (await harness.SampleAfterAsync(TimeSpan.FromMinutes(30))).Should().BeFalse();
         harness.Samples.Samples.Should().BeEmpty();
-        harness.Session.NeutralSeconds.Should().Be(0);
+        harness.Session.StudySeconds.Should().Be(0);
 
         (await harness.SampleAfterAsync(TimeSpan.FromSeconds(15))).Should().BeTrue();
 
         harness.Samples.Samples.Should().ContainSingle()
             .Which.DurationSeconds.Should().Be(15);
-        harness.Session.NeutralSeconds.Should().Be(15);
+        harness.Session.StudySeconds.Should().Be(15);
     }
 
     [Fact]
@@ -459,14 +459,14 @@ public sealed class ActivityTrackingServiceTests
 
         (await harness.SampleOnceAsync()).Should().BeFalse();
         harness.Samples.Samples.Should().ContainSingle();
-        harness.Session.NeutralSeconds.Should().Be(17);
+        harness.Session.StudySeconds.Should().Be(17);
 
         (await harness.SampleAfterAsync(TimeSpan.FromSeconds(15))).Should().BeFalse();
         (await harness.SampleAfterAsync(TimeSpan.FromSeconds(2))).Should().BeTrue();
 
         harness.Samples.Samples.Should().HaveCount(2);
         harness.Samples.Samples[1].DurationSeconds.Should().Be(17);
-        harness.Session.NeutralSeconds.Should().Be(34);
+        harness.Session.StudySeconds.Should().Be(34);
     }
 
     [Fact]
@@ -485,7 +485,7 @@ public sealed class ActivityTrackingServiceTests
         var sample = harness.Samples.Samples.Should().ContainSingle().Subject;
         sample.DurationSeconds.Should().Be(17);
         sample.SampledAtUtc.Should().Be(Now.AddHours(2).AddSeconds(2));
-        harness.Session.NeutralSeconds.Should().Be(17);
+        harness.Session.StudySeconds.Should().Be(17);
     }
 
     [Fact]
@@ -541,7 +541,7 @@ public sealed class ActivityTrackingServiceTests
         await harness.Service.RefreshSettingsAsync();
 
         (await harness.SampleAfterAsync(TimeSpan.FromSeconds(60))).Should().BeTrue();
-        harness.Session.NeutralSeconds.Should().Be(120);
+        harness.Session.StudySeconds.Should().Be(120);
         harness.Session.MonitoringEligibleSeconds.Should().Be(60);
     }
 

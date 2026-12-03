@@ -7,6 +7,25 @@ và dự án tuân theo [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [2.5.0] - 2026-12-03
+
+### Changed (Thời gian học)
+
+- **Bảo vệ bật = tính thời gian học:** khi session bảo vệ đang chạy, mọi foreground không bị chặn
+  (kể cả `Neutral`/`Unknown` có snapshot) được cộng vào `StudySeconds`; app/domain bị chặn vẫn là
+  `Distraction`, thời gian idle vẫn không được tính. Lỗi đọc foreground vẫn giữ `Unknown` để tránh
+  cộng nhầm thời gian học.
+
+### Fixed (Kiểm thử)
+
+- Cập nhật test activity tracking cho hành vi tính giờ học mới; bổ sung kiểm tra app bị chặn vẫn là
+  `Distraction` và idle không cộng vào `StudySeconds`.
+
+### Breaking changes
+
+- Không có thay đổi schema hay API. Hành vi thống kê thay đổi có chủ đích: thời gian dùng app không bị
+  chặn nhưng trước đây được xếp `Neutral`/`Unknown` nay được tính là thời gian học.
+
 ## [2.4.1] - 2026-11-30
 
 ### Changed (Installer)
