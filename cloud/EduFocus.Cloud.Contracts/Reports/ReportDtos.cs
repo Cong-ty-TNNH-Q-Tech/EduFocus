@@ -35,7 +35,9 @@ public sealed record SessionReportSummaryDto(
     int AppCount,
     int WebsiteCount,
     bool AppsTruncated,
-    bool WebsitesTruncated);
+    bool WebsitesTruncated,
+    IReadOnlyList<string> AppNames,
+    IReadOnlyList<string> WebsiteNames);
 
 public sealed record SessionReportDetailDto(
     Guid Id,

@@ -71,7 +71,8 @@ internal static class CloudTestData
         string phoneName = "Pixel của mẹ",
         string? lastError = null,
         bool remoteStatusChecked = true,
-        int pendingSyncEvents = 2) =>
+        int pendingSyncEvents = 2,
+        bool hasActivitySharing = true) =>
         new(
             true,
             true,
@@ -89,5 +90,9 @@ internal static class CloudTestData
                 new CloudLinkedDevice(Guid.NewGuid(), "Mobile", phoneName, "android", false)
             ],
             pendingSyncEvents,
-            remoteStatusChecked);
+            remoteStatusChecked,
+            hasActivitySharing,
+            hasActivitySharing
+                ? new DateTime(2026, 11, 16, 9, 30, 0, DateTimeKind.Utc)
+                : null);
 }

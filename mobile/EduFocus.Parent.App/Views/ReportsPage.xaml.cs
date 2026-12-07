@@ -63,4 +63,10 @@ public partial class ReportsPage : ContentPage, IQueryAttributable
         if (sender is BindableObject { BindingContext: ReportDayItem item })
             _viewModel.SelectCommand.Execute(item);
     }
+
+    private async void OnSessionTapped(object? sender, TappedEventArgs e)
+    {
+        if (sender is BindableObject { BindingContext: RecentSessionItem item })
+            await Shell.Current.GoToAsync($"session-report?sessionId={item.SessionId:D}");
+    }
 }

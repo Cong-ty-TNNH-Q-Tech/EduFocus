@@ -103,7 +103,8 @@ Chuẩn bị: một điện thoại đã ghép nối; với test nhiều thiết
 - [ ] `blocked_attempt`: mở một trang web bị chặn trên desktop (hoặc chèn bản ghi test) → nhận push;
       bấm vào mở báo cáo đúng ngày; payload không có domain/URL.
 - [ ] Tắt từng loại trong app mobile (7 công tắc) → loại đó không còn push; các loại khác vẫn nhận.
-- [ ] Bật chia sẻ hoạt động trên desktop → mở app mới trong phiên, nhận tối đa 1 push/phút; kết thúc
+- [ ] Xác nhận chia sẻ hoạt động đang bật (mặc định sau khi ghép nối) trên desktop → mở app mới trong
+      phiên, nhận tối đa 1 push/phút; kết thúc
       phiên → nhận push báo cáo và mở được app/website + số giây; tắt công tắc → không còn event mới.
 - [ ] Xóa một báo cáo hoạt động phiên trên mobile → report biến mất và không mở lại được từ thông báo cũ.
       Bật lại → nhận lại.
@@ -121,6 +122,8 @@ Chuẩn bị: một điện thoại đã ghép nối; với test nhiều thiết
 - [ ] Tổng quan hôm nay: phút học, phút đang dùng, số phiên online class, số lần bị chặn; số liệu
       khớp `DailySummaries` của ngày.
 - [ ] Báo cáo 7 ngày: biểu đồ đủ 7 cột (kể cả ngày trống), danh sách mới nhất trước; chạm ngày xem chi tiết.
+- [ ] Danh sách **phiên học gần đây** hiển thị toàn bộ tên app + tên miền thật; chạm phiên mở chi
+      tiết đầy đủ. Danh sách vẫn hiển thị khi ngày đó chưa có daily summary.
 - [ ] Ngày không có dữ liệu → trạng thái trống/"—", không hiển thị số 0 giả.
 - [ ] Coverage camera < 50% → hiện cảnh báo tỷ lệ thấp ở cả Tổng quan, Báo cáo và chi tiết ngày.
 - [ ] Giá trị null (ví dụ online class không đo được) → "—"; phần trăm một chữ số thập phân dùng dấu phẩy.
@@ -199,8 +202,8 @@ Chuẩn bị: một điện thoại đã ghép nối; với test nhiều thiết
 ### 4.4. Tài liệu và APK
 
 - [ ] Privacy notice hiển thị/link **trước khi bật cloud lần đầu**; onboarding yêu cầu xác nhận.
-- [ ] Nội dung privacy notice và DPIA khớp dữ liệu thực tế (bảy loại sự kiện, chia sẻ hoạt động là
-      opt-in riêng, retention,
+- [ ] Nội dung privacy notice và DPIA khớp dữ liệu thực tế (bảy loại sự kiện, chia sẻ hoạt động bật
+      mặc định khi ghép nối và có thể tắt, retention,
       UnifiedPush/ntfy, quyền xóa).
 - [ ] APK/repo không chứa keystore, mật khẩu hay VAPID private key:
       `git ls-files | grep -Ei "keystore|jks|vapid"` không trả kết quả;
@@ -283,7 +286,7 @@ Chuẩn bị: một điện thoại đã ghép nối; với test nhiều thiết
   thông báo sẽ không nhận.
 - Độ trễ push do mạng và chính sách pin Android; cảnh báo có thể đến muộn vài phút.
 - App mobile chỉ có dữ liệu desktop đã đồng bộ; mất mạng thì xem cache. Báo cáo hoạt động phiên chỉ
-  có tên app/website + số giây (không URL/title), chỉ khi bật chia sẻ hoạt động và còn trong 30 ngày.
+  có tên app/website + số giây (không URL/title), chỉ khi chia sẻ hoạt động đang bật (mặc định sau khi ghép nối) và còn trong 30 ngày.
 - Không điều khiển từ xa: không sửa blocklist, không bật/tắt Protection, không xem màn hình.
 - Desktop là nguồn sự thật; cloud không đồng bộ hai chiều và không thay thế dữ liệu cục bộ.
 - Xóa cloud không thể hoàn tác; gỡ app không tự xóa dữ liệu cloud — phải dùng **Xóa dữ liệu trên cloud**.

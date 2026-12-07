@@ -103,7 +103,7 @@ Tham chiếu: [release-process.md](./release-process.md),
 - [ ] Cài đè để nâng cấp giữ SecureStorage (còn ghép nối); gỡ app rồi cài lại không còn token cũ.
 - [ ] `SHA256SUMS-Android.txt` khớp APK/AAB đính kèm release; hướng dẫn cài nằm trong `mobile/README.md`.
 - [ ] WSS hoạt động trên bản release khi app đóng: foreground service giữ kết nối, nhận đủ 7 loại push
-      (gồm hoạt động/báo cáo phiên khi bật chia sẻ hoạt động),
+      (gồm hoạt động/báo cáo phiên; bật mặc định khi ghép nối, có thể tắt),
       deep link mở đúng màn hình; payload sau giải mã chỉ có `type`, `date`, `notificationId`.
 - [ ] Backend production bật `PUSH_WEBSOCKET_ENABLED=true`; kiểm tra fallback UnifiedPush/ntfy nếu bật
       `PUSH_ENABLED=true`.

@@ -1100,8 +1100,8 @@ Trạng thái lưu trong `AppSettings.ProtectionEnabled`; session active lưu tr
 - Không lưu ảnh/video/audio.
 - Không network call chứa dữ liệu học tập khi cloud tắt (mặc định). Update check mặc định tắt, chỉ chạy khi phụ huynh bật; request chỉ gồm `User-Agent: EduFocus/{version}` tới GitHub Releases API (GitHub thấy IP), không tự chạy lúc khởi động. Xóa toàn bộ dữ liệu theo yêu cầu dùng PIN + `XÓA` và chỉ xóa bản ghi chi tiết/session đã kết thúc, giữ settings, PIN, audit và phiên đang chạy.
 - **Ngoại lệ duy nhất:** cloud relay tùy chọn (Phase 8) khi phụ huynh chủ động ghép nối điện thoại;
-  bảy loại sự kiện tổng hợp có thể rời máy, trong đó tên app/website chỉ gửi khi bật riêng chia sẻ
-  hoạt động, xem §10.1 và [cloud-backend.md](./cloud-backend.md).
+  bảy loại sự kiện tổng hợp có thể rời máy, trong đó tên app/website gửi mặc định sau khi ghép nối và
+  phụ huynh có thể tắt chia sẻ hoạt động, xem §10.1 và [cloud-backend.md](./cloud-backend.md).
 
 ### 10.1. Cloud relay tùy chọn (Phase 8)
 
@@ -1126,16 +1126,17 @@ EduFocus.WPF ──(opt-in, token efd_)──► EduFocus Cloud API ──(Web P
   JSON tổng hợp trong Preferences (TTL 7 ngày, không chứa token); mọi 401 đi qua
   `SessionExpiryService` (xóa phiên một lần, về Welcome); release APK ký số theo tag, xem
   [mobile/README.md](../mobile/README.md).
-- **Kích hoạt:** chỉ sau khi phụ huynh xác thực PIN, đọc privacy notice bản 2.2 và ghép nối thành
+- **Kích hoạt:** chỉ sau khi phụ huynh xác thực PIN, đọc privacy notice bản 2.3 và ghép nối thành
   công; trạng thái lưu trong `AppSettings` cùng token (bảo vệ DPAPI) và có thể ngắt bất kỳ lúc nào.
-  Chia sẻ hoạt động theo phiên là công tắc riêng trong `CloudLink`, mặc định tắt, chỉ bật khi đã có
-  link + đồng ý cloud.
+  Chia sẻ hoạt động theo phiên là công tắc riêng trong `CloudLink`, bật mặc định khi hoàn tất ghép
+  nối và có thể tắt trong Parent Mode.
 - **Sự kiện rời máy:** `daily_summary` (tổng hợp ngày, latest-wins), `attention_alert` (distracted/
   absent ≥ 5 phút, mỗi observation sau ngưỡng), `protection_off` (chỉ khi phụ huynh chủ động
   tắt/thoát), `security_alert` (`clock_jump` từ audit `TamperDetected`), `blocked_attempt` (mỗi lượt
   truy cập web bị chặn, chỉ ngày địa phương), `activity_event` (lần đầu mỗi tên app/website trong
   phiên, tên đã làm sạch + category) và `session_activity_report` (app/website + số giây khi phiên
-  kết thúc). Hai loại cuối là opt-in riêng. Không gửi URL đầy đủ, domain có query, window title,
+  kết thúc). Hai loại cuối chỉ rời máy khi chia sẻ hoạt động đang bật (mặc định sau khi ghép nối).
+  Không gửi URL đầy đủ, domain có query, window title,
   sample thô, dữ liệu camera, PIN hay recovery code.
 - **Outbox:** bảng SQLite riêng, `ClientEventId` UUID, ingest idempotent, retry backoff 1 → 60 phút,
   giới hạn 5.000 sự kiện/7 ngày; xóa cục bộ sau khi server xác nhận.
@@ -1150,7 +1151,7 @@ EduFocus.WPF ──(opt-in, token efd_)──► EduFocus Cloud API ──(Web P
   30 ngày, summary 180 ngày, audit 365 ngày.
 - **Giới hạn:** phụ thuộc distributor UnifiedPush/ntfy (kể cả xử lý ngoài lãnh thổ nếu dùng dịch vụ
   bên thứ ba), độ trễ push do Android, không có timeline URL chi tiết trên điện thoại (chỉ tên
-  app/website + số giây khi bật chia sẻ hoạt động), không đồng bộ hai chiều blocklist, admin/SYSTEM
+  app/website + số giây khi chia sẻ hoạt động đang bật), không đồng bộ hai chiều blocklist, admin/SYSTEM
   vẫn gỡ được cấu hình cloud cục bộ.
 
 ---
@@ -1588,7 +1589,7 @@ EduFocus/
 | ADR-18 | Mã hóa DB bằng SQLCipher, khóa 32 byte DPAPI `LocalMachine` + raw key `x'…'` | Bảo vệ dữ liệu trẻ em khi file bị sao chép; raw key tránh PBKDF2 ~525 ms mỗi kết nối; giữ fail-closed khi mất khóa, chấp nhận key gắn thiết bị (issue #47) |
 | ADR-19 | Block page HTTPS bằng CA cục bộ + TLS loopback | Trang chặn nhất quán trên Chrome/Edge, không cần extension/kernel và không gửi dữ liệu ra ngoài; đánh đổi: trust anchor phạm vi máy và Firefox không dùng kho Windows (issue #149–#152) |
 | ADR-20 | (Đề xuất) Cloud relay tùy chọn: desktop outbox → ASP.NET Core + SQLite → Web Push/UnifiedPush; chỉ sự kiện tổng hợp, token đục/hash, tự host được | Đáp ứng thông báo từ xa mà không phá local-first; least-data, thu hồi/xóa được; đánh đổi: phụ thuộc distributor UnifiedPush/ntfy, thêm bề mặt tấn công và SQLite chỉ chạy một instance API (Phase 8, issue #77) |
-| ADR-21 | Chia sẻ hoạt động theo phiên là opt-in riêng: `activity_event` (lần đầu mỗi tên/phiên) + `session_activity_report` (app/website + số giây khi phiên kết thúc), cloud retention 30 ngày | Cho phụ huynh biết hoạt động cụ thể mà vẫn tách khỏi consent cloud tổng hợp; đánh đổi: tên app/website có thể nhạy cảm, tăng dữ liệu cloud và cần xóa từng report (ADR-21) |
+| ADR-21 | Chia sẻ hoạt động theo phiên là công tắc riêng, bật mặc định khi ghép nối và có thể tắt: `activity_event` (lần đầu mỗi tên/phiên) + `session_activity_report` (app/website + số giây khi phiên kết thúc), cloud retention 30 ngày | Cho phụ huynh biết hoạt động cụ thể mà vẫn tách khỏi consent cloud tổng hợp; đánh đổi: tên app/website có thể nhạy cảm, tăng dữ liệu cloud và cần xóa từng report (ADR-21) |
 
 ---
 

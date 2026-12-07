@@ -56,4 +56,12 @@ internal static class CloudTestData
         link.RecordActivitySharingConsent(nowUtc);
         return link;
     }
+
+    public static CloudLink LinkedWithoutActivitySharing(DateTime? nowUtc = null)
+    {
+        var now = nowUtc ?? Now;
+        var link = Linked(now);
+        link.RevokeActivitySharingConsent(now.AddSeconds(1));
+        return link;
+    }
 }

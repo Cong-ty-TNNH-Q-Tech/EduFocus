@@ -82,6 +82,8 @@ public sealed class CloudLinkRepositoryTests
         stored.LastSyncAtUtc.Should().Be(Now.AddSeconds(30));
         stored.DesktopToken.Should().Be(Token);
         stored.PairingCode.Should().BeNull();
+        stored.HasActivitySharingConsent.Should().BeTrue();
+        stored.ActivitySharingConsentAtUtc.Should().Be(Now.AddSeconds(20));
     }
 
     [Fact]

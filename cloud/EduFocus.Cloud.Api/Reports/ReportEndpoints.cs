@@ -118,6 +118,36 @@ public static class ReportEndpoints
             })
             .ToListAsync(cancellationToken);
 
+        var activities = await db.SessionReportActivities
+            .AsNoTracking()
+            .Where(a => db.SessionReports.Any(r =>
+                r.Id == a.SessionReportId
+                && r.FamilyId == familyId
+                && r.LocalDate >= from.Value
+                && r.LocalDate <= to.Value))
+            .OrderBy(a => a.SessionReportId)
+            .ThenBy(a => a.Kind)
+            .ThenBy(a => a.Ordinal)
+            .Select(a => new { a.SessionReportId, a.Kind, a.Name })
+            .ToListAsync(cancellationToken);
+
+        var appNames = activities
+            .Where(a => a.Kind == EntityActivityKind.App)
+            .GroupBy(a => a.SessionReportId)
+            .ToDictionary(
+                group => group.Key,
+                group => (IReadOnlyList<string>)group
+                    .Select(a => a.Name)
+                    .ToList());
+        var websiteNames = activities
+            .Where(a => a.Kind == EntityActivityKind.Website)
+            .GroupBy(a => a.SessionReportId)
+            .ToDictionary(
+                group => group.Key,
+                group => (IReadOnlyList<string>)group
+                    .Select(a => a.Name)
+                    .ToList());
+
         return Results.Ok(reports
             .Select(item => new SessionReportSummaryDto(
                 item.Report.Id,
@@ -131,7 +161,9 @@ public static class ReportEndpoints
                 item.AppCount,
                 item.WebsiteCount,
                 item.Report.AppsTruncated,
-                item.Report.WebsitesTruncated))
+                item.Report.WebsitesTruncated,
+                appNames.GetValueOrDefault(item.Report.Id, []),
+                websiteNames.GetValueOrDefault(item.Report.Id, [])))
             .ToList());
     }
 

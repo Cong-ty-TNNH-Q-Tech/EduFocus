@@ -116,7 +116,7 @@ public sealed partial class CloudLinkViewModel : ObservableObject
 
     public string ActivitySharingStatusText => ActivitySharingConsent
         ? "Đang chia sẻ tên ứng dụng và trang web trong các phiên học được bảo vệ."
-        : "Chưa chia sẻ tên ứng dụng và trang web. Phụ huynh chỉ nhận thông báo tổng hợp.";
+        : "Đang tắt chia sẻ tên ứng dụng và trang web. Phụ huynh chỉ nhận thông báo tổng hợp.";
 
     public string ActivitySharingButtonText => ActivitySharingConsent
         ? "Tắt chia sẻ hoạt động chi tiết"

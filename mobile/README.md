@@ -1,8 +1,8 @@
 # EduFocus Phụ huynh (mobile)
 
 App .NET MAUI cho phụ huynh, **Android trước**. App nhận thông báo đẩy, xem báo cáo tổng hợp và —
-khi phụ huynh bật chia sẻ hoạt động — xem tên ứng dụng/website theo từng phiên; không điều khiển từ
-xa bảo vệ của máy học sinh trong phase này.
+khi chia sẻ hoạt động đang bật (mặc định sau khi ghép nối) — xem tên ứng dụng/website theo từng
+phiên; không điều khiển từ xa bảo vệ của máy học sinh trong phase này.
 
 - Kiến trúc và API: [../docs/cloud-backend.md](../docs/cloud-backend.md)
 - Quyết định cloud: [../docs/adr/ADR-20-optional-cloud-relay.md](../docs/adr/ADR-20-optional-cloud-relay.md)
@@ -53,9 +53,10 @@ View model của ba tab dữ liệu nằm trong `EduFocus.Parent.Core/Presentati
 1. **Tổng quan** — gọi `GET /v1/reports/daily` cho hôm nay: thời gian học, thời gian máy đang dùng,
    số phiên online class, số phiên bị chặn, cảnh báo tỷ lệ thấp (chỉ khi phụ huynh bật). Kéo để làm
    mới. Không có dữ liệu hiển thị "—"/trạng thái trống, không giả số 0.
-2. **Báo cáo** — biểu đồ 7 ngày và danh sách từng ngày (mock theo dữ liệu thật), chạm một ngày để
-   xem chi tiết; hôm nay có nhãn "(hôm nay)". Deep link từ notification mở đúng ngày qua
-   `//reports?date=yyyy-MM-dd`. Ngày hiển thị dd/MM, giờ theo múi giờ gia đình (IANA).
+2. **Báo cáo** — biểu đồ 7 ngày, danh sách từng ngày và danh sách phiên học gần đây; chạm một ngày
+   để xem chi tiết ngày, chạm một phiên để mở `session-report?sessionId=...`; hôm nay có nhãn
+   "(hôm nay)". Deep link từ notification mở đúng ngày qua `//reports?date=yyyy-MM-dd`. Ngày hiển thị
+   dd/MM, giờ theo múi giờ gia đình (IANA).
 3. **Thông báo** — lịch sử `GET /v1/notifications` phân trang 50, nút "Tải thêm" theo cursor; thẻ
    tùy chọn `GET|PUT /v1/preferences` (7 công tắc cảnh báo, giờ yên tĩnh, giờ tổng kết ngày) chỉ
    cho phép sửa trên thiết bị mobile. Chạm thông báo `activity_alert` mở danh sách thông báo; chạm
@@ -73,9 +74,11 @@ hết"; ghép nối lại thành công sẽ reset trạng thái này.
 
 **Báo cáo hoạt động phiên** (`SessionReportPage`, route `session-report`) nhận `reportId` hoặc
 `sessionId`; view model tìm report trong `GET /v1/reports/sessions` của 31 ngày gần nhất (vì
-notification chỉ trả `referenceId` của report), tải chi tiết bằng `sessionId`, hiển thị app/website
-kèm số giây và nút xóa (`DELETE /v1/reports/sessions/{sessionId}`). Màn hình hỗ trợ vuốt để làm mới
-và báo rõ khi report đã hết retention hoặc đã bị xóa.
+notification chỉ trả `referenceId` của report), tải chi tiết bằng `sessionId`, hiển thị tên app và
+tên miền/trang web thật kèm số giây và nút xóa (`DELETE /v1/reports/sessions/{sessionId}`). Tab Báo
+cáo cũng tải danh sách phiên 7 ngày và hiển thị toàn bộ tên app/website mỗi phiên; chạm vào phiên
+để xem đầy đủ kèm số giây. Màn hình hỗ trợ vuốt để làm mới và báo rõ khi report đã hết retention
+hoặc đã bị xóa.
 
 ## Thông báo đẩy WSS (issue #91)
 
@@ -238,8 +241,8 @@ APK ký nằm trong `publish/` với tên `com.qtech.edufocus.parent-Signed.apk`
   khi được mở. Fallback UnifiedPush/Web Push phụ thuộc distributor và VAPID. Độ trễ do mạng và chính
   sách pin Android.
 - App xem dữ liệu desktop đã đồng bộ; mất mạng thì dùng cache 7 ngày. Báo cáo hoạt động phiên chỉ có
-  tên app/website và số giây (không URL/title) và chỉ tồn tại khi phụ huynh bật chia sẻ hoạt động;
-  cloud giữ report 30 ngày.
+  tên app/website và số giây (không URL/title) và chỉ tồn tại khi chia sẻ hoạt động đang bật (mặc
+  định sau khi ghép nối); cloud giữ report 30 ngày.
 - Không điều khiển từ xa: không sửa blocklist, không bật/tắt Protection, không xem màn hình.
 - Gỡ app không tự xóa dữ liệu cloud; phải dùng **Xóa dữ liệu trên cloud** trên app.
 
@@ -257,7 +260,7 @@ APK ký nằm trong `publish/` với tên `com.qtech.edufocus.parent-Signed.apk`
   hiển thị, không đưa vào thông báo/exception.
 - Notification chỉ chứa nội dung chung theo loại; payload `{ type, date, notificationId }` đi qua
   WSS (TLS) hoặc được mã hóa Web Push trước khi rời backend, distributor không đọc được nội dung học
-  tập. Tên app/website chỉ tải qua API đã xác thực khi phụ huynh mở báo cáo.
+  tập. Tên app/website chỉ tải qua API đã xác thực khi phụ huynh mở tab Báo cáo hoặc báo cáo phiên.
 
 ## CI
 

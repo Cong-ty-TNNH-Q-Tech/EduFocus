@@ -340,16 +340,22 @@ public sealed class ReadApiTests
             $"/v1/reports/sessions?from={today:yyyy-MM-dd}&to={today:yyyy-MM-dd}", Json);
         var summary = Assert.Single(list!);
         Assert.Equal(sessionId, summary.SessionId);
-        Assert.Equal(1, summary.AppCount);
-        Assert.Equal(1, summary.WebsiteCount);
+        Assert.Equal(5, summary.AppCount);
+        Assert.Equal(5, summary.WebsiteCount);
         Assert.Equal(ContractReportStatus.Completed, summary.Status);
         Assert.Equal(ContractReportTrigger.Manual, summary.Trigger);
+        Assert.Equal(5, summary.AppNames.Count);
+        Assert.Equal("Code.exe", summary.AppNames[0]);
+        Assert.Equal(5, summary.WebsiteNames.Count);
+        Assert.Equal("youtube.com", summary.WebsiteNames[0]);
 
         var detail = await mobile.GetFromJsonAsync<SessionReportDetailDto>(
             $"/v1/reports/sessions/{sessionId}", Json);
         Assert.NotNull(detail);
-        Assert.Equal("Code.exe", Assert.Single(detail.Apps).Name);
-        Assert.Equal("youtube.com", Assert.Single(detail.Websites).Name);
+        Assert.Equal(5, detail.Apps.Count);
+        Assert.Equal("Code.exe", detail.Apps[0].Name);
+        Assert.Equal(5, detail.Websites.Count);
+        Assert.Equal("youtube.com", detail.Websites[0].Name);
 
         var notifications = await mobile.GetFromJsonAsync<NotificationListResponse>(
             "/v1/notifications", Json);
@@ -580,8 +586,22 @@ public sealed class ReadApiTests
                 status = "completed",
                 trigger = "manual",
                 trackedSeconds = 1800,
-                apps = new[] { new { name = "Code.exe", seconds = 1200 } },
-                websites = new[] { new { name = "youtube.com", seconds = 300 } },
+                apps = new[]
+                {
+                    new { name = "Code.exe", seconds = 1200 },
+                    new { name = "Chrome", seconds = 900 },
+                    new { name = "Zalo", seconds = 600 },
+                    new { name = "Discord", seconds = 300 },
+                    new { name = "Teams", seconds = 120 },
+                },
+                websites = new[]
+                {
+                    new { name = "youtube.com", seconds = 300 },
+                    new { name = "google.com", seconds = 240 },
+                    new { name = "facebook.com", seconds = 180 },
+                    new { name = "github.com", seconds = 120 },
+                    new { name = "wikipedia.org", seconds = 60 },
+                },
                 appsTruncated = false,
                 websitesTruncated = false,
             }));

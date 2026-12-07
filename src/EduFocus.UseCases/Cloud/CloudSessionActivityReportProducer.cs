@@ -116,9 +116,10 @@ public sealed class CloudSessionActivityReportProducer
             return false;
 
         // A report is only in scope if the session started after the current
-        // link and activity-sharing opt-in. This prevents startup catch-up
-        // from uploading sessions that belonged to a previous family or that
-        // began before the parent consented to detailed activity sharing.
+        // link and activity-sharing switch was enabled (on by default when
+        // pairing completes). This prevents startup catch-up from uploading
+        // sessions that belonged to a previous family or that began before
+        // detailed activity sharing was available for this link.
         var link = await _links.GetAsync(cancellationToken).ConfigureAwait(false);
         if (link is not { IsLinked: true } || link.ActivitySharingConsentAtUtc is not { } consentAtUtc)
             return false;

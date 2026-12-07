@@ -118,7 +118,7 @@
                         <VerticalStackLayout Spacing="12">
                             <VerticalStackLayout Spacing="2">
                                 <Label Text="ỨNG DỤNG" Style="{StaticResource EyebrowLabel}" />
-                                <Label Text="Thời gian sử dụng nhiều nhất" Style="{StaticResource SectionLabel}" />
+                                <Label Text="Tất cả ứng dụng đã truy cập" Style="{StaticResource SectionLabel}" />
                             </VerticalStackLayout>
 
                             <VerticalStackLayout BindableLayout.ItemsSource="{Binding Apps}"
@@ -161,8 +161,8 @@
                     <Border Style="{StaticResource CardBorder}">
                         <VerticalStackLayout Spacing="12">
                             <VerticalStackLayout Spacing="2">
-                                <Label Text="TRANG WEB" Style="{StaticResource EyebrowLabel}" />
-                                <Label Text="Thời gian truy cập nhiều nhất" Style="{StaticResource SectionLabel}" />
+                                <Label Text="TÊN MIỀN / TRANG WEB" Style="{StaticResource EyebrowLabel}" />
+                                <Label Text="Tất cả tên miền đã truy cập" Style="{StaticResource SectionLabel}" />
                             </VerticalStackLayout>
 
                             <VerticalStackLayout BindableLayout.ItemsSource="{Binding Websites}"

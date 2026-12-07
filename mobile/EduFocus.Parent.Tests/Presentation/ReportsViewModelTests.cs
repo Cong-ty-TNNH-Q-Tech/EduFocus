@@ -1,3 +1,4 @@
+using EduFocus.Parent.Core.Presentation;
 using EduFocus.Parent.Core.Services;
 using EduFocus.Parent.Tests.TestSupport;
 
@@ -116,6 +117,112 @@ public sealed class ReportsViewModelTests
         Assert.False(viewModel.HasDays);
         Assert.True(viewModel.ShowEmptyState);
         Assert.False(viewModel.HasSelection);
+    }
+
+    [Fact]
+    public async Task Requests_and_orders_recent_sessions()
+    {
+        var harness = new ScreenHarness();
+        var older = TestSummaries.Session(
+            ScreenHarness.Today,
+            new DateTimeOffset(2026, 11, 17, 1, 0, 0, TimeSpan.Zero),
+            trackedSeconds: 600,
+            appCount: 1,
+            websiteCount: 0,
+            appNames: new[] { "Code.exe" },
+            websiteNames: []);
+        var newer = TestSummaries.Session(
+            ScreenHarness.Today,
+            new DateTimeOffset(2026, 11, 17, 9, 0, 0, TimeSpan.Zero));
+        harness.Api.SessionReportSummaries = [older, newer];
+
+        var viewModel = harness.Reports();
+        await viewModel.LoadAsync();
+
+        var request = Assert.Single(harness.Api.SessionReportRequests);
+        Assert.Equal(ScreenHarness.Today.AddDays(-6), request.From);
+        Assert.Equal(ScreenHarness.Today, request.To);
+        Assert.Equal(2, viewModel.Sessions.Count);
+        Assert.Equal(newer.Id, viewModel.Sessions[0].ReportId);
+        Assert.Equal("Thứ Ba, 17/11", viewModel.Sessions[0].DateText);
+        Assert.Equal("16:00 - 16:15", viewModel.Sessions[0].TimeRangeText);
+        Assert.Equal("15 phút", viewModel.Sessions[0].DurationText);
+        Assert.Equal("Ứng dụng: Code.exe, Chrome, Zalo", viewModel.Sessions[0].AppsText);
+        Assert.Equal("Tên miền: youtube.com, google.com", viewModel.Sessions[0].WebsitesText);
+        Assert.Equal("Hoàn thành", viewModel.Sessions[0].StatusText);
+        Assert.Equal("2 phiên", viewModel.SessionsCountText);
+        Assert.True(viewModel.HasSessions);
+        Assert.False(viewModel.HasSessionsError);
+        Assert.False(viewModel.ShowEmptyState);
+    }
+
+    [Fact]
+    public void Session_list_shows_all_app_and_domain_names()
+    {
+        var report = TestSummaries.Session(
+            ScreenHarness.Today,
+            appCount: 5,
+            websiteCount: 4,
+            appNames: new[] { "Code.exe", "Chrome", "Zalo", "Discord", "Teams" },
+            websiteNames: new[] { "youtube.com", "google.com", "facebook.com", "github.com" });
+
+        var item = new RecentSessionItem(report, TimeZoneInfo.Utc);
+
+        Assert.Equal(
+            "Ứng dụng: Code.exe, Chrome, Zalo, Discord, Teams",
+            item.AppsText);
+        Assert.Equal(
+            "Tên miền: youtube.com, google.com, facebook.com, github.com",
+            item.WebsitesText);
+    }
+
+    [Fact]
+    public async Task Sessions_show_without_daily_summaries()
+    {
+        var harness = new ScreenHarness();
+        harness.Api.SessionReportSummaries = [TestSummaries.Session(ScreenHarness.Today)];
+
+        var viewModel = harness.Reports();
+        await viewModel.LoadAsync();
+
+        Assert.False(viewModel.HasDays);
+        Assert.True(viewModel.HasSessions);
+        Assert.False(viewModel.ShowEmptyState);
+        Assert.Single(viewModel.Sessions);
+    }
+
+    [Fact]
+    public async Task Session_list_error_keeps_daily_reports()
+    {
+        var harness = new ScreenHarness();
+        harness.Api.DailyResult = [TestSummaries.Daily(ScreenHarness.Today)];
+        harness.Api.SessionReportListError = new HttpRequestException("offline");
+
+        var viewModel = harness.Reports();
+        await viewModel.LoadAsync();
+
+        Assert.True(viewModel.HasDays);
+        Assert.Equal("2 giờ 15 phút", viewModel.SelectedStudyText);
+        Assert.False(viewModel.HasSessions);
+        Assert.True(viewModel.HasSessionsError);
+        Assert.False(viewModel.HasError);
+    }
+
+    [Fact]
+    public async Task Session_list_unauthorized_clears_link()
+    {
+        var harness = new ScreenHarness();
+        harness.Api.DailyResult = [TestSummaries.Daily(ScreenHarness.Today)];
+        harness.Api.SessionReportListError = new CloudApiException(401, "invalid_token", "Hết phiên.");
+        var raised = 0;
+        harness.Session.Expired += () => raised++;
+
+        var viewModel = harness.Reports();
+        await viewModel.LoadAsync();
+
+        Assert.Equal(1, raised);
+        Assert.False(harness.State.IsLinked);
+        Assert.True(viewModel.HasError);
     }
 
     [Fact]

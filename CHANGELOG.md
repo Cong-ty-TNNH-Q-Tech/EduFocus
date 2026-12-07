@@ -7,6 +7,27 @@ và dự án tuân theo [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [2.6.1] - 2026-12-07
+
+### Added (Mobile)
+
+- **Mobile:** tab **Báo cáo** thêm danh sách **phiên học gần đây** trong 7 ngày, hiển thị **toàn bộ**
+  tên app và tên miền/trang web thật, thời lượng và trạng thái; chạm một phiên mở
+  `SessionReportPage` để xem đầy đủ app/website + số giây. Danh sách vẫn hiển thị khi cloud chưa có
+  báo cáo ngày, và lỗi tải danh sách phiên không làm mất báo cáo ngày đang có.
+
+### Changed (Mặc định chia sẻ hoạt động)
+
+- **Desktop:** **Chia sẻ hoạt động theo phiên** giờ **bật mặc định** ngay khi hoàn tất ghép nối
+  cloud; phụ huynh vẫn có thể tắt bất kỳ lúc nào trong Parent Mode. Liên kết đã ghép trước bản này
+  giữ nguyên trạng thái đã lưu (`NULL` = tắt) cho tới khi phụ huynh bật hoặc ghép nối lại. UI,
+  ADR-21, privacy notice/DPIA và tài liệu kiến trúc được cập nhật theo hành vi mới.
+
+### Breaking changes
+
+- Không phá vỡ API. Thay đổi hành vi mặc định của dữ liệu hoạt động gửi lên cloud; privacy
+  notice/DPIA đã được cập nhật và phụ huynh có thể tắt chia sẻ hoạt động bất kỳ lúc nào.
+
 ## [2.6.0] - 2026-12-07
 
 ### Added (Chia sẻ hoạt động theo phiên)

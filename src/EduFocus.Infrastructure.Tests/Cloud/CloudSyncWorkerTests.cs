@@ -448,6 +448,8 @@ public sealed class CloudSyncWorkerTests
             link.CompletePairing(FamilyId, DeviceId, Start, Start);
             if (activitySharing)
                 link.RecordActivitySharingConsent(Start);
+            else
+                link.RevokeActivitySharingConsent(Start);
             return link;
         }
     }

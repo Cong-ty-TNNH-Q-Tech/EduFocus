@@ -146,6 +146,8 @@ public sealed class CloudLinkServiceTests
         snapshot.PendingSyncEvents.Should().Be(2);
         snapshot.ActivePairing.Should().BeNull();
         snapshot.ToString().Should().NotContain(FakeCloudSyncPort.DesktopToken);
+        snapshot.HasActivitySharingConsent.Should().BeTrue();
+        snapshot.ActivitySharingConsentAtUtc.Should().Be(new DateTime(2026, 11, 17, 9, 0, 20, DateTimeKind.Utc));
 
         harness.Audits.Entries.Should().Contain(
             entry => entry.EventType == AuditEventType.CloudLinkEnabled);
@@ -248,15 +250,6 @@ public sealed class CloudLinkServiceTests
         var harness = CloudLinkHarness.Create();
         await harness.SeedLinkedAsync();
 
-        await harness.Service.SetActivitySharingAsync(true);
-
-        harness.Links.Stored!.HasActivitySharingConsent.Should().BeTrue();
-        harness.Links.Stored.ActivitySharingConsentAtUtc.Should().Be(harness.Clock.GetUtcNow().UtcDateTime);
-        harness.Audits.Entries.Should().Contain(entry =>
-            entry.EventType == AuditEventType.CloudActivitySharingChanged
-            && entry.MetadataJson != null
-            && entry.MetadataJson.Contains("\"enabled\":true"));
-
         await harness.Service.SetActivitySharingAsync(false);
 
         harness.Links.Stored!.HasActivitySharingConsent.Should().BeFalse();
@@ -265,6 +258,15 @@ public sealed class CloudLinkServiceTests
             entry.EventType == AuditEventType.CloudActivitySharingChanged
             && entry.MetadataJson != null
             && entry.MetadataJson.Contains("\"enabled\":false"));
+
+        await harness.Service.SetActivitySharingAsync(true);
+
+        harness.Links.Stored!.HasActivitySharingConsent.Should().BeTrue();
+        harness.Links.Stored.ActivitySharingConsentAtUtc.Should().Be(harness.Clock.GetUtcNow().UtcDateTime);
+        harness.Audits.Entries.Should().Contain(entry =>
+            entry.EventType == AuditEventType.CloudActivitySharingChanged
+            && entry.MetadataJson != null
+            && entry.MetadataJson.Contains("\"enabled\":true"));
     }
 
     [Fact]

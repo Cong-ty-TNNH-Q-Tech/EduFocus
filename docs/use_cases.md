@@ -1037,9 +1037,9 @@ nhất khiến dữ liệu rời khỏi máy tính.
 
 **Luồng chính**
 1. Desktop hiển thị giải thích ngắn: dữ liệu nào sẽ được gửi (bảy loại sự kiện tổng hợp; tên
-   app/website chỉ gửi khi bật riêng chia sẻ hoạt động), dữ liệu nào không gửi, UnifiedPush
-   distributor/ntfy là bên thứ ba, thời hạn lưu cloud và cách ngắt/xóa; yêu cầu xác nhận đã đọc
-   privacy notice bản 2.2.
+   app/website gửi mặc định sau khi ghép nối và có thể tắt trong Parent Mode), dữ liệu nào không
+   gửi, UnifiedPush distributor/ntfy là bên thứ ba, thời hạn lưu cloud và cách ngắt/xóa; yêu cầu
+   xác nhận đã đọc privacy notice bản 2.3.
 2. Hệ thống kiểm tra phiên Parent Mode còn hiệu lực; nếu không, yêu cầu PIN lại.
 3. Desktop gọi `POST /v1/pairing/sessions` tới cloud đã cấu hình, nhận `sessionId`, mã 8 ký tự và
    `expiresAtUtc` (10 phút). Desktop hiển thị QR `edufocus://pair?v=1&u=…&s=…&c=…` và mã nhập tay.
@@ -1067,8 +1067,8 @@ nhất khiến dữ liệu rời khỏi máy tính.
 
 **Hậu điều kiện**
 - Desktop có liên kết cloud hợp lệ, outbox hoạt động; mobile có token `efm_`.
-- Chỉ sự kiện tổng hợp được gửi; tên app/website chỉ có khi bật chia sẻ hoạt động; không có URL đầy
-  đủ, window title hay dữ liệu camera trong payload.
+- Chỉ sự kiện tổng hợp được gửi; tên app/website có mặc định sau khi ghép nối trừ khi phụ huynh tắt
+  chia sẻ hoạt động; không có URL đầy đủ, window title hay dữ liệu camera trong payload.
 
 **Business rules:** BR-31, BR-33.
 
@@ -1085,8 +1085,8 @@ huynh ở ngoài nhà.
 - Preference thông báo cho phép loại cảnh báo tương ứng.
 
 **Trigger**
-- Desktop gửi `attention_alert`, `protection_off`, `security_alert`, `blocked_attempt`, hoặc — khi bật
-  chia sẻ hoạt động — `activity_event` / `session_activity_report` qua outbox.
+- Desktop gửi `attention_alert`, `protection_off`, `security_alert`, `blocked_attempt`, hoặc — khi
+  chia sẻ hoạt động đang bật (mặc định sau khi ghép nối) — `activity_event` / `session_activity_report` qua outbox.
 
 **Luồng chính**
 1. Backend ingest sự kiện (idempotent theo `clientEventId`).
@@ -1141,7 +1141,7 @@ huynh ở ngoài nhà.
    dữ liệu" thay vì số 0 gây hiểu nhầm.
 4. Phụ huynh mở tab cảnh báo: `GET /v1/notifications` (tối đa 30 ngày gần nhất).
 5. Phụ huynh chỉnh preference tại `PUT /v1/preferences` (quiet hours, 7 loại cảnh báo, giờ tóm tắt).
-6. Nếu bật chia sẻ hoạt động, phụ huynh mở danh sách báo cáo phiên bằng
+6. Nếu chia sẻ hoạt động đang bật (mặc định sau khi ghép nối), phụ huynh mở danh sách báo cáo phiên bằng
    `GET /v1/reports/sessions?from=&to=` (tối đa 31 ngày), chạm một phiên để xem app/website và số
    giây qua `GET /v1/reports/sessions/{sessionId}`.
 7. Phụ huynh có thể xóa một báo cáo phiên bằng `DELETE /v1/reports/sessions/{sessionId}`; thao tác
@@ -1156,7 +1156,7 @@ huynh ở ngoài nhà.
 - Backend lỗi: app hiển thị lỗi và cho thử lại; không hiển thị số liệu cũ như số liệu mới.
 
 **Hậu điều kiện**
-- Phụ huynh thấy tổng hợp ngày, cảnh báo và (khi bật chia sẻ hoạt động) tên app/website theo phiên;
+- Phụ huynh thấy tổng hợp ngày, cảnh báo và (khi chia sẻ hoạt động đang bật) tên app/website theo phiên;
   mẫu thô, URL đầy đủ và tiêu đề cửa sổ vẫn chỉ có trên máy tính.
 - Không có URL đầy đủ, tiêu đề cửa sổ, nội dung trang hay dữ liệu camera nào được trả về.
 

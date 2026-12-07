@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-07
 - **Issue:** —
-- **Related:** [ADR-20](./ADR-20-optional-cloud-relay.md), [privacy-notice.md](../privacy-notice.md) bản 2.2, [dpia.md](../dpia.md) bản 2.2, [cloud-backend.md](../cloud-backend.md)
+- **Related:** [ADR-20](./ADR-20-optional-cloud-relay.md), [privacy-notice.md](../privacy-notice.md) bản 2.3, [dpia.md](../dpia.md) bản 2.3, [cloud-backend.md](../cloud-backend.md)
 
 ## Context
 
@@ -17,17 +17,21 @@ tắt, cảnh báo đổi giờ, truy cập bị chặn). Phụ huynh vẫn khô
 - vẫn giữ nguyên tắc least-data: **không gửi URL, tiêu đề cửa sổ, nội dung trang hay mẫu thô**.
 
 Đây là bước nhạy cảm hơn sự kiện tổng hợp: tên ứng dụng/website có thể gợi ý sở thích, sức khỏe,
-tôn giáo hoặc các chủ đề riêng tư của trẻ. Vì vậy tính năng phải là **opt-in riêng**, tách khỏi
-đồng ý cloud hiện có, và phải được nêu rõ trong thông báo quyền riêng tư/DPIA.
+tôn giáo hoặc các chủ đề riêng tư của trẻ. Vì vậy tính năng vẫn là **công tắc riêng**, tách khỏi
+đồng ý cloud hiện có, bật mặc định khi ghép nối và có thể tắt; phải được nêu rõ trong thông báo
+quyền riêng tư/DPIA.
 
 ## Decision
 
-Thêm **chia sẻ hoạt động theo phiên** như một phần của cloud relay, mặc định **tắt**, chỉ hoạt động
-khi đồng thời:
+Thêm **chia sẻ hoạt động theo phiên** như một phần của cloud relay, **bật mặc định** khi hoàn tất
+ghép nối; hoạt động khi đồng thời:
 
 1. desktop đã ghép nối cloud và đồng ý cloud relay;
-2. phụ huynh bật công tắc **Chia sẻ hoạt động theo phiên** trong Parent Mode;
+2. công tắc **Chia sẻ hoạt động theo phiên** trong Parent Mode không bị phụ huynh tắt;
 3. phiên học đang/đã chạy và có dữ liệu hoạt động hợp lệ.
+
+Liên kết đã tồn tại trước thay đổi này giữ nguyên giá trị đã lưu (NULL = tắt) để không tự động chia
+sẻ dữ liệu cũ; chỉ liên kết hoàn tất sau khi nâng cấp mới bật mặc định.
 
 ### Dữ liệu gửi đi
 
@@ -83,7 +87,7 @@ vượt 32 KB, producer giảm một nửa danh sách và bật cờ truncated.
 ## Consequences
 
 - Phụ huynh có thêm ngữ cảnh hữu ích nhưng dữ liệu cloud nhạy cảm hơn; cần cập nhật privacy
-  notice/DPIA, xin đồng ý riêng và cho phép tắt/xóa.
+  notice/DPIA, nêu rõ bật mặc định khi ghép nối và cho phép tắt/xóa.
 - Tên app/domain có thể trùng hoặc gây hiểu nhầm (ví dụ cùng tên app và website); dedupe theo tên
   giảm nhiễu nhưng có thể bỏ qua một nguồn khác trong cùng phiên.
 - Không thể tái tạo URL hay nội dung từ report; đây là chủ ý.
@@ -97,5 +101,6 @@ vượt 32 KB, producer giảm một nửa danh sách và bật cờ truncated.
 1. **Chỉ gửi báo cáo cuối phiên, không realtime.** Ít dữ liệu rời máy hơn nhưng phụ huynh không biết
    kịp thời khi con mở ứng dụng/website đáng chú ý.
 2. **Gửi URL/tiêu đề đầy đủ.** Bị loại vì vượt nguyên tắc least-data và làm tăng mạnh rủi ro.
-3. **Gộp chung đồng ý với cloud relay.** Bị loại vì thay đổi mục đích đáng kể; cần consent riêng.
+3. **Gộp chung đồng ý với cloud relay.** Bị loại vì thay đổi mục đích đáng kể; vẫn giữ công tắc riêng
+   để phụ huynh tắt mà không phải ngắt cloud.
 4. **Chỉ lưu report trên desktop.** Không đáp ứng yêu cầu xem từ xa trên điện thoại.

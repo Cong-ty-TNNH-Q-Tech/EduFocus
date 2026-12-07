@@ -30,7 +30,9 @@ public sealed class SessionReportViewModelTests
                 2,
                 1,
                 false,
-                true)
+                true,
+                new[] { "Code.exe", "Chrome" },
+                new[] { "youtube.com" })
         ];
         harness.Api.SessionReportDetailResult = Detail();
 

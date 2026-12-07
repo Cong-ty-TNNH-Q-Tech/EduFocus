@@ -76,7 +76,7 @@ public sealed class CloudEventSinkTests
     public async Task Activity_types_require_the_separate_activity_sharing_consent()
     {
         var harness = new Harness();
-        harness.Links.Stored = CloudTestData.Linked();
+        harness.Links.Stored = CloudTestData.LinkedWithoutActivitySharing();
 
         var blocked = await harness.Sink.TryEnqueueAsync("activity_event", Payload);
 

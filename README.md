@@ -55,7 +55,7 @@ EduFocus được thiết kế để **không trở thành phần mềm do thám
 
 - **Không lưu ảnh, video hoặc âm thanh.** Frame webcam chỉ được xử lý trong bộ nhớ để suy ra trạng thái.
 - **Không lưu nội dung trang web, tin nhắn hay clipboard.**
-- **Không gửi dữ liệu học tập lên cloud khi chưa được phụ huynh bật.** Mọi dữ liệu nằm trong SQLite **mã hóa SQLCipher** trên máy; kiểm tra cập nhật mặc định tắt, khi phụ huynh bật chỉ gửi số phiên bản tới GitHub và GitHub vẫn có thể thấy IP. Từ Phase 8, cloud relay **mặc định tắt**: khi phụ huynh chủ động ghép nối điện thoại, bảy loại sự kiện tổng hợp có thể được gửi (tóm tắt ngày, cảnh báo xao nhãng/vắng mặt, bảo vệ bị tắt, cảnh báo đổi giờ, truy cập web bị chặn, cảnh báo hoạt động và báo cáo hoạt động phiên). Tên ứng dụng/website chỉ rời máy khi phụ huynh bật riêng **Chia sẻ hoạt động theo phiên**; không có URL đầy đủ, tiêu đề cửa sổ, nội dung trang, dữ liệu camera hay PIN. Push đi qua Web Push/UnifiedPush (ví dụ ntfy), payload được mã hóa và không cần Google Play Services.
+- **Không gửi dữ liệu học tập lên cloud khi chưa được phụ huynh bật.** Mọi dữ liệu nằm trong SQLite **mã hóa SQLCipher** trên máy; kiểm tra cập nhật mặc định tắt, khi phụ huynh bật chỉ gửi số phiên bản tới GitHub và GitHub vẫn có thể thấy IP. Từ Phase 8, cloud relay **mặc định tắt**: khi phụ huynh chủ động ghép nối điện thoại, bảy loại sự kiện tổng hợp có thể được gửi (tóm tắt ngày, cảnh báo xao nhãng/vắng mặt, bảo vệ bị tắt, cảnh báo đổi giờ, truy cập web bị chặn, cảnh báo hoạt động và báo cáo hoạt động phiên). Tên ứng dụng/website được chia sẻ mặc định sau khi ghép nối; phụ huynh có thể tắt **Chia sẻ hoạt động theo phiên** bất kỳ lúc nào; không có URL đầy đủ, tiêu đề cửa sổ, nội dung trang, dữ liệu camera hay PIN. Push đi qua Web Push/UnifiedPush (ví dụ ntfy), payload được mã hóa và không cần Google Play Services.
 - **Cloud có thể thu hồi và xóa:** ngắt kết nối trên desktop hoặc xóa gia đình bằng `XÓA` trên app mobile; backend xóa cascade và thu hồi token. Chi tiết: [docs/cloud-backend.md](./docs/cloud-backend.md).
 - **Dữ liệu được mã hóa khi lưu:** DB, WAL và backup dùng SQLCipher; khóa 32 byte lưu bằng DPAPI
   `LocalMachine` trong `%ProgramData%\EduFocus\edufocus.key`, gắn với máy và không nằm trong log.
@@ -184,7 +184,7 @@ dotnet test EduFocus.slnx --configuration Release
 - [📱 Mobile app & cài APK](./mobile/README.md) — bốn màn hình, push, ký số và hướng dẫn cài Android
 - [🧪 Phase 8 E2E checklist](./docs/phase8-e2e-checklist.md) — ma trận kiểm thử, dữ liệu/quyền riêng tư, demo script
 - [📱 Cloud relay ADR](./docs/adr/ADR-20-optional-cloud-relay.md) — Quyết định và đánh đổi của cloud tùy chọn
-- [📱 Activity sharing ADR](./docs/adr/ADR-21-session-activity-sharing.md) — Chia sẻ hoạt động theo phiên (opt-in riêng)
+- [📱 Activity sharing ADR](./docs/adr/ADR-21-session-activity-sharing.md) — Chia sẻ hoạt động theo phiên (bật mặc định khi ghép nối, có thể tắt)
 - [🗄️ Database Schema](./docs/database_schema.md) — Schema SQLite, index, retention
 - [🧩 Domain Invariants](./docs/domain-invariants.md) — Entity invariants, ranh giới domain/DB/use case
 - [📝 Changelog](./CHANGELOG.md) — Lịch sử thay đổi
@@ -237,7 +237,7 @@ dotnet test EduFocus.slnx --configuration Release
 - Không thể phát hiện mọi chatbot mới hoặc chatbot chạy trong ứng dụng khác.
 - Process watcher dựa trên tên/đường dẫn process; app đổi tên hoặc chạy portable có thể không bị phát hiện.
 - Ứng dụng không chống được người dùng có quyền SYSTEM/admin; Windows shutdown/logoff vẫn là đường bypass.
-- Cloud relay phụ thuộc mạng và UnifiedPush/ntfy: máy tính mất mạng thì sự kiện nằm trong outbox tới khi gửi được; điện thoại chưa cài/chọn distributor hoặc distributor mất kết nối sẽ không nhận thông báo; độ trễ push do Android có thể vài phút. App mobile xem tổng hợp ngày và — khi bật chia sẻ hoạt động — tên app/website theo phiên (không URL/title), không có timeline chi tiết và không sửa blocklist từ xa.
+- Cloud relay phụ thuộc mạng và UnifiedPush/ntfy: máy tính mất mạng thì sự kiện nằm trong outbox tới khi gửi được; điện thoại chưa cài/chọn distributor hoặc distributor mất kết nối sẽ không nhận thông báo; độ trễ push do Android có thể vài phút. App mobile xem tổng hợp ngày và — khi chia sẻ hoạt động đang bật — tên app/website theo phiên (không URL/title), không có timeline chi tiết và không sửa blocklist từ xa.
 - Khi cloud bật, dữ liệu tổng hợp và UnifiedPush endpoint/khóa Web Push nằm trên backend (hoặc hạ tầng tự host); phụ huynh cần cân nhắc trước khi bật và có thể tắt/xóa bất kỳ lúc nào.
 - Bản cài dùng Windows Service: service chạy LocalSystem, tiếp tục bảo vệ khi UI đóng và được SCM
   restart sau crash (khoảng 60 giây; tối đa 3 lần/ngày). Admin/SYSTEM vẫn stop/disable/gỡ được service.

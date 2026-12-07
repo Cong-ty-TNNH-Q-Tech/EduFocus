@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using EduFocus.Cloud.Contracts.Reports;
+using EduFocus.Cloud.Contracts.Sync;
 
 namespace EduFocus.Parent.Core.Presentation;
 
@@ -21,6 +22,10 @@ public sealed partial class ReportsViewModel(
     [ObservableProperty] private IReadOnlyList<ReportDayItem> _days = [];
     [ObservableProperty] private IReadOnlyList<ChartBarItem> _chartBars = [];
     [ObservableProperty] private bool _hasDays;
+    [ObservableProperty] private IReadOnlyList<RecentSessionItem> _sessions = [];
+    [ObservableProperty] private bool _hasSessions;
+    [ObservableProperty] private string _sessionsCountText = string.Empty;
+    [ObservableProperty] private string _sessionsErrorMessage = string.Empty;
     [ObservableProperty] private bool _showEmptyState;
     [ObservableProperty] private string _rangeText = string.Empty;
     [ObservableProperty] private string _totalStudyText = "—";
@@ -37,9 +42,14 @@ public sealed partial class ReportsViewModel(
 
     public bool HasError => ErrorMessage.Length > 0;
 
+    public bool HasSessionsError => SessionsErrorMessage.Length > 0;
+
     private DateOnly? _selectedDate;
 
     partial void OnErrorMessageChanged(string value) => OnPropertyChanged(nameof(HasError));
+
+    partial void OnSessionsErrorMessageChanged(string value) =>
+        OnPropertyChanged(nameof(HasSessionsError));
 
     public async Task LoadAsync(DateOnly? focusDate = null)
     {
@@ -94,27 +104,94 @@ public sealed partial class ReportsViewModel(
         var from = today.AddDays(-(RangeDays - 1));
         RangeText = $"Từ {VietnameseFormat.DateShort(from)} đến {VietnameseFormat.DateShort(today)}";
         ErrorMessage = string.Empty;
+        SessionsErrorMessage = string.Empty;
 
         try
         {
             if (!appState.IsLinked)
             {
                 ApplyDays([], today, focusDate);
+                ApplySessions([]);
                 return;
             }
 
             var familyId = appState.FamilyId;
-            var days = await data.GetDailyAsync(from, today);
+            var daysTask = data.GetDailyAsync(from, today);
+            var sessionsTask = data.GetSessionReportsAsync(from, today);
+
+            IReadOnlyList<DailySummaryDto> days = [];
+            IReadOnlyList<SessionReportSummaryDto> sessions = [];
+            Exception? daysError = null;
+            Exception? sessionsError = null;
+
+            try
+            {
+                days = await daysTask;
+            }
+            catch (Exception exception)
+            {
+                daysError = exception;
+            }
+
+            try
+            {
+                sessions = await sessionsTask;
+            }
+            catch (Exception exception)
+            {
+                sessionsError = exception;
+            }
+
+            var unauthorized = (daysError is not null && CloudErrors.IsUnauthorized(daysError))
+                || (sessionsError is not null && CloudErrors.IsUnauthorized(sessionsError));
+            if (unauthorized)
+            {
+                await session.HandleUnauthorizedAsync();
+                ErrorMessage = CloudErrors.SessionExpired;
+            }
+
             if (!appState.IsLinked || appState.FamilyId != familyId)
             {
                 ApplyDays([], today, focusDate);
+                ApplySessions([]);
                 return;
             }
 
-            cache.SaveDaily(days);
-            IsShowingCachedData = false;
-            CachedBannerText = string.Empty;
-            ApplyDays(days, today, focusDate);
+            if (daysError is null)
+            {
+                cache.SaveDaily(days);
+                IsShowingCachedData = false;
+                CachedBannerText = string.Empty;
+                ApplyDays(days, today, focusDate);
+            }
+            else
+            {
+                ErrorMessage = CloudErrors.Describe(daysError);
+                if (cache.TryGetDaily(out var cached, out var savedAt))
+                {
+                    IsShowingCachedData = true;
+                    CachedBannerText =
+                        $"Đang xem dữ liệu lưu lúc {VietnameseFormat.DateTimeLocal(savedAt, zone)}.";
+                    ApplyDays(cached, today, focusDate);
+                }
+                else
+                {
+                    IsShowingCachedData = false;
+                    CachedBannerText = string.Empty;
+                    ApplyDays([], today, focusDate);
+                }
+            }
+
+            if (sessionsError is null)
+            {
+                ApplySessions(sessions);
+            }
+            else
+            {
+                SessionsErrorMessage =
+                    $"Không tải được danh sách phiên học. {CloudErrors.Describe(sessionsError)}";
+                ApplySessions([]);
+            }
         }
         catch (Exception exception)
         {
@@ -135,6 +212,9 @@ public sealed partial class ReportsViewModel(
                 CachedBannerText = string.Empty;
                 ApplyDays([], today, focusDate);
             }
+
+            SessionsErrorMessage = string.Empty;
+            ApplySessions([]);
         }
         finally
         {
@@ -160,13 +240,13 @@ public sealed partial class ReportsViewModel(
             .Select(s => new ChartBarItem(VietnameseFormat.DateShort(s.LocalDate), s.StudySeconds, s.LocalDate == today))
             .ToList();
         HasDays = Days.Count > 0;
-        ShowEmptyState = !HasDays;
         TotalStudyText = ordered.Count == 0
             ? "—"
             : VietnameseFormat.Duration(ordered.Sum(s => s.StudySeconds));
         AverageStudyText = ordered.Count == 0
             ? "—"
             : VietnameseFormat.Duration((long)Math.Round(ordered.Average(s => (double)s.StudySeconds)));
+        UpdateEmptyState();
 
         var selection =
             (focusDate is { } focus ? Days.FirstOrDefault(d => d.Date == focus) : null)
@@ -191,6 +271,99 @@ public sealed partial class ReportsViewModel(
         Select(selection);
     }
 
+    private void ApplySessions(IReadOnlyList<SessionReportSummaryDto> summaries)
+    {
+        var zone = FamilyCalendar.Resolve(appState.TimeZone);
+        var ordered = summaries
+            .GroupBy(s => s.Id)
+            .Select(group => group.OrderByDescending(s => s.StartedAtUtc).First())
+            .OrderByDescending(s => s.StartedAtUtc)
+            .Select(s => new RecentSessionItem(s, zone))
+            .ToList();
+
+        Sessions = ordered;
+        HasSessions = ordered.Count > 0;
+        SessionsCountText = ordered.Count switch
+        {
+            0 => string.Empty,
+            1 => "1 phiên",
+            _ => $"{ordered.Count} phiên",
+        };
+        UpdateEmptyState();
+    }
+
+    private void UpdateEmptyState() => ShowEmptyState = !HasDays && !HasSessions;
+
     private static double Fraction(double? percent) =>
         percent is { } value ? Math.Clamp(value / 100d, 0d, 1d) : 0d;
+}
+
+public sealed class RecentSessionItem
+{
+    public RecentSessionItem(SessionReportSummaryDto report, TimeZoneInfo zone)
+    {
+        ReportId = report.Id;
+        SessionId = report.SessionId;
+
+        var started = TimeZoneInfo.ConvertTime(report.StartedAtUtc, zone);
+        var ended = TimeZoneInfo.ConvertTime(report.EndedAtUtc, zone);
+        DateText = VietnameseFormat.DateLong(report.LocalDate);
+        TimeRangeText = $"{started.Hour:00}:{started.Minute:00} - {ended.Hour:00}:{ended.Minute:00}";
+        DurationText = VietnameseFormat.Duration(report.TrackedSeconds);
+        StatusText = report.Status switch
+        {
+            SessionReportStatus.Completed => "Hoàn thành",
+            SessionReportStatus.Aborted => "Đã dừng",
+            SessionReportStatus.Interrupted => "Bị gián đoạn",
+            _ => "Không rõ",
+        };
+
+        AppsText = BuildActivityText(
+            "Ứng dụng",
+            report.AppNames ?? [],
+            report.AppCount,
+            report.AppsTruncated);
+        WebsitesText = BuildActivityText(
+            "Tên miền",
+            report.WebsiteNames ?? [],
+            report.WebsiteCount,
+            report.WebsitesTruncated);
+    }
+
+    public Guid ReportId { get; }
+
+    public Guid SessionId { get; }
+
+    public string DateText { get; }
+
+    public string TimeRangeText { get; }
+
+    public string DurationText { get; }
+
+    public string AppsText { get; }
+
+    public string WebsitesText { get; }
+
+    public string StatusText { get; }
+
+    private static string BuildActivityText(
+        string label,
+        IReadOnlyList<string> names,
+        int count,
+        bool truncated)
+    {
+        if (names.Count == 0)
+        {
+            return count == 0
+                ? $"{label}: không ghi nhận"
+                : $"{label}: {count} mục";
+        }
+
+        var joined = string.Join(", ", names);
+        var remaining = count - names.Count;
+        var suffix = remaining > 0 ? $" +{remaining}" : string.Empty;
+        if (truncated)
+            suffix += " (rút gọn)";
+        return $"{label}: {joined}{suffix}";
+    }
 }

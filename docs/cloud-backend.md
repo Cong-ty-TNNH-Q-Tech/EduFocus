@@ -14,8 +14,8 @@ Cloud relay là thành phần **tùy chọn** giúp phụ huynh nhận thông b�
 
 - **Opt-in rõ ràng:** cloud mặc định tắt; chỉ bật sau khi phụ huynh xác thực PIN, đọc thông báo cập
   nhật và ghép nối điện thoại thành công.
-- **Least data:** chỉ rời máy bảy loại sự kiện tổng hợp (xem §3); tên ứng dụng/website chỉ được gửi
-  khi phụ huynh bật riêng **Chia sẻ hoạt động theo phiên**. Không gửi URL đầy đủ, query/fragment,
+- **Least data:** chỉ rời máy bảy loại sự kiện tổng hợp (xem §3); tên ứng dụng/website được gửi mặc
+  định khi đã ghép nối, phụ huynh có thể tắt **Chia sẻ hoạt động theo phiên**. Không gửi URL đầy đủ, query/fragment,
   tiêu đề cửa sổ, nội dung trang, tên tiến trình, mẫu hoạt động thô, dữ liệu camera, PIN hay mã khôi
   phục.
 - **Không khóa nhà cung cấp:** backend đóng gói Docker, tự host được; mobile giữ kết nối WSS trực
@@ -157,7 +157,7 @@ Mỗi sự kiện có `clientEventId` (UUID do desktop sinh) để ingest idempo
 - Mỗi sự kiện tạo một notification riêng (`blocked_attempt:{clientEventId}`), tôn trọng preference và
   quiet hours; app mở báo cáo ngày khi phụ huynh chạm thông báo.
 
-### 3.6. `activity_event` (opt-in riêng)
+### 3.6. `activity_event` (công tắc chia sẻ hoạt động, bật mặc định khi ghép nối)
 
 ```json
 {
@@ -179,10 +179,10 @@ Mỗi sự kiện có `clientEventId` (UUID do desktop sinh) để ingest idempo
   `kind` là `app` hoặc `website`; `category` là `study`/`distraction`/`neutral`/`unknown`.
 - Client event id xác định `act:{sessionId:N}:{kind[0]}:{sha256(kind:name)[..12]}`; server tạo
   notification `activity_alert` (dedupe một thông báo/phút/gia đình) và bỏ qua nếu tên rỗng.
-- Chỉ gửi khi desktop bật chia sẻ hoạt động; tắt công tắc dừng loại event này, các cảnh báo khác
-  không đổi.
+- Chỉ gửi khi công tắc chia sẻ hoạt động đang bật (mặc định sau khi ghép nối); tắt công tắc dừng loại
+  event này, các cảnh báo khác không đổi.
 
-### 3.7. `session_activity_report` (opt-in riêng)
+### 3.7. `session_activity_report` (công tắc chia sẻ hoạt động, bật mặc định khi ghép nối)
 
 ```json
 {
@@ -332,7 +332,8 @@ tồn tại.
 - `GET /v1/reports/sessions?from=&to=` (`read`): cùng quy tắc khoảng ngày với báo cáo ngày (tối đa
   **31 ngày**). Trả danh sách `SessionReportSummaryDto` sắp xếp `StartedAtUtc` giảm dần, gồm
   `id` (report), `sessionId`, ngày, thời gian bắt đầu/kết thúc, trạng thái, nguồn, thời lượng theo
-  dõi, số app/website và cờ truncated.
+  dõi, số app/website, cờ truncated và toàn bộ tên app/website đã lưu (`appNames`, `websiteNames`);
+  mobile hiển thị đầy đủ trong danh sách phiên, còn endpoint chi tiết trả kèm số giây.
 - `GET /v1/reports/sessions/{sessionId}` (`read`): chi tiết report kèm danh sách app/website
   (`name`, `seconds`) đã sắp xếp; `404` nếu report không thuộc gia đình hoặc đã bị xóa.
 - `DELETE /v1/reports/sessions/{sessionId}` (`prefs`): xóa report + activity con trong một
@@ -452,7 +453,8 @@ yêu cầu; retention chỉ dọn các bản ghi còn sót của gia đình đã
   hoạt động khi có registration và distributor/Web Push còn hợp lệ.
 - Độ trễ phụ thuộc mạng và chính sách tiết kiệm pin của Android; cảnh báo có thể đến muộn.
 - Cloud không có timeline chi tiết; app mobile hiển thị tổng hợp ngày, danh sách cảnh báo và — khi
-  phụ huynh bật chia sẻ hoạt động — danh sách tên app/website theo từng phiên (không URL/title).
+  chia sẻ hoạt động đang bật (mặc định sau khi ghép nối) — danh sách tên app/website theo từng phiên
+  (không URL/title).
 - Không hỗ trợ đồng bộ hai chiều cấu hình blocklist từ điện thoại trong bản này.
 - SQLite phù hợp một instance API; không scale ngang nhiều replica cùng một file. Nếu cần HA/quy mô
   lớn hơn, phải đổi sang database server (ví dụ PostgreSQL) và cập nhật migration/backup.
@@ -463,7 +465,7 @@ yêu cầu; retention chỉ dọn các bản ghi còn sót của gia đình đã
 - [ADR-20](./adr/ADR-20-optional-cloud-relay.md) — quyết định và đánh đổi cloud relay.
 - [ADR-21](./adr/ADR-21-session-activity-sharing.md) — chia sẻ hoạt động theo phiên.
 - [cloud-deploy.md](./cloud-deploy.md) — runbook triển khai, backup/restore, rollback, demo LAN.
-- [privacy-notice.md](./privacy-notice.md) — thông báo quyền riêng tư bản 2.2.
+- [privacy-notice.md](./privacy-notice.md) — thông báo quyền riêng tư bản 2.3.
 - [dpia.md](./dpia.md) — data map và đánh giá rủi ro bổ sung cho cloud.
 - [use_cases.md](./use_cases.md) — UC15–UC18.
 - [mobile/README.md](../mobile/README.md) — bốn màn hình, báo cáo hoạt động, push, ký APK và hướng dẫn cài.

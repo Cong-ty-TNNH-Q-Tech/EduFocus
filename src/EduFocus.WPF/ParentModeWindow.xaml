@@ -1696,7 +1696,7 @@
                                             <Border Height="1" Background="{StaticResource BorderBrush}" Margin="0,18,0,0" />
                                             <TextBlock Text="Chia sẻ hoạt động chi tiết"
                                                        Style="{StaticResource SectionHeaderText}" />
-                                            <TextBlock Text="Tùy chọn riêng, mặc định tắt. Khi bật, tên ứng dụng và tên trang web (không kèm URL, tiêu đề cửa sổ hay ảnh) được gửi qua cloud để phụ huynh xem báo cáo từng phiên học. Có thể tắt bất kỳ lúc nào."
+                                            <TextBlock Text="Mặc định bật khi ghép nối. Khi bật, tên ứng dụng và tên trang web (không kèm URL, tiêu đề cửa sổ hay ảnh) được gửi qua cloud để phụ huynh xem báo cáo từng phiên học. Có thể tắt bất kỳ lúc nào."
                                                        Style="{StaticResource SecondaryText}" />
                                             <TextBlock Text="{Binding CloudLink.ActivitySharingStatusText}"
                                                        Style="{StaticResource CaptionText}" Margin="0,8,0,0" />

@@ -44,9 +44,10 @@ public sealed class CloudLink
     public DateTime? ConsentAcceptedAtUtc { get; private set; }
 
     /// <summary>
-    /// Separate opt-in for sending foreground app/website names to the relay.
-    /// It is deliberately independent from the aggregate cloud consent so the
-    /// parent can keep summaries without disclosing activity details.
+    /// Controls sending foreground app/website names to the relay. It is
+    /// enabled by default when pairing completes so new links share activity
+    /// details unless the parent turns it off; it stays independent from the
+    /// aggregate cloud consent so summaries can continue without details.
     /// </summary>
     public DateTime? ActivitySharingConsentAtUtc { get; private set; }
 
@@ -192,6 +193,7 @@ public sealed class CloudLink
         FamilyId = familyId;
         DesktopDeviceId = desktopDeviceId;
         LinkedAtUtc = linkedAtUtc;
+        ActivitySharingConsentAtUtc ??= linkedAtUtc;
         PairingSessionId = null;
         PairingCode = null;
         PairingExpiresAtUtc = null;

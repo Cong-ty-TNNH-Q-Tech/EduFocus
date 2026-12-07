@@ -158,6 +158,8 @@ public sealed class CloudLinkViewModelTests
         sut.LinkedDeviceText.Should().Contain("Pixel của mẹ");
         sut.PendingEventsText.Should().Contain("2");
         sut.HasPairingMaterial.Should().BeFalse();
+        sut.ActivitySharingConsent.Should().BeTrue();
+        sut.ActivitySharingStatusText.Should().Contain("Đang chia sẻ");
 
         var callsAfterLink = _links.GetStatusCalls;
         _time.Advance(TimeSpan.FromSeconds(30));
@@ -197,13 +199,15 @@ public sealed class CloudLinkViewModelTests
     [Fact]
     public async Task Activity_sharing_toggle_requires_a_link_and_calls_the_service()
     {
-        _links.Snapshot = CloudTestData.Linked(_time.GetUtcNow().UtcDateTime);
+        _links.Snapshot = CloudTestData.Linked(
+            _time.GetUtcNow().UtcDateTime,
+            hasActivitySharing: false);
         var sut = CreateSut();
         await sut.RefreshAsync();
 
         sut.CanToggleActivitySharing.Should().BeTrue();
         sut.ActivitySharingConsent.Should().BeFalse();
-        sut.ActivitySharingStatusText.Should().Contain("Chưa chia sẻ");
+        sut.ActivitySharingStatusText.Should().Contain("Đang tắt chia sẻ");
 
         await sut.ToggleActivitySharingCommand.ExecuteAsync(null);
 

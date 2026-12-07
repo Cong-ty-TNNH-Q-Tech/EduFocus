@@ -435,7 +435,11 @@ public sealed class CloudLinkService : ICloudLinkUseCase
                             AuditEventType.CloudLinkEnabled,
                             "Parent paired a phone with the optional cloud relay.",
                             now,
-                            new { mobileDeviceName = status.MobileDeviceName },
+                            new
+                            {
+                                mobileDeviceName = status.MobileDeviceName,
+                                activitySharingEnabled = link.HasActivitySharingConsent,
+                            },
                             cancellationToken)
                         .ConfigureAwait(false);
 

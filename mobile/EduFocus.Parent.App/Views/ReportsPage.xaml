@@ -216,6 +216,81 @@
                     </VerticalStackLayout>
                 </VerticalStackLayout>
 
+                <VerticalStackLayout IsVisible="{Binding HasSessions}" Spacing="10">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                        <VerticalStackLayout Spacing="2">
+                            <Label Text="Phiên học gần đây"
+                                   Style="{StaticResource SectionLabel}"
+                                   Margin="2,4,0,0" />
+                            <Label Text="Chạm vào một phiên để xem chi tiết."
+                                   Style="{StaticResource CaptionLabel}"
+                                   Margin="2,0,0,0" />
+                        </VerticalStackLayout>
+                        <Border Grid.Column="1"
+                                Style="{StaticResource PillBorder}"
+                                VerticalOptions="Start">
+                            <Label Text="{Binding SessionsCountText}"
+                                   Style="{StaticResource PillLabel}"
+                                   TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark=#5EEAD4}" />
+                        </Border>
+                    </Grid>
+                    <VerticalStackLayout BindableLayout.ItemsSource="{Binding Sessions}" Spacing="8">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="vm:RecentSessionItem">
+                                <Border Style="{StaticResource CardBorder}" Padding="14">
+                                    <Border.GestureRecognizers>
+                                        <TapGestureRecognizer Tapped="OnSessionTapped" />
+                                    </Border.GestureRecognizers>
+                                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+                                        <VerticalStackLayout Spacing="3">
+                                            <Label Text="{Binding DateText}"
+                                                   FontSize="14"
+                                                   FontAttributes="Bold" />
+                                            <Label Text="{Binding TimeRangeText}"
+                                                   Style="{StaticResource CaptionLabel}" />
+                                            <Label Text="{Binding AppsText}"
+                                                   Style="{StaticResource CaptionLabel}"
+                                                   LineBreakMode="WordWrap" />
+                                            <Label Text="{Binding WebsitesText}"
+                                                   Style="{StaticResource CaptionLabel}"
+                                                   LineBreakMode="WordWrap" />
+                                        </VerticalStackLayout>
+                                        <VerticalStackLayout Grid.Column="1"
+                                                             Spacing="3"
+                                                             HorizontalOptions="End"
+                                                             VerticalOptions="Center">
+                                            <Label Text="{Binding DurationText}"
+                                                   FontSize="14"
+                                                   FontAttributes="Bold"
+                                                   HorizontalTextAlignment="End"
+                                                   TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark=#5EEAD4}" />
+                                            <Label Text="{Binding StatusText}"
+                                                   Style="{StaticResource CaptionLabel}"
+                                                   HorizontalTextAlignment="End" />
+                                        </VerticalStackLayout>
+                                        <Image Grid.Column="2"
+                                               Source="icon_chevron_right.png"
+                                               WidthRequest="15"
+                                               HeightRequest="15"
+                                               Aspect="AspectFit"
+                                               VerticalOptions="Center">
+                                            <Image.Behaviors>
+                                                <toolkit:IconTintColorBehavior TintColor="{AppThemeBinding Light={StaticResource TextTertiaryLight}, Dark={StaticResource TextTertiaryDark}}" />
+                                            </Image.Behaviors>
+                                        </Image>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </VerticalStackLayout>
+                </VerticalStackLayout>
+
+                <Label Text="{Binding SessionsErrorMessage}"
+                       IsVisible="{Binding HasSessionsError}"
+                       Style="{StaticResource CaptionLabel}"
+                       Margin="2,0"
+                       TextColor="{AppThemeBinding Light={StaticResource Amber}, Dark=#FCD34D}" />
+
                 <Border IsVisible="{Binding ShowEmptyState}" Style="{StaticResource CardBorder}" Padding="22">
                     <VerticalStackLayout Spacing="12" HorizontalOptions="Center">
                         <Border WidthRequest="52" HeightRequest="52" StrokeThickness="0"
@@ -232,7 +307,7 @@
                                FontSize="15"
                                FontAttributes="Bold"
                                HorizontalTextAlignment="Center" />
-                        <Label Text="Báo cáo 7 ngày sẽ xuất hiện sau khi máy tính gửi dữ liệu tổng hợp."
+                        <Label Text="Báo cáo ngày và phiên học sẽ xuất hiện sau khi máy tính gửi dữ liệu."
                                Style="{StaticResource CaptionLabel}"
                                HorizontalTextAlignment="Center"
                                MaxLines="3" />

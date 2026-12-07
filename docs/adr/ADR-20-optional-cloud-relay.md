@@ -49,7 +49,7 @@ Thêm **cloud relay tùy chọn** (opt-in) gồm ba thành phần:
 
 > **Cập nhật 2026-12-07:** ADR này ban đầu giới hạn năm loại bản ghi. [ADR-21](./ADR-21-session-activity-sharing.md)
 > bổ sung hai loại tùy chọn `activity_event` và `session_activity_report` (tên app/website đã làm
-> sạch), chỉ gửi khi phụ huynh bật riêng chia sẻ hoạt động. Bảng dưới giữ nguyên phạm vi ban đầu.
+> sạch), bật mặc định khi ghép nối và có thể tắt trong Parent Mode. Bảng dưới giữ nguyên phạm vi ban đầu.
 
 Chỉ năm loại bản ghi được phép rời khỏi máy:
 

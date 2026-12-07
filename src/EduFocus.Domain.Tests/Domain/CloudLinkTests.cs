@@ -47,12 +47,15 @@ public sealed class CloudLinkTests
     {
         var link = Linked();
 
-        link.RecordActivitySharingConsent(Now.AddMinutes(1));
+        link.RevokeActivitySharingConsent(Now.AddMinutes(1));
+        link.HasActivitySharingConsent.Should().BeFalse();
+
+        link.RecordActivitySharingConsent(Now.AddMinutes(2));
 
         link.HasActivitySharingConsent.Should().BeTrue();
-        link.ActivitySharingConsentAtUtc.Should().Be(Now.AddMinutes(1));
+        link.ActivitySharingConsentAtUtc.Should().Be(Now.AddMinutes(2));
 
-        link.RevokeActivitySharingConsent(Now.AddMinutes(2));
+        link.RevokeActivitySharingConsent(Now.AddMinutes(3));
 
         link.HasActivitySharingConsent.Should().BeFalse();
         link.ActivitySharingConsentAtUtc.Should().BeNull();
@@ -130,6 +133,8 @@ public sealed class CloudLinkTests
         link.PairingSessionId.Should().BeNull();
         link.PairingCode.Should().BeNull();
         link.PairingExpiresAtUtc.Should().BeNull();
+        link.HasActivitySharingConsent.Should().BeTrue();
+        link.ActivitySharingConsentAtUtc.Should().Be(Now.AddSeconds(20));
     }
 
     [Fact]

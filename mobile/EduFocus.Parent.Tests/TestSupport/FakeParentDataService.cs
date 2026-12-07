@@ -1,6 +1,7 @@
 using EduFocus.Cloud.Contracts.Notifications;
 using EduFocus.Cloud.Contracts.Preferences;
 using EduFocus.Cloud.Contracts.Reports;
+using EduFocus.Cloud.Contracts.Sync;
 using EduFocus.Parent.Core.Presentation;
 
 namespace EduFocus.Parent.Tests.TestSupport;
@@ -203,6 +204,41 @@ internal static class TestSummaries
             blocked,
             attention,
             coverage);
+
+    public static SessionReportSummaryDto Session(
+        DateOnly date,
+        DateTimeOffset? startedAtUtc = null,
+        int trackedSeconds = 900,
+        SessionReportStatus status = SessionReportStatus.Completed,
+        int appCount = 3,
+        int websiteCount = 2,
+        bool appsTruncated = false,
+        bool websitesTruncated = false,
+        Guid? reportId = null,
+        Guid? sessionId = null,
+        IReadOnlyList<string>? appNames = null,
+        IReadOnlyList<string>? websiteNames = null)
+    {
+        var started = startedAtUtc
+            ?? new DateTimeOffset(date.ToDateTime(new TimeOnly(9, 0)), TimeSpan.Zero);
+        var apps = appNames ?? new[] { "Code.exe", "Chrome", "Zalo" };
+        var websites = websiteNames ?? new[] { "youtube.com", "google.com" };
+        return new SessionReportSummaryDto(
+            reportId ?? Guid.NewGuid(),
+            sessionId ?? Guid.NewGuid(),
+            date,
+            started,
+            started.AddSeconds(trackedSeconds),
+            status,
+            SessionReportTrigger.Manual,
+            trackedSeconds,
+            appCount,
+            websiteCount,
+            appsTruncated,
+            websitesTruncated,
+            apps,
+            websites);
+    }
 }
 
 internal static class TestNotifications
