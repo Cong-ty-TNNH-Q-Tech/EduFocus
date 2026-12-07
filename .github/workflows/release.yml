@@ -42,6 +42,7 @@ jobs:
       tag: ${{ steps.ver.outputs.tag }}
       dry_run: ${{ steps.ver.outputs.dry_run }}
       signed: ${{ steps.sign_exe.outputs.signed }}
+      cache_key: desktop-release-assets-${{ github.run_id }}-${{ github.run_attempt }}
 
     steps:
       - name: Checkout
@@ -113,6 +114,7 @@ jobs:
 
       - name: Upload test results
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: edufocus-release-test-results
@@ -345,18 +347,31 @@ jobs:
           }
           Write-Host "No certificate, secret or runtime files found in $($files.Count) files."
 
-      - name: Upload release assets
-        uses: actions/upload-artifact@v4
+      - name: Stage release assets
+        shell: pwsh
+        run: |
+          $version = "${{ steps.ver.outputs.version }}"
+          $files = @(
+              "EduFocus-$version-win-x64.msi",
+              "EduFocus-$version-win-x64-portable.zip",
+              "EduFocus-$version-install-guide.md",
+              "SHA256SUMS.txt",
+              "release_notes.md"
+          )
+          New-Item -ItemType Directory -Path release-assets -Force | Out-Null
+          foreach ($file in $files) {
+              if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
+                  throw "Missing release artifact '$file'."
+              }
+              Copy-Item -LiteralPath $file -Destination release-assets
+          }
+
+      - name: Cache release assets
+        uses: actions/cache/save@v4
         with:
-          name: edufocus-release-${{ steps.ver.outputs.version }}
-          path: |
-            EduFocus-${{ steps.ver.outputs.version }}-win-x64.msi
-            EduFocus-${{ steps.ver.outputs.version }}-win-x64-portable.zip
-            EduFocus-${{ steps.ver.outputs.version }}-install-guide.md
-            SHA256SUMS.txt
-            release_notes.md
-          if-no-files-found: error
-          retention-days: 14
+          path: release-assets
+          key: desktop-release-assets-${{ github.run_id }}-${{ github.run_attempt }}
+          enableCrossOsArchive: true
 
       - name: Write job summary
         if: always()
@@ -381,11 +396,13 @@ jobs:
       contents: write
 
     steps:
-      - name: Download release assets
-        uses: actions/download-artifact@v4
+      - name: Restore release assets
+        uses: actions/cache/restore@v4
         with:
-          name: edufocus-release-${{ needs.build.outputs.version }}
           path: release-assets
+          key: ${{ needs.build.outputs.cache_key }}
+          fail-on-cache-miss: true
+          enableCrossOsArchive: true
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2

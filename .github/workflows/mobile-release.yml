@@ -42,6 +42,7 @@ jobs:
       prerelease: ${{ steps.ver.outputs.prerelease }}
       dry_run: ${{ steps.ver.outputs.dry_run }}
       commit: ${{ github.sha }}
+      cache_key: android-release-assets-${{ github.run_id }}-${{ github.run_attempt }}
 
     steps:
       - name: Checkout
@@ -194,16 +195,11 @@ jobs:
         run: |
           rm -f "$RUNNER_TEMP/edufocus-release.keystore"
 
-      - name: Upload release artifacts
-        uses: actions/upload-artifact@v4
+      - name: Cache release artifacts
+        uses: actions/cache/save@v4
         with:
-          name: edufocus-parent-android-${{ steps.ver.outputs.version }}
-          path: |
-            release-assets/*.apk
-            release-assets/*.aab
-            release-assets/SHA256SUMS-Android.txt
-          if-no-files-found: error
-          retention-days: 14
+          path: release-assets
+          key: android-release-assets-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Write job summary
         if: always()
@@ -228,11 +224,12 @@ jobs:
       contents: write
 
     steps:
-      - name: Download release artifacts
-        uses: actions/download-artifact@v4
+      - name: Restore release artifacts
+        uses: actions/cache/restore@v4
         with:
-          name: edufocus-parent-android-${{ needs.build.outputs.version }}
           path: release-assets
+          key: ${{ needs.build.outputs.cache_key }}
+          fail-on-cache-miss: true
 
       - name: Upload to GitHub Release
         env:
