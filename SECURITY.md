@@ -2,12 +2,12 @@
 
 ## Phiên bản được hỗ trợ
 
-EduFocus đang ở giai đoạn **Pre-release / đang chuyển đổi**. Bảng dưới đây sẽ được cập nhật khi có bản phát hành chính thức.
+EduFocus hỗ trợ bản phát hành 2.x mới nhất. Các bản cũ hơn không còn nhận bản vá; người dùng nên nâng cấp lên bản mới nhất.
 
 | Version | Supported |
 |---|---|
-| Pre-release / `master` | 🔄 Đang phát triển |
-| 2.x | 🔜 Chưa phát hành |
+| `2.6.x` | ✅ Bản phát hành hiện tại |
+| `≤ 2.5` | ❌ Không còn hỗ trợ |
 | 1.x (Don't Be Lazy) | ❌ Không còn hỗ trợ |
 
 ---
