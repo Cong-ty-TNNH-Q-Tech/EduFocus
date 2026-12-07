@@ -205,7 +205,7 @@ public sealed class CloudMaintenanceService(
             .Where(n => n.CreatedAtUtc < notificationCutoff)
             .ExecuteDeleteAsync(cancellationToken);
         var sessionReports = await db.SessionReports
-            .Where(r => r.UpdatedAtUtc < now.AddDays(-settings.SessionReportDays))
+            .Where(r => r.CreatedAtUtc < now.AddDays(-settings.SessionReportDays))
             .ExecuteDeleteAsync(cancellationToken);
         var dailySummaries = await db.DailySummaries
             .Where(s => s.UpdatedAtUtc < now.AddDays(-settings.DailySummaryDays))

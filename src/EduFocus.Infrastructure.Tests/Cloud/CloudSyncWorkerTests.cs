@@ -66,6 +66,56 @@ public sealed class CloudSyncWorkerTests
     }
 
     [Fact]
+    public async Task Large_payloads_are_split_below_the_relay_body_limit()
+    {
+        var harness = new Harness();
+        var payload = "{\"value\":\"" + new string('x', 12_500) + "\"}";
+        for (var index = 0; index < 5; index++)
+        {
+            await harness.Outbox.AddAsync(CloudOutboxEvent.Create(
+                Guid.NewGuid().ToString("D"),
+                "daily_summary",
+                payload,
+                Start.AddSeconds(index)));
+        }
+
+        await harness.Worker.RunOnceAsync();
+
+        harness.Sync.Batches.Select(batch => batch.Count).Should().Equal(3, 2);
+        harness.Outbox.Items.Should().OnlyContain(item => item.SentAtUtc != null);
+    }
+
+    [Fact]
+    public async Task Consent_revocation_mid_drain_blocks_the_next_batch()
+    {
+        var harness = new Harness(activitySharing: true);
+        var events = Enumerable.Range(0, 51)
+            .Select(index => NewActivityEvent(Start.AddSeconds(index)))
+            .ToList();
+        foreach (var item in events)
+            await harness.Outbox.AddAsync(item);
+
+        harness.Sync.ResultFactory = batch =>
+        {
+            harness.Links.Stored!.RevokeActivitySharingConsent(harness.Time.UtcNow.UtcDateTime);
+            return new CloudSyncBatchResult(
+                batch.Select(item => new CloudSyncEventResult(
+                    item.ClientEventId,
+                    CloudEventOutcome.Applied,
+                    null,
+                    null)).ToList(),
+                harness.Time.UtcNow);
+        };
+
+        await harness.Worker.RunOnceAsync();
+
+        harness.Sync.Batches.Should().ContainSingle();
+        harness.Sync.Batches[0].Should().HaveCount(50);
+        events[^1].FailedAtUtc.Should().NotBeNull();
+        events[^1].LastError.Should().Be("activity_sharing_disabled");
+    }
+
+    [Fact]
     public async Task Rejected_events_are_terminal_and_not_resent()
     {
         var harness = new Harness();
@@ -349,6 +399,9 @@ public sealed class CloudSyncWorkerTests
 
     private static CloudOutboxEvent NewEvent(DateTime createdAtUtc) =>
         CloudOutboxEvent.Create(Guid.NewGuid().ToString("D"), "daily_summary", Payload, createdAtUtc);
+
+    private static CloudOutboxEvent NewActivityEvent(DateTime createdAtUtc) =>
+        CloudOutboxEvent.Create($"act:{Guid.NewGuid():N}", "activity_event", Payload, createdAtUtc);
 
     private sealed class Harness
     {

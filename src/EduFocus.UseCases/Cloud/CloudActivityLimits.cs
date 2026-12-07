@@ -1,3 +1,4 @@
+using EduFocus.Domain.Entities;
 using EduFocus.Domain.Enums;
 using EduFocus.Domain.Privacy;
 
@@ -8,7 +9,10 @@ internal static class CloudActivityLimits
 {
     public const int MaxNameLength = 128;
     public const int MaxItemsPerKind = 100;
-    public const int MaxPayloadBytes = 32 * 1024;
+
+    // The outbox enforces a character cap, not a byte cap, so producers must
+    // measure the exact JSON string they hand to CloudOutboxEvent.Create.
+    public const int MaxPayloadLength = CloudOutboxEvent.MaxPayloadLength;
 
     public static string? NormalizeName(string? name) =>
         TextSanitizer.Clean(name, MaxNameLength);

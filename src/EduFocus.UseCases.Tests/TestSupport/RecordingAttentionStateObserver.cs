@@ -49,4 +49,11 @@ internal static class CloudTestData
             now);
         return link;
     }
+
+    public static CloudLink LinkedWithActivitySharing(DateTime nowUtc)
+    {
+        var link = Linked(nowUtc);
+        link.RecordActivitySharingConsent(nowUtc);
+        return link;
+    }
 }

@@ -427,8 +427,10 @@ public static class SyncEndpoints
                     && r.SessionId == payload.SessionId,
                 cancellationToken);
 
+        // An older payload for an already stored report must not trigger a
+        // fresh notification with stale in-memory values.
         if (report is not null && report.UpdatedAtUtc >= payload.EndedAtUtc)
-            return ApplyResult.OkWithReference(report.Id);
+            return ApplyResult.Ok;
 
         if (report is null)
         {

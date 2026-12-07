@@ -53,22 +53,34 @@ public sealed partial class SessionReportViewModel(
 
     private Guid? _reportId;
     private Guid? _sessionId;
+    private int _loadGeneration;
 
     public bool HasError => ErrorMessage.Length > 0;
 
     public bool ShowEmptyState => !IsLoading && !HasReport && !HasError && !WasDeleted;
 
+    public bool CanDelete => HasReport && !IsLoading && !IsDeleting;
+
     partial void OnErrorMessageChanged(string value) =>
         OnPropertyChanged(nameof(HasError));
 
-    partial void OnHasReportChanged(bool value) =>
+    partial void OnHasReportChanged(bool value)
+    {
         OnPropertyChanged(nameof(ShowEmptyState));
+        OnPropertyChanged(nameof(CanDelete));
+    }
 
-    partial void OnIsLoadingChanged(bool value) =>
+    partial void OnIsLoadingChanged(bool value)
+    {
         OnPropertyChanged(nameof(ShowEmptyState));
+        OnPropertyChanged(nameof(CanDelete));
+    }
 
     partial void OnWasDeletedChanged(bool value) =>
         OnPropertyChanged(nameof(ShowEmptyState));
+
+    partial void OnIsDeletingChanged(bool value) =>
+        OnPropertyChanged(nameof(CanDelete));
 
     public async Task LoadByReportIdAsync(Guid reportId)
     {
@@ -96,7 +108,7 @@ public sealed partial class SessionReportViewModel(
     [RelayCommand]
     private async Task DeleteAsync()
     {
-        if (IsDeleting || !HasReport)
+        if (IsDeleting || IsLoading || !HasReport)
             return;
 
         var sessionId = _sessionId;
@@ -114,9 +126,19 @@ public sealed partial class SessionReportViewModel(
         catch (Exception exception)
         {
             if (CloudErrors.IsUnauthorized(exception))
+            {
                 await session.HandleUnauthorizedAsync();
-
-            ErrorMessage = CloudErrors.Describe(exception);
+                ErrorMessage = CloudErrors.Describe(exception);
+            }
+            else if (exception is CloudApiException { StatusCode: 404 })
+            {
+                ClearReport();
+                WasDeleted = true;
+            }
+            else
+            {
+                ErrorMessage = CloudErrors.Describe(exception);
+            }
         }
         finally
         {
@@ -126,6 +148,8 @@ public sealed partial class SessionReportViewModel(
 
     private async Task LoadCoreAsync(Guid? reportId, Guid? sessionId)
     {
+        var generation = ++_loadGeneration;
+        ClearReport();
         IsLoading = true;
         ErrorMessage = string.Empty;
         WasDeleted = false;
@@ -144,6 +168,9 @@ public sealed partial class SessionReportViewModel(
                     clock?.Invoke() ?? DateTimeOffset.UtcNow,
                     appState.TimeZone);
                 var summaries = await data.GetSessionReportsAsync(today.AddDays(-30), today);
+                if (generation != _loadGeneration)
+                    return;
+
                 var summary = summaries.FirstOrDefault(report => report.Id == id);
                 if (summary is null)
                 {
@@ -164,6 +191,9 @@ public sealed partial class SessionReportViewModel(
 
             var familyId = appState.FamilyId;
             var report = await data.GetSessionReportAsync(sessionId.Value);
+            if (generation != _loadGeneration)
+                return;
+
             if (!appState.IsLinked || appState.FamilyId != familyId)
             {
                 ClearReport();
@@ -174,8 +204,14 @@ public sealed partial class SessionReportViewModel(
         }
         catch (Exception exception)
         {
+            if (generation != _loadGeneration)
+                return;
+
             if (CloudErrors.IsUnauthorized(exception))
                 await session.HandleUnauthorizedAsync();
+
+            if (generation != _loadGeneration)
+                return;
 
             ClearReport();
             ErrorMessage = exception is CloudApiException { StatusCode: 404 }
@@ -184,7 +220,8 @@ public sealed partial class SessionReportViewModel(
         }
         finally
         {
-            IsLoading = false;
+            if (generation == _loadGeneration)
+                IsLoading = false;
         }
     }
 

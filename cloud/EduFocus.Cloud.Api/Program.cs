@@ -154,6 +154,9 @@ builder.Services.AddOptions<JobOptions>()
         options => options.NotificationDays is >= 1 and <= 90,
         "Jobs:NotificationDays must be between 1 and 90")
     .Validate(
+        options => options.SessionReportDays is >= 1 and <= 365,
+        "Jobs:SessionReportDays must be between 1 and 365")
+    .Validate(
         options => options.DailySummaryDays is >= 1 and <= 365,
         "Jobs:DailySummaryDays must be between 1 and 365")
     .Validate(

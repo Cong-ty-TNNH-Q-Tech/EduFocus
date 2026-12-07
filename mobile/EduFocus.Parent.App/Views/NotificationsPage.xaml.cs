@@ -3,6 +3,7 @@ using EduFocus.Cloud.Contracts.Notifications;
 using EduFocus.Parent.App.Services;
 using EduFocus.Parent.Core.Presentation;
 using EduFocus.Parent.Core.Push;
+using EduFocus.Parent.Core.Services;
 
 namespace EduFocus.Parent.App.Views;
 
@@ -10,6 +11,7 @@ public partial class NotificationsPage : ContentPage, IQueryAttributable
 {
     private readonly NotificationsViewModel _viewModel;
     private readonly PushEventHub _pushEvents;
+    private readonly SessionExpiryService _session;
     private Guid? _pendingNotificationId;
 
     public NotificationsPage()
@@ -17,6 +19,7 @@ public partial class NotificationsPage : ContentPage, IQueryAttributable
         InitializeComponent();
         _viewModel = ServiceHelper.GetService<NotificationsViewModel>();
         _pushEvents = ServiceHelper.GetService<PushEventHub>();
+        _session = ServiceHelper.GetService<SessionExpiryService>();
         BindingContext = _viewModel;
     }
 
@@ -74,9 +77,19 @@ public partial class NotificationsPage : ContentPage, IQueryAttributable
                 await Shell.Current.GoToAsync($"session-report?reportId={referenceId:D}");
             }
         }
+        catch (Exception ex) when (CloudErrors.IsUnauthorized(ex))
+        {
+            await _session.HandleUnauthorizedAsync();
+        }
         catch (Exception ex)
         {
             Debug.WriteLine($"Notification detail routing failed: {ex.GetType().Name}");
+            await DisplayAlertAsync(
+                "Không mở được báo cáo",
+                ex is CloudApiException { StatusCode: 404 }
+                    ? "Thông báo này không còn tồn tại hoặc đã hết thời gian lưu."
+                    : CloudErrors.Describe(ex),
+                "OK");
         }
     }
 }

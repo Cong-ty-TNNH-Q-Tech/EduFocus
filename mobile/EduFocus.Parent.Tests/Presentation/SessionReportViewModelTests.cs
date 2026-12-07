@@ -122,6 +122,71 @@ public sealed class SessionReportViewModelTests
     }
 
     [Fact]
+    public async Task Delete_of_an_already_removed_report_clears_the_stale_screen()
+    {
+        var harness = new ScreenHarness();
+        harness.Api.SessionReportDetailResult = Detail();
+        harness.Api.DeleteSessionReportError = new CloudApiException(404, "not_found", "Không tìm thấy.");
+
+        var viewModel = harness.SessionReport();
+        await viewModel.LoadBySessionIdAsync(SessionId);
+        await viewModel.DeleteCommand.ExecuteAsync(null);
+
+        Assert.False(viewModel.HasReport);
+        Assert.True(viewModel.WasDeleted);
+        Assert.False(viewModel.HasError);
+    }
+
+    [Fact]
+    public async Task A_slower_load_cannot_overwrite_a_newer_report()
+    {
+        var harness = new ScreenHarness();
+        var firstSessionId = Guid.NewGuid();
+        var secondSessionId = Guid.NewGuid();
+        var firstLoad = new TaskCompletionSource<SessionReportDetailDto>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondLoad = new TaskCompletionSource<SessionReportDetailDto>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        harness.Api.SessionReportDetailHandler = sessionId =>
+            sessionId == firstSessionId ? firstLoad.Task : secondLoad.Task;
+
+        var viewModel = harness.SessionReport();
+        var first = viewModel.LoadBySessionIdAsync(firstSessionId);
+        var second = viewModel.LoadBySessionIdAsync(secondSessionId);
+
+        secondLoad.SetResult(Detail(secondSessionId, "Second.exe"));
+        await second;
+        firstLoad.SetResult(Detail(firstSessionId, "First.exe"));
+        await first;
+
+        Assert.True(viewModel.HasReport);
+        Assert.Equal("Second.exe", Assert.Single(viewModel.Apps).Name);
+        Assert.False(viewModel.IsLoading);
+    }
+
+    [Fact]
+    public async Task Delete_is_blocked_while_a_report_is_loading()
+    {
+        var harness = new ScreenHarness();
+        var pending = new TaskCompletionSource<SessionReportDetailDto>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        harness.Api.SessionReportDetailHandler = _ => pending.Task;
+
+        var viewModel = harness.SessionReport();
+        var load = viewModel.LoadBySessionIdAsync(SessionId);
+
+        Assert.True(viewModel.IsLoading);
+        Assert.False(viewModel.CanDelete);
+        await viewModel.DeleteCommand.ExecuteAsync(null);
+        Assert.Empty(harness.Api.DeletedSessionReports);
+
+        pending.SetResult(Detail());
+        await load;
+
+        Assert.True(viewModel.CanDelete);
+    }
+
+    [Fact]
     public async Task Unlinked_state_clears_the_report()
     {
         var harness = new ScreenHarness();
@@ -152,4 +217,19 @@ public sealed class SessionReportViewModelTests
                 new SessionReportItemDto("chrome.exe", 600)
             ],
             [new SessionReportItemDto("youtube.com", 300)]);
+
+    private static SessionReportDetailDto Detail(Guid sessionId, string appName) =>
+        new(
+            ReportId,
+            sessionId,
+            LocalDate,
+            new DateTimeOffset(2026, 11, 17, 1, 0, 0, TimeSpan.Zero),
+            new DateTimeOffset(2026, 11, 17, 1, 30, 0, TimeSpan.Zero),
+            SessionReportStatus.Completed,
+            SessionReportTrigger.Schedule,
+            1800,
+            false,
+            false,
+            [new SessionReportItemDto(appName, 900)],
+            []);
 }

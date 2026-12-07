@@ -205,7 +205,7 @@
 
                     <Button Text="Xoá báo cáo này"
                             Style="{StaticResource DangerButton}"
-                            IsEnabled="{Binding IsDeleting, Converter={StaticResource InverseBool}}"
+                            IsEnabled="{Binding CanDelete}"
                             Clicked="OnDeleteClicked" />
                 </VerticalStackLayout>
 

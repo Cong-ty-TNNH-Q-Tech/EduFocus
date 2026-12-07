@@ -29,8 +29,7 @@ public static class NotificationPlanner
     public static PlannedNotification Activity(ActivityEventPayload payload) =>
         new(
             NotificationCategory.ActivityAlert,
-            Truncate(
-                $"activity_alert:{payload.LocalDate:yyyyMMdd}:{payload.ObservedAtUtc.UtcDateTime:yyyyMMddHHmm}"),
+            Truncate($"activity_alert:{payload.ObservedAtUtc.UtcDateTime:yyyyMMddHHmm}"),
             payload.LocalDate);
 
     public static PlannedNotification SessionReport(

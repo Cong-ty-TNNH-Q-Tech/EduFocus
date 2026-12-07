@@ -241,6 +241,41 @@ public sealed class MaintenanceJobTests
     }
 
     [Fact]
+    public async Task Session_report_retention_uses_server_receipt_time()
+    {
+        var connectionString = TestConnectionString();
+        if (connectionString is null)
+        {
+            return;
+        }
+
+        await ResetDatabaseAsync(connectionString);
+        var seeded = await SeedFamilyAsync(connectionString);
+
+        var lateId = Guid.NewGuid();
+        var expiredId = Guid.NewGuid();
+        await using (var db = CreateContext(connectionString))
+        {
+            db.SessionReports.AddRange(
+                NewSessionReport(lateId, seeded, Now, Now.AddDays(-40)),
+                NewSessionReport(expiredId, seeded, Now.AddDays(-31), Now.AddDays(-1)));
+            await db.SaveChangesAsync();
+        }
+
+        await using (var db = CreateContext(connectionString))
+        {
+            var result = await CreateService(db).RunAsync(CancellationToken.None);
+            Assert.Equal(1, result.Deleted.SessionReports);
+        }
+
+        await using (var db = CreateContext(connectionString))
+        {
+            Assert.True(await db.SessionReports.AnyAsync(r => r.Id == lateId));
+            Assert.False(await db.SessionReports.AnyAsync(r => r.Id == expiredId));
+        }
+    }
+
+    [Fact]
     public async Task Retention_removes_orphan_unclaimed_families_revoked_tokens_and_invalidated_push_registrations()
     {
         var connectionString = TestConnectionString();
@@ -388,6 +423,27 @@ public sealed class MaintenanceJobTests
             CreatedAtUtc = createdAtUtc,
             SentAtUtc = createdAtUtc,
             Status = NotificationStatus.Sent,
+        };
+
+    private static SessionReport NewSessionReport(
+        Guid id,
+        SeededFamily seeded,
+        DateTimeOffset createdAtUtc,
+        DateTimeOffset updatedAtUtc) =>
+        new()
+        {
+            Id = id,
+            FamilyId = seeded.FamilyId,
+            DesktopDeviceId = seeded.DesktopDeviceId,
+            SessionId = Guid.NewGuid(),
+            LocalDate = Today,
+            StartedAtUtc = Now.AddMinutes(-30),
+            EndedAtUtc = Now,
+            Status = SessionReportStatus.Completed,
+            Trigger = SessionReportTrigger.Manual,
+            TrackedSeconds = 1800,
+            CreatedAtUtc = createdAtUtc,
+            UpdatedAtUtc = updatedAtUtc,
         };
 
     private static DailySummary NewSummary(

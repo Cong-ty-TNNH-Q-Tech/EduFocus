@@ -164,6 +164,12 @@ namespace EduFocus.Cloud.Data.Migrations
                 name: "SessionActivityReport",
                 table: "NotificationPreferences");
 
+            migrationBuilder.Sql(
+                "DELETE FROM \"SyncEvents\" WHERE \"Type\" IN ('ActivityEvent', 'SessionActivityReport');");
+
+            migrationBuilder.Sql(
+                "DELETE FROM \"Notifications\" WHERE \"Category\" IN ('ActivityAlert', 'SessionActivityReport');");
+
             migrationBuilder.AddCheckConstraint(
                 name: "CK_SyncEvents_Type",
                 table: "SyncEvents",

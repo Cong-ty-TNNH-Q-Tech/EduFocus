@@ -134,7 +134,7 @@ public sealed class NotificationPlannerTests
             SyncEventType.ActivityEvent,
             ActivityEvent: new ActivityEventPayload(
                 Guid.NewGuid(),
-                LocalDate,
+                LocalDate.AddDays(-1),
                 ActivityEventKind.App,
                 "Code.exe",
                 ActivityEventCategory.Study,
@@ -153,7 +153,7 @@ public sealed class NotificationPlannerTests
         var second = NotificationPlanner.ForAlert(sameMinute, "event-2");
         var third = NotificationPlanner.ForAlert(nextMinute, "event-3");
 
-        Assert.Equal("activity_alert:20261117:202611171000", first!.DedupeKey);
+        Assert.Equal("activity_alert:202611171000", first!.DedupeKey);
         Assert.Equal(first.DedupeKey, second!.DedupeKey);
         Assert.NotEqual(first.DedupeKey, third!.DedupeKey);
         Assert.Equal(NotificationCategory.ActivityAlert, first.Category);

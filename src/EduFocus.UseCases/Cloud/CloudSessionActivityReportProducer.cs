@@ -23,6 +23,7 @@ public sealed class CloudSessionActivityReportProducer
     private readonly IStudySessionRepository _sessions;
     private readonly IActivitySampleRepository _samples;
     private readonly ICloudOutboxRepository _outbox;
+    private readonly ICloudLinkRepository _links;
     private readonly ICloudEventSink _sink;
     private readonly IAppLogger _logger;
     private readonly TimeProvider _timeProvider;
@@ -31,6 +32,7 @@ public sealed class CloudSessionActivityReportProducer
         IStudySessionRepository sessions,
         IActivitySampleRepository samples,
         ICloudOutboxRepository outbox,
+        ICloudLinkRepository links,
         ICloudEventSink sink,
         IAppLogger logger,
         TimeProvider timeProvider)
@@ -38,6 +40,7 @@ public sealed class CloudSessionActivityReportProducer
         _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
         _samples = samples ?? throw new ArgumentNullException(nameof(samples));
         _outbox = outbox ?? throw new ArgumentNullException(nameof(outbox));
+        _links = links ?? throw new ArgumentNullException(nameof(links));
         _sink = sink ?? throw new ArgumentNullException(nameof(sink));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
@@ -112,6 +115,20 @@ public sealed class CloudSessionActivityReportProducer
         if (session.Status == StudySessionStatus.Active || session.EndedAtUtc is null)
             return false;
 
+        // A report is only in scope if the session started after the current
+        // link and activity-sharing opt-in. This prevents startup catch-up
+        // from uploading sessions that belonged to a previous family or that
+        // began before the parent consented to detailed activity sharing.
+        var link = await _links.GetAsync(cancellationToken).ConfigureAwait(false);
+        if (link is not { IsLinked: true } || link.ActivitySharingConsentAtUtc is not { } consentAtUtc)
+            return false;
+
+        var shareFromUtc = link.LinkedAtUtc is { } linkedAtUtc && linkedAtUtc > consentAtUtc
+            ? linkedAtUtc
+            : consentAtUtc;
+        if (session.StartedAtUtc < shareFromUtc)
+            return false;
+
         var clientEventId = ClientEventId(session.Id);
         if (await _outbox.ExistsAsync(clientEventId, cancellationToken).ConfigureAwait(false))
             return false;
@@ -139,7 +156,7 @@ public sealed class CloudSessionActivityReportProducer
                 websitesTruncated || websites.Count < summary.Websites.Count,
                 trackedSeconds);
 
-            if (JsonSerializer.SerializeToUtf8Bytes(payload).Length <= CloudActivityLimits.MaxPayloadBytes)
+            if (payload.GetRawText().Length <= CloudActivityLimits.MaxPayloadLength)
                 break;
 
             if (apps.Count == 0 && websites.Count == 0)

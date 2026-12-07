@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using EduFocus.Domain.Entities;
 using EduFocus.Domain.Enums;
@@ -21,6 +22,10 @@ public sealed class CloudSyncWorker : ICloudOutboxNotifier, IDisposable
     public static readonly TimeSpan MaxBackoff = TimeSpan.FromMinutes(60);
 
     private static readonly TimeSpan DefaultRateLimitDelay = TimeSpan.FromMinutes(1);
+
+    // The relay rejects bodies over 64 KB. Keep a margin for the batch
+    // envelope and the per-event metadata added by CloudSyncClient.
+    private const int MaxBatchPayloadBytes = 48 * 1024;
 
     private readonly ICloudLinkRepository _links;
     private readonly ICloudOutboxRepository _outbox;
@@ -213,6 +218,17 @@ public sealed class CloudSyncWorker : ICloudOutboxNotifier, IDisposable
     {
         while (!cancellationToken.IsCancellationRequested)
         {
+            // Re-read the link between batches so a consent revocation or
+            // unlink that lands mid-drain takes effect before the next send.
+            var currentLink = await _links.GetAsync(cancellationToken).ConfigureAwait(false);
+            if (currentLink is not { IsLinked: true }
+                || currentLink.DesktopToken != link.DesktopToken)
+            {
+                return;
+            }
+
+            link = currentLink;
+
             var batch = await _outbox
                 .GetDueAsync(UtcNow(), CloudOutboxLimits.BatchSize, cancellationToken)
                 .ConfigureAwait(false);
@@ -276,32 +292,66 @@ public sealed class CloudSyncWorker : ICloudOutboxNotifier, IDisposable
                 continue;
             }
 
+            IReadOnlyList<CloudOutboxEvent> pending = validItems;
             try
             {
-                var result = await _sync
-                    .SendEventsAsync(baseUrl, link.DesktopToken!, events, cancellationToken)
-                    .ConfigureAwait(false);
+                foreach (var chunk in ChunkByPayloadSize(validItems, events))
+                {
+                    pending = chunk.Items;
+                    var result = await _sync
+                        .SendEventsAsync(baseUrl, link.DesktopToken!, chunk.Events, cancellationToken)
+                        .ConfigureAwait(false);
 
-                await ApplyResultsAsync(validItems, result, cancellationToken).ConfigureAwait(false);
-                var syncedAt = UtcNow(link);
-                var recorded = await _links
-                    .TryRecordSyncAsync(link.DesktopToken!, syncedAt, syncedAt, cancellationToken)
-                    .ConfigureAwait(false);
-                if (!recorded)
-                    return;
+                    await ApplyResultsAsync(chunk.Items, result, cancellationToken).ConfigureAwait(false);
+                    var syncedAt = UtcNow(link);
+                    var recorded = await _links
+                        .TryRecordSyncAsync(link.DesktopToken!, syncedAt, syncedAt, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (!recorded)
+                        return;
 
-                _authFailedAtUtc = null;
-                _failureAudited = false;
+                    _authFailedAtUtc = null;
+                    _failureAudited = false;
+                    pending = [];
+                }
             }
             catch (CloudSyncException ex)
             {
-                await HandleFailureAsync(link, validItems, ex, cancellationToken).ConfigureAwait(false);
+                await HandleFailureAsync(link, pending, ex, cancellationToken).ConfigureAwait(false);
                 return;
             }
 
             if (batch.Count < CloudOutboxLimits.BatchSize)
                 return;
         }
+    }
+
+    private static IEnumerable<(IReadOnlyList<CloudOutboxEvent> Items, IReadOnlyList<CloudSyncEvent> Events)> ChunkByPayloadSize(
+        IReadOnlyList<CloudOutboxEvent> items,
+        IReadOnlyList<CloudSyncEvent> events)
+    {
+        var itemChunk = new List<CloudOutboxEvent>(items.Count);
+        var eventChunk = new List<CloudSyncEvent>(events.Count);
+        var bytes = 0;
+
+        for (var index = 0; index < items.Count; index++)
+        {
+            var size = Encoding.UTF8.GetByteCount(items[index].PayloadJson) + 256;
+            if (itemChunk.Count > 0 && bytes + size > MaxBatchPayloadBytes)
+            {
+                yield return (itemChunk, eventChunk);
+                itemChunk = new List<CloudOutboxEvent>(items.Count);
+                eventChunk = new List<CloudSyncEvent>(events.Count);
+                bytes = 0;
+            }
+
+            itemChunk.Add(items[index]);
+            eventChunk.Add(events[index]);
+            bytes += size;
+        }
+
+        if (itemChunk.Count > 0)
+            yield return (itemChunk, eventChunk);
     }
 
     private async Task ApplyResultsAsync(

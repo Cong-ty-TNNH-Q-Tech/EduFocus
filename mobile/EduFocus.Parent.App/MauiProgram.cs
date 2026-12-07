@@ -62,7 +62,7 @@ public static class MauiProgram
             sp.GetRequiredService<ParentDataCache>(),
             sp.GetRequiredService<AppState>(),
             sp.GetRequiredService<SessionExpiryService>()));
-        builder.Services.AddSingleton(sp => new SessionReportViewModel(
+        builder.Services.AddTransient(sp => new SessionReportViewModel(
             sp.GetRequiredService<IParentDataService>(),
             sp.GetRequiredService<AppState>(),
             sp.GetRequiredService<SessionExpiryService>()));

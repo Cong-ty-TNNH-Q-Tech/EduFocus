@@ -160,10 +160,12 @@ public sealed class CloudEventProtectionDecoratorTests
         {
             var clock = new ManualTimeProvider(Now, UtcPlus7);
             var summaries = new CloudDailySummaryProducer(Sessions, Sink, Logger, clock);
+            Links.Stored = CloudTestData.LinkedWithActivitySharing(Now.AddDays(-2).UtcDateTime);
             Reports = new CloudSessionActivityReportProducer(
                 Sessions,
                 Samples,
                 Outbox,
+                Links,
                 Sink,
                 Logger,
                 clock);
@@ -184,6 +186,8 @@ public sealed class CloudEventProtectionDecoratorTests
         public FakeActivitySampleRepository Samples { get; } = new();
 
         public FakeCloudOutboxRepository Outbox { get; } = new();
+
+        public FakeCloudLinkRepository Links { get; } = new();
 
         public CloudSessionActivityReportProducer Reports { get; }
 

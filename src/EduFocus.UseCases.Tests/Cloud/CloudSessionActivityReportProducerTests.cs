@@ -107,6 +107,57 @@ public sealed class CloudSessionActivityReportProducerTests
     }
 
     [Fact]
+    public async Task Skips_sessions_that_started_before_activity_sharing_consent()
+    {
+        var harness = new Harness();
+        harness.Links.Stored = CloudTestData.LinkedWithActivitySharing(Now.AddHours(-1).UtcDateTime);
+        var session = CompletedSession(Now.AddHours(-1));
+        harness.Sessions.Sessions.Add(session);
+
+        (await harness.Producer.TryPublishAsync(session.Id)).Should().BeFalse();
+        (await harness.Producer.TryPublishRecentAsync()).Should().Be(0);
+        harness.Sink.Enqueued.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Skips_reports_when_activity_sharing_consent_is_revoked()
+    {
+        var harness = new Harness();
+        harness.Links.Stored!.RevokeActivitySharingConsent(Now.AddDays(-1).UtcDateTime);
+        var session = CompletedSession(Now.AddHours(-1));
+        harness.Sessions.Sessions.Add(session);
+
+        (await harness.Producer.TryPublishAsync(session.Id)).Should().BeFalse();
+        (await harness.Producer.TryPublishRecentAsync()).Should().Be(0);
+        harness.Sink.Enqueued.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Truncates_the_report_to_the_outbox_payload_limit()
+    {
+        var harness = new Harness();
+        var session = CompletedSession(Now.AddHours(-1));
+        harness.Sessions.Sessions.Add(session);
+        var apps = Enumerable.Range(0, CloudActivityLimits.MaxItemsPerKind)
+            .Select(index => new SessionActivityItem(
+                $"{index:D3}{new string('\\', 124)}",
+                300 - index))
+            .ToList();
+        harness.Samples.ActivitySummary = new SessionActivitySummary(
+            apps,
+            [],
+            AppsTruncated: false,
+            WebsitesTruncated: false,
+            TotalSeconds: 600);
+
+        (await harness.Producer.TryPublishAsync(session.Id)).Should().BeTrue();
+
+        var queued = harness.Sink.Enqueued.Should().ContainSingle().Subject;
+        queued.Payload.GetRawText().Length.Should().BeLessThanOrEqualTo(CloudOutboxEvent.MaxPayloadLength);
+        queued.Payload.GetProperty("appsTruncated").GetBoolean().Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Repository_and_sink_failures_are_logged_and_swallowed()
     {
         var harness = new Harness();
@@ -140,10 +191,12 @@ public sealed class CloudSessionActivityReportProducerTests
     {
         public Harness()
         {
+            Links.Stored = CloudTestData.LinkedWithActivitySharing(Now.AddDays(-2).UtcDateTime);
             Producer = new CloudSessionActivityReportProducer(
                 Sessions,
                 Samples,
                 Outbox,
+                Links,
                 Sink,
                 Logger,
                 new ManualTimeProvider(Now, UtcPlus7));
@@ -154,6 +207,8 @@ public sealed class CloudSessionActivityReportProducerTests
         public FakeActivitySampleRepository Samples { get; } = new();
 
         public FakeCloudOutboxRepository Outbox { get; } = new();
+
+        public FakeCloudLinkRepository Links { get; } = new();
 
         public RecordingCloudEventSink Sink { get; } = new();
 

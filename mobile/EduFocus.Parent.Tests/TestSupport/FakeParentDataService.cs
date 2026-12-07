@@ -43,6 +43,8 @@ internal sealed class FakeParentDataService : IParentDataService
 
     public SessionReportDetailDto? SessionReportDetailResult { get; set; }
 
+    public Func<Guid, Task<SessionReportDetailDto>>? SessionReportDetailHandler { get; set; }
+
     public IReadOnlyList<DailySummaryDto> DailyResult { get; set; } = [];
 
     public List<NotificationListResponse> NotificationPages { get; } = [];
@@ -104,10 +106,13 @@ internal sealed class FakeParentDataService : IParentDataService
         CancellationToken cancellationToken = default)
     {
         SessionReportDetailRequests.Add(sessionId);
-        return SessionReportDetailError is null
-            ? Task.FromResult(SessionReportDetailResult
-                ?? throw new InvalidOperationException("SessionReportDetailResult is not set."))
-            : Task.FromException<SessionReportDetailDto>(SessionReportDetailError);
+        if (SessionReportDetailError is not null)
+            return Task.FromException<SessionReportDetailDto>(SessionReportDetailError);
+        if (SessionReportDetailHandler is not null)
+            return SessionReportDetailHandler(sessionId);
+
+        return Task.FromResult(SessionReportDetailResult
+            ?? throw new InvalidOperationException("SessionReportDetailResult is not set."));
     }
 
     public Task DeleteSessionReportAsync(
