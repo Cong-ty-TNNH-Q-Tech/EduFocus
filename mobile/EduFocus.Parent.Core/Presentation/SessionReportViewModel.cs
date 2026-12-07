@@ -102,6 +102,9 @@ public sealed partial class SessionReportViewModel(
         if (IsLoading || IsDeleting)
             return;
 
+        if (_reportId is null && _sessionId is null)
+            return;
+
         await LoadCoreAsync(_reportId, _sessionId);
     }
 
@@ -120,7 +123,7 @@ public sealed partial class SessionReportViewModel(
         try
         {
             await data.DeleteSessionReportAsync(sessionId.Value);
-            ClearReport();
+            ForgetIdentity();
             WasDeleted = true;
         }
         catch (Exception exception)
@@ -132,7 +135,7 @@ public sealed partial class SessionReportViewModel(
             }
             else if (exception is CloudApiException { StatusCode: 404 })
             {
-                ClearReport();
+                ForgetIdentity();
                 WasDeleted = true;
             }
             else
@@ -231,6 +234,8 @@ public sealed partial class SessionReportViewModel(
         var zone = FamilyCalendar.Resolve(appState.TimeZone);
         var started = TimeZoneInfo.ConvertTime(report.StartedAtUtc, zone);
         var ended = TimeZoneInfo.ConvertTime(report.EndedAtUtc, zone);
+        var appItems = (report.Apps ?? []).Where(item => item is not null).ToList();
+        var websiteItems = (report.Websites ?? []).Where(item => item is not null).ToList();
 
         DateText = VietnameseFormat.DateLong(report.LocalDate);
         TimeRangeText = $"{started.Hour:00}:{started.Minute:00} - {ended.Hour:00}:{ended.Minute:00}";
@@ -249,8 +254,8 @@ public sealed partial class SessionReportViewModel(
             _ => "Không rõ",
         };
         TrackedText = VietnameseFormat.Duration(report.TrackedSeconds);
-        AppSummaryText = $"{report.Apps.Count} ứng dụng";
-        WebsiteSummaryText = $"{report.Websites.Count} trang web";
+        AppSummaryText = $"{appItems.Count} ứng dụng";
+        WebsiteSummaryText = $"{websiteItems.Count} trang web";
         HasAppsTruncated = report.AppsTruncated;
         HasWebsitesTruncated = report.WebsitesTruncated;
         AppsTruncatedText = report.AppsTruncated
@@ -260,12 +265,12 @@ public sealed partial class SessionReportViewModel(
             ? "Danh sách trang web đã được rút gọn."
             : string.Empty;
 
-        var maxApps = report.Apps.Count == 0 ? 0 : report.Apps.Max(item => item.Seconds);
-        var maxWebsites = report.Websites.Count == 0 ? 0 : report.Websites.Max(item => item.Seconds);
-        Apps = report.Apps
+        var maxApps = appItems.Count == 0 ? 0 : appItems.Max(item => item.Seconds);
+        var maxWebsites = websiteItems.Count == 0 ? 0 : websiteItems.Max(item => item.Seconds);
+        Apps = appItems
             .Select(item => new SessionReportActivityItem(item, maxApps))
             .ToList();
-        Websites = report.Websites
+        Websites = websiteItems
             .Select(item => new SessionReportActivityItem(item, maxWebsites))
             .ToList();
         HasApps = Apps.Count > 0;
@@ -282,6 +287,12 @@ public sealed partial class SessionReportViewModel(
         HasWebsites = false;
         HasAppsTruncated = false;
         HasWebsitesTruncated = false;
+    }
+
+    private void ForgetIdentity()
+    {
+        ClearReport();
+        _reportId = null;
         _sessionId = null;
     }
 }

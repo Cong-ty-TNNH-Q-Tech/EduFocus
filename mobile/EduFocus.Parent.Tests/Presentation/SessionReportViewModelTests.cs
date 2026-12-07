@@ -189,6 +189,60 @@ public sealed class SessionReportViewModelTests
     }
 
     [Fact]
+    public async Task Retry_after_a_failed_load_requests_the_same_session_again()
+    {
+        var harness = new ScreenHarness();
+        harness.Api.SessionReportDetailError = new HttpRequestException("offline");
+
+        var viewModel = harness.SessionReport();
+        await viewModel.LoadBySessionIdAsync(SessionId);
+
+        Assert.True(viewModel.HasError);
+        Assert.Equal(SessionId, Assert.Single(harness.Api.SessionReportDetailRequests));
+
+        harness.Api.SessionReportDetailError = null;
+        harness.Api.SessionReportDetailResult = Detail();
+
+        await viewModel.RefreshCommand.ExecuteAsync(null);
+
+        Assert.Equal(2, harness.Api.SessionReportDetailRequests.Count);
+        Assert.Equal(SessionId, harness.Api.SessionReportDetailRequests[1]);
+        Assert.True(viewModel.HasReport);
+        Assert.False(viewModel.HasError);
+    }
+
+    [Fact]
+    public async Task Report_with_missing_activity_lists_still_loads()
+    {
+        var harness = new ScreenHarness();
+        harness.Api.SessionReportDetailResult = Detail() with { Apps = null!, Websites = null! };
+
+        var viewModel = harness.SessionReport();
+        await viewModel.LoadBySessionIdAsync(SessionId);
+
+        Assert.True(viewModel.HasReport);
+        Assert.False(viewModel.HasError);
+        Assert.False(viewModel.HasApps);
+        Assert.False(viewModel.HasWebsites);
+        Assert.Empty(viewModel.Apps);
+        Assert.Empty(viewModel.Websites);
+    }
+
+    [Fact]
+    public async Task Refresh_before_any_load_does_nothing()
+    {
+        var harness = new ScreenHarness();
+
+        var viewModel = harness.SessionReport();
+        await viewModel.RefreshCommand.ExecuteAsync(null);
+
+        Assert.False(viewModel.HasError);
+        Assert.False(viewModel.IsLoading);
+        Assert.Empty(harness.Api.SessionReportRequests);
+        Assert.Empty(harness.Api.SessionReportDetailRequests);
+    }
+
+    [Fact]
     public async Task Unlinked_state_clears_the_report()
     {
         var harness = new ScreenHarness();

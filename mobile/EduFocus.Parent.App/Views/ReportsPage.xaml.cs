@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using EduFocus.Parent.App.Services;
 using EduFocus.Parent.Core.Presentation;
@@ -10,6 +11,7 @@ public partial class ReportsPage : ContentPage, IQueryAttributable
     private readonly ReportsViewModel _viewModel;
     private readonly PushEventHub _pushEvents;
     private DateOnly? _pendingDate;
+    private bool _navigating;
 
     public ReportsPage()
     {
@@ -66,7 +68,24 @@ public partial class ReportsPage : ContentPage, IQueryAttributable
 
     private async void OnSessionTapped(object? sender, TappedEventArgs e)
     {
-        if (sender is BindableObject { BindingContext: RecentSessionItem item })
+        if (_navigating
+            || sender is not BindableObject { BindingContext: RecentSessionItem item })
+        {
+            return;
+        }
+
+        _navigating = true;
+        try
+        {
             await Shell.Current.GoToAsync($"session-report?sessionId={item.SessionId:D}");
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Session report navigation failed: {ex.GetType().Name}");
+        }
+        finally
+        {
+            _navigating = false;
+        }
     }
 }

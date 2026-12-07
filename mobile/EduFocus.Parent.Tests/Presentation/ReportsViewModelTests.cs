@@ -209,6 +209,23 @@ public sealed class ReportsViewModelTests
     }
 
     [Fact]
+    public async Task Session_list_survives_a_daily_report_error()
+    {
+        var harness = new ScreenHarness();
+        harness.Api.DailyError = new HttpRequestException("offline");
+        harness.Api.SessionReportSummaries = [TestSummaries.Session(ScreenHarness.Today)];
+
+        var viewModel = harness.Reports();
+        await viewModel.LoadAsync();
+
+        Assert.True(viewModel.HasError);
+        Assert.False(viewModel.HasDays);
+        Assert.True(viewModel.HasSessions);
+        Assert.Single(viewModel.Sessions);
+        Assert.False(viewModel.HasSessionsError);
+    }
+
+    [Fact]
     public async Task Session_list_unauthorized_clears_link()
     {
         var harness = new ScreenHarness();

@@ -7,6 +7,29 @@ và dự án tuân theo [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [2.6.2] - 2026-12-07
+
+### Fixed (Mobile)
+
+- **Mobile:** trang **Báo cáo phiên học** giữ lại định danh `reportId`/`sessionId` sau khi tải lỗi,
+  nên nút **Thử lại** thực sự tải lại đúng phiên thay vì rơi vào trạng thái "không tìm thấy báo cáo"
+  sau một lần lỗi mạng.
+- **Mobile:** danh sách ứng dụng/trang web chịu được trường `null` hoặc thiếu dữ liệu từ cloud,
+  không còn làm hỏng màn hình chi tiết.
+- **Mobile:** mở báo cáo ngay khi nhận tham số điều hướng, không phụ thuộc thứ tự
+  `ApplyQueryAttributes`/`OnAppearing`; chặn điều hướng lặp khi chạm hai lần và bắt lỗi điều hướng
+  để hạn chế app bị thoát khi mở báo cáo từ danh sách phiên hoặc thông báo.
+- **Mobile:** bao lỗi khi tải/xoá báo cáo để lỗi mạng không làm ứng dụng dừng đột ngột.
+
+### Tests
+
+- Thêm test hồi quy cho việc thử lại sau lỗi tải, báo cáo thiếu danh sách hoạt động, refresh trước
+  khi tải và việc danh sách phiên vẫn hiển thị khi báo cáo ngày lỗi.
+
+### Breaking changes
+
+- Không có. Bản vá chỉ thay đổi hành vi tải và hiển thị báo cáo trên mobile; API và dữ liệu giữ nguyên.
+
 ## [2.6.1] - 2026-12-07
 
 ### Added (Mobile)

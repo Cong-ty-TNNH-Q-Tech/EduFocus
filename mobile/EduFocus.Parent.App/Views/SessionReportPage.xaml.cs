@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using EduFocus.Parent.App.Services;
 using EduFocus.Parent.Core.Presentation;
 
@@ -30,7 +31,7 @@ public partial class SessionReportPage : ContentPage, IQueryAttributable
             _sessionId = sessionId;
         }
 
-        if (IsLoaded)
+        if (_reportId is not null || _sessionId is not null)
             _ = LoadPendingAsync();
     }
 
@@ -47,22 +48,36 @@ public partial class SessionReportPage : ContentPage, IQueryAttributable
         _reportId = null;
         _sessionId = null;
 
-        if (reportId is { } id)
-            await _viewModel.LoadByReportIdAsync(id);
-        else if (sessionId is { } session)
-            await _viewModel.LoadBySessionIdAsync(session);
+        try
+        {
+            if (reportId is { } id)
+                await _viewModel.LoadByReportIdAsync(id);
+            else if (sessionId is { } session)
+                await _viewModel.LoadBySessionIdAsync(session);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Session report load failed: {ex.GetType().Name}");
+        }
     }
 
     private async void OnDeleteClicked(object? sender, EventArgs e)
     {
-        var confirmed = await DisplayAlertAsync(
-            "Xoá báo cáo phiên học",
-            "Báo cáo hoạt động của phiên này sẽ bị xoá khỏi cloud. Bạn không thể hoàn tác.",
-            "Xoá",
-            "Huỷ");
-        if (!confirmed)
-            return;
+        try
+        {
+            var confirmed = await DisplayAlertAsync(
+                "Xoá báo cáo phiên học",
+                "Báo cáo hoạt động của phiên này sẽ bị xoá khỏi cloud. Bạn không thể hoàn tác.",
+                "Xoá",
+                "Huỷ");
+            if (!confirmed)
+                return;
 
-        await _viewModel.DeleteCommand.ExecuteAsync(null);
+            await _viewModel.DeleteCommand.ExecuteAsync(null);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Session report delete failed: {ex.GetType().Name}");
+        }
     }
 }

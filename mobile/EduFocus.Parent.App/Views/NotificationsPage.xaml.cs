@@ -13,6 +13,7 @@ public partial class NotificationsPage : ContentPage, IQueryAttributable
     private readonly PushEventHub _pushEvents;
     private readonly SessionExpiryService _session;
     private Guid? _pendingNotificationId;
+    private bool _navigating;
 
     public NotificationsPage()
     {
@@ -51,13 +52,28 @@ public partial class NotificationsPage : ContentPage, IQueryAttributable
     private void OnPushReceived(PushNotificationPayload payload) =>
         MainThread.BeginInvokeOnMainThread(() => _ = _viewModel.LoadAsync());
 
-    private void OnNotificationTapped(object? sender, TappedEventArgs e)
+    private async void OnNotificationTapped(object? sender, TappedEventArgs e)
     {
-        if (sender is BindableObject { BindingContext: NotificationItem item }
-            && item.CanOpenReport
-            && item.ReferenceId is { } referenceId)
+        if (_navigating
+            || sender is not BindableObject { BindingContext: NotificationItem item }
+            || !item.CanOpenReport
+            || item.ReferenceId is not { } referenceId)
         {
-            _ = Shell.Current.GoToAsync($"session-report?reportId={referenceId:D}");
+            return;
+        }
+
+        _navigating = true;
+        try
+        {
+            await Shell.Current.GoToAsync($"session-report?reportId={referenceId:D}");
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Notification report navigation failed: {ex.GetType().Name}");
+        }
+        finally
+        {
+            _navigating = false;
         }
     }
 
