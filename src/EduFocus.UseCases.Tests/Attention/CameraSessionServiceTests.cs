@@ -324,13 +324,17 @@ public sealed class CameraSessionServiceTests
         });
         await service.StartAsync();
 
+        // Block until released so the timeout wins even on a loaded CI runner;
+        // a fixed Sleep(200) can beat the 20ms timer when the pool is starved.
+        using var release = new ManualResetEventSlim(false);
         harness.Camera.CaptureHandler = () =>
         {
-            Thread.Sleep(200);
+            release.Wait();
             return CameraCaptureResult.Unavailable(CameraFailureKind.Unknown, "late");
         };
 
         var result = await service.CaptureAsync();
+        release.Set();
 
         result.Captured.Should().BeFalse();
         result.Failure.Should().Be(CameraFailureKind.Timeout);
@@ -346,7 +350,8 @@ public sealed class CameraSessionServiceTests
         {
             OperationTimeout = TimeSpan.FromMilliseconds(20)
         });
-        harness.Camera.OpenDelay = () => Thread.Sleep(200);
+        using var release = new ManualResetEventSlim(false);
+        harness.Camera.OpenDelay = () => release.Wait();
 
         var result = await service.StartAsync();
 
@@ -355,6 +360,8 @@ public sealed class CameraSessionServiceTests
         service.State.Should().Be(CameraSessionState.Unavailable);
 
         var gated = await service.CaptureAsync();
+        release.Set();
+
         gated.Failure.Should().Be(CameraFailureKind.Timeout);
         harness.Camera.OpenRequests.Should().ContainSingle();
         harness.Camera.CaptureCalls.Should().Be(0);
