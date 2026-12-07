@@ -51,6 +51,27 @@ internal sealed class FakeStudySessionRepository : IStudySessionRepository
         return Task.FromResult(Active);
     }
 
+    public Task<StudySession?> GetByIdAsync(
+        StudySessionId sessionId,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Sessions.SingleOrDefault(session => session.Id == sessionId));
+
+    public Task<IReadOnlyList<StudySession>> ListEndedSinceAsync(
+        DateTime endedSinceUtc,
+        int maxCount,
+        CancellationToken cancellationToken = default)
+    {
+        IReadOnlyList<StudySession> result = Sessions
+            .Where(session => !session.IsActive
+                && session.EndedAtUtc is { } ended
+                && ended >= endedSinceUtc)
+            .OrderByDescending(session => session.EndedAtUtc)
+            .Take(maxCount)
+            .ToList();
+
+        return Task.FromResult(result);
+    }
+
     public Task<DailyStudySummary?> GetDailySummaryAsync(
         DateOnly localDate,
         CancellationToken cancellationToken = default)

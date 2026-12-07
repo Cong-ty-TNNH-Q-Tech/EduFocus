@@ -14,8 +14,12 @@ public sealed class NotificationItem
             NotificationKind.ProtectionOff => "Bảo vệ tạm tắt",
             NotificationKind.SecurityAlert => "Cảnh báo bảo mật",
             NotificationKind.BlockedAttempt => "Truy cập bị chặn",
+            NotificationKind.ActivityAlert => "Hoạt động trong phiên học",
+            NotificationKind.SessionActivityReport => "Báo cáo phiên học",
             _ => "Thông báo",
         };
+        Category = notification.Category;
+        ReferenceId = notification.ReferenceId;
         TimeText = VietnameseFormat.DateTimeLocal(notification.CreatedAtUtc, timeZone);
         StatusText = notification.Status switch
         {
@@ -28,6 +32,13 @@ public sealed class NotificationItem
     }
 
     public Guid Id { get; }
+
+    public NotificationKind Category { get; }
+
+    public Guid? ReferenceId { get; }
+
+    public bool CanOpenReport =>
+        Category == NotificationKind.SessionActivityReport && ReferenceId is not null;
 
     public string CategoryText { get; }
 

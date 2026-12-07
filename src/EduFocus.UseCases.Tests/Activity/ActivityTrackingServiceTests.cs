@@ -1,8 +1,10 @@
 using EduFocus.Domain.Entities;
 using EduFocus.Domain.Enums;
 using EduFocus.Domain.ValueObjects;
+using EduFocus.Ports.Outbound.Cloud;
 using EduFocus.Ports.Outbound.Services;
 using EduFocus.UseCases.Activity;
+using EduFocus.UseCases.Cloud;
 using EduFocus.UseCases.Tests.TestSupport;
 using FluentAssertions;
 
@@ -64,6 +66,24 @@ public sealed class ActivityTrackingServiceTests
 
         (await harness.SampleOnceAsync()).Should().BeFalse();
         harness.Samples.Samples.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Active_samples_publish_one_activity_event_per_app()
+    {
+        await using var harness = new ActivityHarness();
+        await harness.StartAsync();
+
+        harness.Foreground = harness.Snapshot("chrome", "Docs");
+
+        await harness.WriteSampleAsync();
+        (await harness.SampleAfterAsync(TimeSpan.FromSeconds(16))).Should().BeTrue();
+
+        var queued = harness.Sink.Enqueued.Should().ContainSingle().Subject;
+        queued.Type.Should().Be(CloudEventTypes.ActivityEvent);
+        queued.Payload.GetProperty("name").GetString().Should().Be("Google Chrome");
+        queued.Payload.GetProperty("kind").GetString().Should().Be("app");
+        queued.Payload.GetProperty("sessionId").GetGuid().Should().Be(harness.Session.Id.Value);
     }
 
     [Fact]
@@ -593,7 +613,9 @@ public sealed class ActivityTrackingServiceTests
                 {
                     PollInterval = TimeSpan.FromMinutes(1),
                     SampleInterval = TimeSpan.FromSeconds(15)
-                });
+                },
+                attentionMonitor: null,
+                activityEvents: new CloudActivityEventProducer(Sink, Logger, Clock));
         }
 
         public ManualTimeProvider Clock { get; } = new(new DateTimeOffset(Now), TimeZoneInfo.Utc);
@@ -616,9 +638,11 @@ public sealed class ActivityTrackingServiceTests
 
         public FakeBrowserUrlProvider Urls { get; } = new();
 
-        public RecordingLogger Logger { get; } = new();
+          public RecordingLogger Logger { get; } = new();
 
-        public StudySession Session { get; }
+          public RecordingCloudEventSink Sink { get; } = new();
+
+          public StudySession Session { get; }
 
         public ActivityTrackingService Service { get; }
 

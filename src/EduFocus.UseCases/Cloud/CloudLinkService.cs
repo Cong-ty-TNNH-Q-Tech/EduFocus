@@ -18,6 +18,7 @@ namespace EduFocus.UseCases.Cloud;
 public sealed class CloudLinkService : ICloudLinkUseCase
 {
     public const string ConsentVersion = "2.0";
+    public const string ActivitySharingConsentVersion = "1.0";
 
     private const string CloudDataDeletionConfirmation = "XÓA";
 
@@ -267,6 +268,41 @@ public sealed class CloudLinkService : ICloudLinkUseCase
             baseUrl!.ToString().TrimEnd('/'));
     }
 
+    public async Task SetActivitySharingAsync(bool enabled, CancellationToken cancellationToken = default)
+    {
+        _authorizer.EnsureAuthorized(
+            enabled ? "Enable cloud activity sharing" : "Disable cloud activity sharing");
+
+        var link = await _links.GetAsync(cancellationToken).ConfigureAwait(false);
+        if (link is null)
+        {
+            if (!enabled)
+                return;
+
+            throw new InvalidOperationException(
+                "Hãy ghép nối điện thoại với cloud trước khi chia sẻ tên ứng dụng và trang web.");
+        }
+
+        var now = UtcNow(link);
+        if (enabled)
+            link.RecordActivitySharingConsent(now);
+        else
+            link.RevokeActivitySharingConsent(now);
+
+        await _links.UpdateAsync(link, cancellationToken).ConfigureAwait(false);
+
+        await WriteAuditAsync(
+                AuditActor.Parent,
+                AuditEventType.CloudActivitySharingChanged,
+                enabled
+                    ? "Parent opted in to sharing app and website names through the cloud relay."
+                    : "Parent opted out of sharing app and website names through the cloud relay.",
+                now,
+                new { version = ActivitySharingConsentVersion, enabled },
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
+
     public async Task UnlinkAsync(bool deleteCloudData, CancellationToken cancellationToken = default)
     {
         _authorizer.EnsureAuthorized("Unlink the cloud relay");
@@ -479,7 +515,9 @@ public sealed class CloudLinkService : ICloudLinkUseCase
             GetActivePairing(link),
             devices,
             pendingSyncEvents,
-            remoteChecked);
+            remoteChecked,
+            link.HasActivitySharingConsent,
+            link.ActivitySharingConsentAtUtc);
     }
 
     private static CloudLinkStatusSnapshot EmptySnapshot() =>
@@ -497,7 +535,9 @@ public sealed class CloudLinkService : ICloudLinkUseCase
             null,
             [],
             0,
-            false);
+            false,
+            false,
+            null);
 
     private CloudPairingInfo? GetActivePairing(CloudLink link)
     {

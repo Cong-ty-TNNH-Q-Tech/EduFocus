@@ -571,6 +571,50 @@ public sealed class StudySessionRepositoryTests
         await missing.Should().ThrowAsync<ArgumentException>();
     }
 
+    [Fact]
+    public async Task Ended_sessions_can_be_loaded_by_id_and_since_a_cutoff()
+    {
+        await using var db = new TempDatabase();
+        await db.CreateInitializer().InitializeAsync();
+
+        var repository = new SqliteStudySessionRepository(db.ContextFactory);
+        var recent = StudySession.Start(
+            Now.AddHours(-3),
+            new DateOnly(2026, 10, 29),
+            SessionTrigger.Manual,
+            true);
+        recent.Complete(Now.AddHours(-1));
+        var older = StudySession.Start(
+            Now.AddHours(-5),
+            new DateOnly(2026, 10, 29),
+            SessionTrigger.Manual,
+            true);
+        older.Complete(Now.AddHours(-2));
+        var stale = StudySession.Start(
+            Now.AddDays(-2),
+            new DateOnly(2026, 10, 27),
+            SessionTrigger.Manual,
+            true);
+        stale.Complete(Now.AddDays(-2).AddHours(1));
+        var active = StudySession.Start(
+            Now,
+            new DateOnly(2026, 10, 29),
+            SessionTrigger.Manual,
+            true);
+        await repository.AddAsync(recent);
+        await repository.AddAsync(older);
+        await repository.AddAsync(stale);
+        await repository.AddAsync(active);
+
+        var byId = await repository.GetByIdAsync(recent.Id);
+        byId.Should().NotBeNull();
+        byId!.EndedAtUtc.Should().Be(Now.AddHours(-1));
+
+        var ended = await repository.ListEndedSinceAsync(Now.AddHours(-24), maxCount: 1);
+
+        ended.Should().ContainSingle().Which.Id.Should().Be(recent.Id);
+    }
+
     private static StudySession BuildSession(
         DateTime startedAtUtc,
         DateOnly localDate,

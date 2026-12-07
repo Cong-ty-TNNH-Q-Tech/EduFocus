@@ -16,6 +16,20 @@ public interface IStudySessionRepository
 {
     Task<StudySession?> GetActiveAsync(CancellationToken cancellationToken = default);
 
+    Task<StudySession?> GetByIdAsync(
+        StudySessionId sessionId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Lists sessions that ended after <paramref name="endedSinceUtc"/>, newest
+    /// first. Startup catch-up uses this to report sessions whose end was
+    /// missed while the desktop relay was offline.
+    /// </summary>
+    Task<IReadOnlyList<StudySession>> ListEndedSinceAsync(
+        DateTime endedSinceUtc,
+        int maxCount,
+        CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Aggregates every session whose local start date equals
     /// <paramref name="localDate"/> for the today dashboard (database schema

@@ -1,7 +1,9 @@
 using System.Text.Json;
+using EduFocus.Domain.ValueObjects;
 using EduFocus.Ports.DTOs;
 using EduFocus.Ports.Inbound;
 using EduFocus.Ports.Outbound.Cloud;
+using EduFocus.Ports.Outbound.Persistence;
 using EduFocus.Ports.Outbound.Services;
 
 namespace EduFocus.UseCases.Cloud;
@@ -23,19 +25,25 @@ public sealed class CloudEventProtectionDecorator : IProtectionUseCase
     private readonly ICloudEventSink _sink;
     private readonly IAppLogger _logger;
     private readonly TimeProvider _timeProvider;
+    private readonly CloudSessionActivityReportProducer? _reports;
+    private readonly IStudySessionRepository? _sessions;
 
     public CloudEventProtectionDecorator(
         IProtectionUseCase inner,
         CloudDailySummaryProducer summaries,
         ICloudEventSink sink,
         IAppLogger logger,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        CloudSessionActivityReportProducer? reports = null,
+        IStudySessionRepository? sessions = null)
     {
         _inner = inner ?? throw new ArgumentNullException(nameof(inner));
         _summaries = summaries ?? throw new ArgumentNullException(nameof(summaries));
         _sink = sink ?? throw new ArgumentNullException(nameof(sink));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
+        _reports = reports;
+        _sessions = sessions;
     }
 
     public Task<ProtectionStatus> GetStatusAsync(CancellationToken cancellationToken = default) =>
@@ -77,6 +85,7 @@ public sealed class CloudEventProtectionDecorator : IProtectionUseCase
         CancellationToken cancellationToken)
     {
         var wasEnabled = await ReadEnabledAsync(cancellationToken).ConfigureAwait(false);
+        var activeSessionId = await ReadActiveSessionIdAsync(cancellationToken).ConfigureAwait(false);
         var result = await operation().ConfigureAwait(false);
 
         if (!result.Changed)
@@ -85,9 +94,39 @@ public sealed class CloudEventProtectionDecorator : IProtectionUseCase
         if (wasEnabled && source is not null)
             await TryReportProtectionOffAsync(source).ConfigureAwait(false);
 
+        if (wasEnabled && activeSessionId is { } sessionId && _reports is not null)
+        {
+            await _reports
+                .TryPublishAsync(sessionId, CancellationToken.None)
+                .ConfigureAwait(false);
+        }
+
         await _summaries.TryPublishAsync(CancellationToken.None).ConfigureAwait(false);
 
         return result;
+    }
+
+    private async Task<StudySessionId?> ReadActiveSessionIdAsync(CancellationToken cancellationToken)
+    {
+        if (_sessions is null)
+            return null;
+
+        try
+        {
+            var session = await _sessions.GetActiveAsync(cancellationToken).ConfigureAwait(false);
+            return session?.Id;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.Warning(
+                LogCategories.Cloud,
+                $"Could not read the active session before disabling ({ex.GetType().Name}).");
+            return null;
+        }
     }
 
     private async Task<bool> ReadEnabledAsync(CancellationToken cancellationToken)

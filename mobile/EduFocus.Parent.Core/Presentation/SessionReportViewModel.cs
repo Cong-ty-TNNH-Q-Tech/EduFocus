@@ -1,0 +1,250 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using EduFocus.Cloud.Contracts.Reports;
+using EduFocus.Cloud.Contracts.Sync;
+using EduFocus.Parent.Core.Services;
+
+namespace EduFocus.Parent.Core.Presentation;
+
+public sealed class SessionReportActivityItem
+{
+    public SessionReportActivityItem(SessionReportItemDto item, int maxSeconds)
+    {
+        Name = item.Name;
+        DurationText = VietnameseFormat.Duration(item.Seconds);
+        BarFraction = maxSeconds > 0
+            ? Math.Clamp((double)item.Seconds / maxSeconds, 0, 1)
+            : 0;
+    }
+
+    public string Name { get; }
+
+    public string DurationText { get; }
+
+    public double BarFraction { get; }
+}
+
+public sealed partial class SessionReportViewModel(
+    IParentDataService data,
+    AppState appState,
+    SessionExpiryService session,
+    Func<DateTimeOffset>? clock = null) : ObservableObject
+{
+    [ObservableProperty] private bool _isLoading;
+    [ObservableProperty] private string _errorMessage = string.Empty;
+    [ObservableProperty] private bool _hasReport;
+    [ObservableProperty] private bool _isDeleting;
+    [ObservableProperty] private bool _wasDeleted;
+    [ObservableProperty] private string _dateText = string.Empty;
+    [ObservableProperty] private string _timeRangeText = string.Empty;
+    [ObservableProperty] private string _statusText = string.Empty;
+    [ObservableProperty] private string _triggerText = string.Empty;
+    [ObservableProperty] private string _trackedText = "-";
+    [ObservableProperty] private string _appSummaryText = string.Empty;
+    [ObservableProperty] private string _websiteSummaryText = string.Empty;
+    [ObservableProperty] private string _appsTruncatedText = string.Empty;
+    [ObservableProperty] private string _websitesTruncatedText = string.Empty;
+    [ObservableProperty] private bool _hasAppsTruncated;
+    [ObservableProperty] private bool _hasWebsitesTruncated;
+    [ObservableProperty] private IReadOnlyList<SessionReportActivityItem> _apps = [];
+    [ObservableProperty] private IReadOnlyList<SessionReportActivityItem> _websites = [];
+    [ObservableProperty] private bool _hasApps;
+    [ObservableProperty] private bool _hasWebsites;
+
+    private Guid? _reportId;
+    private Guid? _sessionId;
+
+    public bool HasError => ErrorMessage.Length > 0;
+
+    public bool ShowEmptyState => !IsLoading && !HasReport && !HasError && !WasDeleted;
+
+    partial void OnErrorMessageChanged(string value) =>
+        OnPropertyChanged(nameof(HasError));
+
+    partial void OnHasReportChanged(bool value) =>
+        OnPropertyChanged(nameof(ShowEmptyState));
+
+    partial void OnIsLoadingChanged(bool value) =>
+        OnPropertyChanged(nameof(ShowEmptyState));
+
+    partial void OnWasDeletedChanged(bool value) =>
+        OnPropertyChanged(nameof(ShowEmptyState));
+
+    public async Task LoadByReportIdAsync(Guid reportId)
+    {
+        _reportId = reportId;
+        _sessionId = null;
+        await LoadCoreAsync(reportId, sessionId: null);
+    }
+
+    public async Task LoadBySessionIdAsync(Guid sessionId)
+    {
+        _sessionId = sessionId;
+        _reportId = null;
+        await LoadCoreAsync(reportId: null, sessionId);
+    }
+
+    [RelayCommand]
+    private async Task RefreshAsync()
+    {
+        if (IsLoading || IsDeleting)
+            return;
+
+        await LoadCoreAsync(_reportId, _sessionId);
+    }
+
+    [RelayCommand]
+    private async Task DeleteAsync()
+    {
+        if (IsDeleting || !HasReport)
+            return;
+
+        var sessionId = _sessionId;
+        if (sessionId is null)
+            return;
+
+        IsDeleting = true;
+        ErrorMessage = string.Empty;
+        try
+        {
+            await data.DeleteSessionReportAsync(sessionId.Value);
+            ClearReport();
+            WasDeleted = true;
+        }
+        catch (Exception exception)
+        {
+            if (CloudErrors.IsUnauthorized(exception))
+                await session.HandleUnauthorizedAsync();
+
+            ErrorMessage = CloudErrors.Describe(exception);
+        }
+        finally
+        {
+            IsDeleting = false;
+        }
+    }
+
+    private async Task LoadCoreAsync(Guid? reportId, Guid? sessionId)
+    {
+        IsLoading = true;
+        ErrorMessage = string.Empty;
+        WasDeleted = false;
+
+        try
+        {
+            if (!appState.IsLinked)
+            {
+                ClearReport();
+                return;
+            }
+
+            if (reportId is { } id)
+            {
+                var today = FamilyCalendar.Today(
+                    clock?.Invoke() ?? DateTimeOffset.UtcNow,
+                    appState.TimeZone);
+                var summaries = await data.GetSessionReportsAsync(today.AddDays(-30), today);
+                var summary = summaries.FirstOrDefault(report => report.Id == id);
+                if (summary is null)
+                {
+                    ClearReport();
+                    ErrorMessage = "Báo cáo không còn tồn tại hoặc đã hết thời gian lưu.";
+                    return;
+                }
+
+                sessionId = summary.SessionId;
+            }
+
+            if (sessionId is null)
+            {
+                ClearReport();
+                ErrorMessage = "Không tìm thấy báo cáo phiên học.";
+                return;
+            }
+
+            var familyId = appState.FamilyId;
+            var report = await data.GetSessionReportAsync(sessionId.Value);
+            if (!appState.IsLinked || appState.FamilyId != familyId)
+            {
+                ClearReport();
+                return;
+            }
+
+            ApplyReport(report);
+        }
+        catch (Exception exception)
+        {
+            if (CloudErrors.IsUnauthorized(exception))
+                await session.HandleUnauthorizedAsync();
+
+            ClearReport();
+            ErrorMessage = exception is CloudApiException { StatusCode: 404 }
+                ? "Báo cáo không còn tồn tại hoặc đã bị xoá."
+                : CloudErrors.Describe(exception);
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private void ApplyReport(SessionReportDetailDto report)
+    {
+        _sessionId = report.SessionId;
+        var zone = FamilyCalendar.Resolve(appState.TimeZone);
+        var started = TimeZoneInfo.ConvertTime(report.StartedAtUtc, zone);
+        var ended = TimeZoneInfo.ConvertTime(report.EndedAtUtc, zone);
+
+        DateText = VietnameseFormat.DateLong(report.LocalDate);
+        TimeRangeText = $"{started.Hour:00}:{started.Minute:00} - {ended.Hour:00}:{ended.Minute:00}";
+        StatusText = report.Status switch
+        {
+            SessionReportStatus.Completed => "Hoàn thành",
+            SessionReportStatus.Aborted => "Đã dừng",
+            SessionReportStatus.Interrupted => "Bị gián đoạn",
+            _ => "Không rõ",
+        };
+        TriggerText = report.Trigger switch
+        {
+            SessionReportTrigger.Manual => "Do phụ huynh bắt đầu",
+            SessionReportTrigger.Schedule => "Theo lịch học",
+            SessionReportTrigger.Recovery => "Khôi phục sau khi mất kết nối",
+            _ => "Không rõ",
+        };
+        TrackedText = VietnameseFormat.Duration(report.TrackedSeconds);
+        AppSummaryText = $"{report.Apps.Count} ứng dụng";
+        WebsiteSummaryText = $"{report.Websites.Count} trang web";
+        HasAppsTruncated = report.AppsTruncated;
+        HasWebsitesTruncated = report.WebsitesTruncated;
+        AppsTruncatedText = report.AppsTruncated
+            ? "Danh sách ứng dụng đã được rút gọn."
+            : string.Empty;
+        WebsitesTruncatedText = report.WebsitesTruncated
+            ? "Danh sách trang web đã được rút gọn."
+            : string.Empty;
+
+        var maxApps = report.Apps.Count == 0 ? 0 : report.Apps.Max(item => item.Seconds);
+        var maxWebsites = report.Websites.Count == 0 ? 0 : report.Websites.Max(item => item.Seconds);
+        Apps = report.Apps
+            .Select(item => new SessionReportActivityItem(item, maxApps))
+            .ToList();
+        Websites = report.Websites
+            .Select(item => new SessionReportActivityItem(item, maxWebsites))
+            .ToList();
+        HasApps = Apps.Count > 0;
+        HasWebsites = Websites.Count > 0;
+        HasReport = true;
+    }
+
+    private void ClearReport()
+    {
+        HasReport = false;
+        Apps = [];
+        Websites = [];
+        HasApps = false;
+        HasWebsites = false;
+        HasAppsTruncated = false;
+        HasWebsitesTruncated = false;
+        _sessionId = null;
+    }
+}

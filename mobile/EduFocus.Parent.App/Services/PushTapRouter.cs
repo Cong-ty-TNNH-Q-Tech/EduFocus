@@ -10,14 +10,15 @@ public static class PushTapRouter
 {
     public const string TypeExtra = "edufocus.push.type";
     public const string DateExtra = "edufocus.push.date";
+    public const string NotificationIdExtra = "edufocus.push.notificationId";
 
     private static string? _pending;
 
     public static event Action<string>? Tapped;
 
-    public static void Handle(string? typeKey, string? localDate)
+    public static void Handle(string? typeKey, string? localDate, string? notificationId = null)
     {
-        if (!PushTapRoute.TryCreate(typeKey, localDate, out var route) || route is null)
+        if (!PushTapRoute.TryCreate(typeKey, localDate, notificationId, out var route) || route is null)
             return;
 
         if (Tapped is null)

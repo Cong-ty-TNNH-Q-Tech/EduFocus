@@ -85,6 +85,50 @@ public sealed class NotificationsViewModelTests
     }
 
     [Fact]
+    public async Task Activity_and_session_report_notifications_expose_report_links()
+    {
+        var harness = new ScreenHarness();
+        var referenceId = Guid.NewGuid();
+        harness.Api.NotificationPages.Add(new NotificationListResponse(
+            [
+                TestNotifications.Notification(NotificationKind.ActivityAlert),
+                TestNotifications.Notification(
+                    NotificationKind.SessionActivityReport,
+                    referenceId: referenceId)
+            ],
+            null));
+
+        var viewModel = harness.Notifications();
+        await viewModel.LoadAsync();
+
+        Assert.Equal(2, viewModel.Items.Count);
+        Assert.Equal("Hoạt động trong phiên học", viewModel.Items[0].CategoryText);
+        Assert.False(viewModel.Items[0].CanOpenReport);
+        Assert.Equal("Báo cáo phiên học", viewModel.Items[1].CategoryText);
+        Assert.True(viewModel.Items[1].CanOpenReport);
+        Assert.Equal(referenceId, viewModel.Items[1].ReferenceId);
+    }
+
+    [Fact]
+    public async Task Save_preferences_includes_activity_toggles()
+    {
+        var harness = new ScreenHarness();
+        var viewModel = harness.Notifications();
+        await viewModel.LoadAsync();
+
+        Assert.True(viewModel.ActivityAlert);
+        Assert.True(viewModel.SessionActivityReport);
+
+        viewModel.ActivityAlert = false;
+        viewModel.SessionActivityReport = false;
+        await viewModel.SavePreferencesCommand.ExecuteAsync(null);
+
+        var request = Assert.Single(harness.Api.PreferenceUpdates);
+        Assert.False(request.ActivityAlert);
+        Assert.False(request.SessionActivityReport);
+    }
+
+    [Fact]
     public async Task Save_preferences_includes_blocked_attempt_toggle()
     {
         var harness = new ScreenHarness();

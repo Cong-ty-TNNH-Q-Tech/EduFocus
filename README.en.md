@@ -41,7 +41,7 @@ Students open their computers for online classes but easily get pulled into AI c
 | 📊 **Study session tracking** | Records study time, active apps/domains (best-effort), and observed blocked attempts |
 | 👁️ **Attention estimate** | Uses the webcam to detect presence, screen-facing gaze, absence, or drowsiness |
 | 🖥️ **Online class detection** | Separate tracking for Google Meet, Microsoft Teams, and Zoom |
-| 🔒 **Local-first** | Cloud is off by default and no account is required; data stays on the device. An optional cloud relay (Phase 8) can send only aggregate summaries to a paired parent phone |
+| 🔒 **Local-first** | Cloud is off by default and no account is required; data stays on the device. An optional cloud relay (Phase 8) can send aggregate summaries and — only with a separate opt-in — per-session app/website names to a paired parent phone |
 | 🛡️ **Basic tamper resistance** | Tray hiding, PIN-protected exit; a background Windows Service keeps protection active while the UI is closed and auto-restarts after crash/reboot (~60s via SCM) |
 | 📈 **Parent reports** | Daily/weekly dashboard, timeline, distractions, blocked attempts, CSV export |
 
@@ -54,9 +54,11 @@ EduFocus is designed **not to be spyware**:
 - **No photos, videos, or audio are stored.** Webcam frames are processed in memory only to derive a state.
 - **No page content, messages, or clipboard are captured.**
 - **No study data is sent to the cloud by default.** Everything lives in a local **SQLCipher-encrypted**
-  SQLite database. Only when a parent explicitly pairs a phone (Phase 8) do five aggregate event types
-  leave the device over HTTPS; no URLs, domains, window titles, app names, raw samples or camera data
-  are uploaded. Blocked-website alerts include only the local date, never the site or window. If update checks are enabled, only version/OS is sent and the server can still see the IP.
+  SQLite database. Only when a parent explicitly pairs a phone (Phase 8) can seven aggregate event
+  types leave the device over HTTPS; app/website names are sent only after a separate
+  **session activity sharing** opt-in. No full URLs, window titles, page content, raw samples or
+  camera data are uploaded. Blocked-website alerts include only the local date, never the site or
+  window. If update checks are enabled, only version/OS is sent and the server can still see the IP.
 - **Data is encrypted at rest:** DB, WAL and backups use SQLCipher; the 32-byte key is protected with
   DPAPI `LocalMachine` in `%ProgramData%\EduFocus\edufocus.key`, bound to the device and never logged.
   The key is not the PIN; if you back up the DB yourself, back up `edufocus.key` too and restore only
@@ -181,6 +183,8 @@ dotnet test EduFocus.slnx --configuration Release
 - [📋 Use Cases](./docs/use_cases.md) — Detailed flows UC01–UC18 (Vietnamese)
 - [🏛️ System Architecture](./docs/system_architecture.md) — Architecture and design decisions (Vietnamese)
 - [☁️ Cloud Backend (Phase 8)](./docs/cloud-backend.md) — API, cloud schema, retention and operations (Vietnamese)
+- [📱 Cloud relay ADR](./docs/adr/ADR-20-optional-cloud-relay.md) — optional cloud relay decision (Vietnamese)
+- [📱 Activity sharing ADR](./docs/adr/ADR-21-session-activity-sharing.md) — per-session activity sharing opt-in (Vietnamese)
 - [📱 Mobile app & APK install](./mobile/README.md) — four screens, push, signing and Android install guide (Vietnamese)
 - [🧪 Phase 8 E2E checklist](./docs/phase8-e2e-checklist.md) — test matrix, privacy checks and demo script (Vietnamese)
 - [🗄️ Database Schema](./docs/database_schema.md) — SQLite schema, indexes, retention (Vietnamese)
@@ -236,7 +240,7 @@ dotnet test EduFocus.slnx --configuration Release
 - The process watcher relies on process name/path; renamed or portable apps may evade detection.
 - The app cannot resist a user with SYSTEM/admin privileges; Windows shutdown/logoff remains a bypass.
 - Installed builds run a Windows Service: it runs as LocalSystem, keeps protection active while the UI is closed and is restarted by the SCM after a crash (~60 seconds; up to 3 times per day). An admin/SYSTEM user can still stop/disable/remove the service. The UI still requires admin in this build because it reads/writes the ACL-protected database. Portable/source builds use the resident watchdog instead: the app is restarted within ≤ 30 seconds, and a killed watchdog is restored by a scheduled task within about 60 seconds. Uninstall PIN is best-effort.
-- Cloud push depends on a UnifiedPush distributor such as ntfy and Web Push connectivity, not Google Play Services; delivery is delayed by network and Android battery policy. The mobile app only shows aggregate data already synced by the desktop and cannot change protection or the blocklist remotely.
+- Cloud push depends on a UnifiedPush distributor such as ntfy and Web Push connectivity, not Google Play Services; delivery is delayed by network and Android battery policy. The mobile app shows aggregate data and — only with session activity sharing enabled — app/website names per session (no URLs/titles, 30-day retention); it cannot change protection or the blocklist remotely.
 - Uninstalling the mobile app does not delete cloud data; use "Xóa dữ liệu trên cloud" in the app first.
 
 EduFocus aims to **support study habits**, not to enable covert surveillance or exam cheating.

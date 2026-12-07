@@ -22,6 +22,7 @@ public sealed class CloudLink
         Id = id;
         IsEnabled = false;
         ConsentAcceptedAtUtc = null;
+        ActivitySharingConsentAtUtc = null;
         CloudBaseUrl = null;
         PairingSessionId = null;
         PairingCode = null;
@@ -41,6 +42,13 @@ public sealed class CloudLink
     public bool IsEnabled { get; private set; }
 
     public DateTime? ConsentAcceptedAtUtc { get; private set; }
+
+    /// <summary>
+    /// Separate opt-in for sending foreground app/website names to the relay.
+    /// It is deliberately independent from the aggregate cloud consent so the
+    /// parent can keep summaries without disclosing activity details.
+    /// </summary>
+    public DateTime? ActivitySharingConsentAtUtc { get; private set; }
 
     public string? CloudBaseUrl { get; private set; }
 
@@ -67,6 +75,9 @@ public sealed class CloudLink
     public DateTime UpdatedAtUtc { get; private set; }
 
     public bool HasConsent => ConsentAcceptedAtUtc is not null;
+
+    public bool HasActivitySharingConsent =>
+        HasConsent && ActivitySharingConsentAtUtc is not null;
 
     public bool IsLinked =>
         IsEnabled
@@ -101,7 +112,28 @@ public sealed class CloudLink
             throw new InvalidOperationException("Disable the cloud link before revoking consent.");
 
         ConsentAcceptedAtUtc = null;
+        ActivitySharingConsentAtUtc = null;
         ClearLinkState();
+        Touch(nowUtc);
+    }
+
+    public void RecordActivitySharingConsent(DateTime nowUtc)
+    {
+        Guard.Utc(nowUtc, nameof(nowUtc));
+
+        if (!IsLinked)
+            throw new InvalidOperationException("Pair the cloud relay before sharing activity details.");
+        if (!HasConsent)
+            throw new InvalidOperationException("Cloud consent is required before sharing activity details.");
+
+        ActivitySharingConsentAtUtc = nowUtc;
+        Touch(nowUtc);
+    }
+
+    public void RevokeActivitySharingConsent(DateTime nowUtc)
+    {
+        Guard.Utc(nowUtc, nameof(nowUtc));
+        ActivitySharingConsentAtUtc = null;
         Touch(nowUtc);
     }
 
@@ -198,6 +230,7 @@ public sealed class CloudLink
 
     private void ClearLinkState()
     {
+        ActivitySharingConsentAtUtc = null;
         PairingSessionId = null;
         PairingCode = null;
         PairingExpiresAtUtc = null;

@@ -18,6 +18,23 @@ public interface IParentDataService
         string? before,
         CancellationToken cancellationToken = default);
 
+    Task<NotificationDto> GetNotificationAsync(
+        Guid id,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<SessionReportSummaryDto>> GetSessionReportsAsync(
+        DateOnly from,
+        DateOnly to,
+        CancellationToken cancellationToken = default);
+
+    Task<SessionReportDetailDto> GetSessionReportAsync(
+        Guid sessionId,
+        CancellationToken cancellationToken = default);
+
+    Task DeleteSessionReportAsync(
+        Guid sessionId,
+        CancellationToken cancellationToken = default);
+
     Task<NotificationPreferencesDto> GetPreferencesAsync(
         CancellationToken cancellationToken = default);
 
@@ -52,6 +69,40 @@ public sealed class ParentDataService(ICloudApiClient api) : IParentDataService
 
         return api.GetAsync<NotificationListResponse>(path, cancellationToken: cancellationToken);
     }
+
+    public Task<NotificationDto> GetNotificationAsync(
+        Guid id,
+        CancellationToken cancellationToken = default) =>
+        api.GetAsync<NotificationDto>(
+            $"/v1/notifications/{id:D}",
+            cancellationToken: cancellationToken);
+
+    public async Task<IReadOnlyList<SessionReportSummaryDto>> GetSessionReportsAsync(
+        DateOnly from,
+        DateOnly to,
+        CancellationToken cancellationToken = default)
+    {
+        var path = string.Create(
+            CultureInfo.InvariantCulture,
+            $"/v1/reports/sessions?from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}");
+        return await api.GetAsync<List<SessionReportSummaryDto>>(
+            path,
+            cancellationToken: cancellationToken) ?? [];
+    }
+
+    public Task<SessionReportDetailDto> GetSessionReportAsync(
+        Guid sessionId,
+        CancellationToken cancellationToken = default) =>
+        api.GetAsync<SessionReportDetailDto>(
+            $"/v1/reports/sessions/{sessionId:D}",
+            cancellationToken: cancellationToken);
+
+    public Task DeleteSessionReportAsync(
+        Guid sessionId,
+        CancellationToken cancellationToken = default) =>
+        api.DeleteAsync(
+            $"/v1/reports/sessions/{sessionId:D}",
+            cancellationToken: cancellationToken);
 
     public Task<NotificationPreferencesDto> GetPreferencesAsync(
         CancellationToken cancellationToken = default) =>

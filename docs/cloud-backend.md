@@ -1,8 +1,9 @@
 # Cloud relay (Phase 8) — kiến trúc, API và vận hành
 
 > **Trạng thái:** Thiết kế đích cho Phase 8, chưa phát hành.
-> **Ngày:** 2026-11-17 · **Cập nhật:** 2026-11-25 · **Áp dụng cho:** EduFocus 2.1.0 trở đi (cloud tùy chọn)
-> **Quyết định kiến trúc:** [ADR-20](./adr/ADR-20-optional-cloud-relay.md)
+> **Ngày:** 2026-11-17 · **Cập nhật:** 2026-12-07 · **Áp dụng cho:** EduFocus 2.6.0 trở đi (cloud tùy chọn)
+> **Quyết định kiến trúc:** [ADR-20](./adr/ADR-20-optional-cloud-relay.md),
+> [ADR-21](./adr/ADR-21-session-activity-sharing.md)
 
 Cloud relay là thành phần **tùy chọn** giúp phụ huynh nhận thông báo đẩy và xem báo cáo tóm tắt trên
 điện thoại. Khi phụ huynh không ghép nối điện thoại, EduFocus hoạt động hoàn toàn cục bộ như trước.
@@ -13,8 +14,10 @@ Cloud relay là thành phần **tùy chọn** giúp phụ huynh nhận thông b�
 
 - **Opt-in rõ ràng:** cloud mặc định tắt; chỉ bật sau khi phụ huynh xác thực PIN, đọc thông báo cập
   nhật và ghép nối điện thoại thành công.
-- **Least data:** chỉ rời máy năm loại sự kiện tổng hợp (xem §3). Không gửi URL, tên miền, tiêu đề
-  cửa sổ, tên ứng dụng, mẫu hoạt động thô, dữ liệu camera, PIN hay mã khôi phục.
+- **Least data:** chỉ rời máy bảy loại sự kiện tổng hợp (xem §3); tên ứng dụng/website chỉ được gửi
+  khi phụ huynh bật riêng **Chia sẻ hoạt động theo phiên**. Không gửi URL đầy đủ, query/fragment,
+  tiêu đề cửa sổ, nội dung trang, tên tiến trình, mẫu hoạt động thô, dữ liệu camera, PIN hay mã khôi
+  phục.
 - **Không khóa nhà cung cấp:** backend đóng gói Docker, tự host được; mobile giữ kết nối WSS trực
   tiếp tới backend, không cần ntfy hay Google Play Services. UnifiedPush/Web Push chỉ là fallback tùy
   chọn khi cloud bật `Push__Enabled`.
@@ -154,6 +157,63 @@ Mỗi sự kiện có `clientEventId` (UUID do desktop sinh) để ingest idempo
 - Mỗi sự kiện tạo một notification riêng (`blocked_attempt:{clientEventId}`), tôn trọng preference và
   quiet hours; app mở báo cáo ngày khi phụ huynh chạm thông báo.
 
+### 3.6. `activity_event` (opt-in riêng)
+
+```json
+{
+  "clientEventId": "act:7c9e6679c9e64f5a8b1e1d0e6f4a2b3c:a:4f2a1c9b7d3e",
+  "type": "activity_event",
+  "occurredAtUtc": "2026-12-07T09:12:00Z",
+  "payload": {
+    "sessionId": "7c9e6679-c9e6-4f5a-8b1e-1d0e6f4a2b3c",
+    "localDate": "2026-12-07",
+    "kind": "app",
+    "name": "discord",
+    "category": "distraction",
+    "observedAtUtc": "2026-12-07T09:12:00Z"
+  }
+}
+```
+
+- Desktop chỉ phát lần đầu mỗi **tên** khác nhau trong một phiên; tên đã làm sạch, cắt 128 ký tự;
+  `kind` là `app` hoặc `website`; `category` là `study`/`distraction`/`neutral`/`unknown`.
+- Client event id xác định `act:{sessionId:N}:{kind[0]}:{sha256(kind:name)[..12]}`; server tạo
+  notification `activity_alert` (dedupe một thông báo/phút/gia đình) và bỏ qua nếu tên rỗng.
+- Chỉ gửi khi desktop bật chia sẻ hoạt động; tắt công tắc dừng loại event này, các cảnh báo khác
+  không đổi.
+
+### 3.7. `session_activity_report` (opt-in riêng)
+
+```json
+{
+  "clientEventId": "session-report:7c9e6679c9e64f5a8b1e1d0e6f4a2b3c",
+  "type": "session_activity_report",
+  "occurredAtUtc": "2026-12-07T10:05:00Z",
+  "payload": {
+    "sessionId": "7c9e6679-c9e6-4f5a-8b1e-1d0e6f4a2b3c",
+    "localDate": "2026-12-07",
+    "startedAtUtc": "2026-12-07T09:00:00Z",
+    "endedAtUtc": "2026-12-07T10:00:00Z",
+    "status": "completed",
+    "trigger": "manual",
+    "trackedSeconds": 3600,
+    "apps": [{ "name": "discord", "seconds": 620 }],
+    "websites": [{ "name": "youtube.com", "seconds": 310 }],
+    "appsTruncated": false,
+    "websitesTruncated": false
+  }
+}
+```
+
+- Sinh khi phiên kết thúc (kể cả aborted/interrupted) hoặc catch-up lúc khởi động cho phiên kết thúc
+  trong 24 giờ gần nhất (tối đa 50 phiên).
+- Tối đa 100 app + 100 website; payload tối đa 32 KB (producer giảm một nửa danh sách và bật cờ
+  truncated); chỉ mục có `DurationSeconds > IdleSeconds`, sắp xếp giây giảm dần.
+- Server upsert theo `(familyId, desktopDeviceId, sessionId)`; bản mới hơn thắng nếu
+  `updatedAtUtc >= endedAtUtc`. Report rỗng vẫn lưu nhưng không tạo push.
+- Notification `session_activity_report` có `dedupeKey = session_report:{sessionId:N}` và
+  `referenceId` = Id của report (không phải sessionId).
+
 ## 4. API v1
 
 Base path: `/v1`. Response lỗi dùng JSON `{"error":{"code","message","traceId?"}}` (401/403/404/429 có
@@ -174,7 +234,11 @@ Base path: `/v1`. Response lỗi dùng JSON `{"error":{"code","message","traceId
 | `GET` | `/v1/preferences` | `efm_`+`read` | Đọc preference thông báo |
 | `PUT` | `/v1/preferences` | `efm_`+`prefs` | Cập nhật quiet hours, bật/tắt loại thông báo |
 | `GET` | `/v1/reports/daily?from=&to=` | `efm_`+`read` | Báo cáo tóm tắt theo khoảng ngày |
+| `GET` | `/v1/reports/sessions?from=&to=` | `efm_`+`read` | Danh sách báo cáo hoạt động phiên |
+| `GET` | `/v1/reports/sessions/{sessionId}` | `efm_`+`read` | Chi tiết app/website của một phiên |
+| `DELETE` | `/v1/reports/sessions/{sessionId}` | `efm_`+`prefs` | Xóa một báo cáo hoạt động phiên |
 | `GET` | `/v1/notifications?before=&limit=` | `efm_`+`read` | Danh sách thông báo đã phát |
+| `GET` | `/v1/notifications/{id}` | `efm_`+`read` | Chi tiết metadata thông báo, gồm `referenceId` |
 | `GET` | `/v1/devices` | `efm_`+`read` | Thiết bị trong gia đình |
 | `DELETE` | `/v1/family` | `efm_`+`family:admin` | Xóa toàn bộ dữ liệu cloud (body `{"confirmation":"XÓA"}`) |
 | `GET` | `/healthz` | không | Health check cho container/orchestrator |
@@ -210,8 +274,10 @@ hiệu. Claim dùng cập nhật nguyên tử để hai điện thoại không t
 - Idempotent theo `(familyId, clientEventId)`; event đã nhận trả `duplicate`, không tạo notification
   lần hai. Event bị từ chối vẫn lưu `SyncEvents.Status = Rejected` để chống retry lặp.
 - `daily_summary` upsert theo `(familyId, deviceId, localDate)`, chỉ ghi đè khi `generatedAtUtc` mới
-  hơn. Mỗi alert event tạo một `NotificationRecord` (Pending) riêng, dedupe theo `clientEventId` để
-  retry không tạo trùng; sau đó chuyển `Processed` ngay trong cùng transaction; payload không lưu lại.
+  hơn. `session_activity_report` upsert theo `(familyId, deviceId, sessionId)`, thay toàn bộ activity
+  con khi bản mới hơn. Mỗi alert event tạo một `NotificationRecord` (Pending) riêng, dedupe theo
+  `clientEventId` (riêng `activity_alert` dedupe theo phút) để retry không tạo trùng; sau đó chuyển
+  `Processed` ngay trong cùng transaction; payload không lưu lại.
 - Lỗi DB → `503 store_unavailable` để desktop retry; rate limit desktop **60 request/phút/token**.
 - Outbox phía desktop: retry backoff 1 → 60 phút, tối đa 5.000 sự kiện/7 ngày; quá hạn thì bỏ bản
   ghi cũ nhất và ghi audit cục bộ.
@@ -225,8 +291,9 @@ hiệu. Claim dùng cập nhật nguyên tử để hai điện thoại không t
   `Authorization`; backend gửi payload JSON và heartbeat `{"type":"heartbeat"}` mỗi
   `Push__WebSocketHeartbeatSeconds`. Khi app kết nối lại, backend đánh thức worker để gửi notification
   đang chờ ngay.
-- `GET/PUT /v1/preferences`: bật/tắt 5 loại, quiet hours 22:00–06:00 mặc định, tổng kết ngày 20:30
-  theo múi giờ gia đình; phút 0–1439, `timeZoneId` IANA; đổi preference ghi audit (không chứa token).
+- `GET/PUT /v1/preferences`: bật/tắt 7 loại (gồm `activity_alert` và `session_activity_report`),
+  quiet hours 22:00–06:00 mặc định, tổng kết ngày 20:30 theo múi giờ gia đình; phút 0–1439,
+  `timeZoneId` IANA; đổi preference ghi audit (không chứa token).
 - Job gửi chạy mỗi phút (`Push:PollSeconds`): chọn `Notifications` Pending, áp preference + quiet
   hours. Khi có WSS, gửi trực tiếp cho device đang kết nối; nếu không có stream, Web Push chỉ được
   dùng cho registration còn hợp lệ. WSS bật mà thiết bị mobile chưa kết nối thì notification giữ
@@ -241,6 +308,8 @@ hiệu. Claim dùng cập nhật nguyên tử để hai điện thoại không t
   | `protection_off` | `protection_off:{source}:{clientEventId}` | 1 lần/sự kiện |
   | `security_alert` | `security_alert:{kind}:{clientEventId}` | 1 lần/sự kiện |
   | `blocked_attempt` | `blocked_attempt:{clientEventId}` | 1 lần/sự kiện |
+  | `activity_alert` | `activity_alert:{yyyyMMdd}:{yyyyMMddHHmm}` | tối đa 1 lần/phút/gia đình |
+  | `session_activity_report` | `session_report:{sessionId:N}` | 1 lần/phiên (chỉ khi có mục) |
 
 - Trạng thái: `Pending` → `Sent` | `Failed` | `Suppressed` (`preference_disabled`, `quiet_hours`,
   `no_device`, `family_unavailable`). Lỗi tạm thời retry tối đa 3 lần, backoff 2 → 4 phút; hết lượt
@@ -260,11 +329,22 @@ tồn tại.
   **31 ngày** (tính cả hai đầu), ngược/hợp lệ sai → `400 invalid_range`. Trả mảng
   `DailySummaryDto` sắp xếp tăng dần theo `localDate`; mỗi ngày lấy bản ghi có `UpdatedAtUtc` mới nhất
   (nhiều desktop cùng ngày thì bản mới nhất thắng). `timeZoneId` lấy từ `Families`.
+- `GET /v1/reports/sessions?from=&to=` (`read`): cùng quy tắc khoảng ngày với báo cáo ngày (tối đa
+  **31 ngày**). Trả danh sách `SessionReportSummaryDto` sắp xếp `StartedAtUtc` giảm dần, gồm
+  `id` (report), `sessionId`, ngày, thời gian bắt đầu/kết thúc, trạng thái, nguồn, thời lượng theo
+  dõi, số app/website và cờ truncated.
+- `GET /v1/reports/sessions/{sessionId}` (`read`): chi tiết report kèm danh sách app/website
+  (`name`, `seconds`) đã sắp xếp; `404` nếu report không thuộc gia đình hoặc đã bị xóa.
+- `DELETE /v1/reports/sessions/{sessionId}` (`prefs`): xóa report + activity con trong một
+  transaction, ghi audit `SessionReportDeleted`; `404` nếu không tìm thấy.
 - `GET /v1/notifications?before=&limit=` (`read`): mặc định **50**, tối đa **100**, ngoài khoảng →
-  `400 invalid_limit`. Sắp xếp `CreatedAtUtc DESC, Id DESC`; `nextBefore` là con trỏ đục
+  `400 invalid_limit`. Sắp xếp `CreatedAtUtc DESC, Id DESC`; `nextBefore` là con trỏ đọc
   (base64url của `{utcTicks}:{id:N}`) để lấy trang kế tiếp ổn định kể cả khi có bản ghi mới; con trỏ
-  sai → `400 invalid_cursor`. Mỗi item gồm `category`, `status` (`pending`/`sent`/`suppressed`/`failed`),
-  `createdAtUtc`, `sentAtUtc`; không có nội dung nhạy cảm.
+  sai → `400 invalid_cursor`. Mỗi item gồm `id`, `category`, `status`
+  (`pending`/`sent`/`suppressed`/`failed`), `createdAtUtc`, `sentAtUtc`, `referenceId` (nếu có);
+  không có nội dung nhạy cảm.
+- `GET /v1/notifications/{id}` (`read`): trả cùng cấu trúc chi tiết metadata cho một thông báo;
+  `referenceId` của `session_activity_report` là Id report để app tải đúng báo cáo.
 - `GET /v1/devices` (`read`): danh sách thiết bị trong gia đình kèm `revokedAtUtc`.
 - `DELETE /v1/devices/{id}` (`family:admin`): thu hồi bất kỳ thiết bị nào trong gia đình, kể cả thiết
   bị đang gọi (token bị thu hồi có hiệu lực ngay ở request kế tiếp).
@@ -282,10 +362,12 @@ tồn tại.
 | `DeviceTokens` | `Id`, `DeviceId`, `TokenHash char(64)`, `Scopes`, `CreatedAtUtc`, `LastUsedAtUtc`, `RevokedAtUtc` | hash SHA-256, unique toàn cục |
 | `PairingSessions` | `Id`, `FamilyId`, `DesktopDeviceId`, `CodeHash char(64)`, `CreatedAtUtc`, `ExpiresAtUtc`, `ClaimedAtUtc`, `ClaimedByDeviceId`, `AttemptCount` | unique partial trên `CodeHash` khi `ClaimedAtUtc IS NULL` |
 | `PushRegistrations` | `Id`, `DeviceId`, `Endpoint`, `P256dh`, `Auth`, `Platform`, `UpdatedAtUtc`, `InvalidatedAtUtc` | endpoint/khóa Web Push là dữ liệu nhạy cảm; unique `(DeviceId, Endpoint)` |
-| `NotificationPreferences` | `FamilyId`, `AttentionAlert`, `DailySummary`, `ProtectionOff`, `SecurityAlert`, `BlockedAttempt`, `SecurityAlertBypassQuietHours`, `QuietStartMinutes`, `QuietEndMinutes`, `DailySummaryMinutes`, `TimeZoneId`, `UpdatedAtUtc` | một bản/gia đình |
+| `NotificationPreferences` | `FamilyId`, `AttentionAlert`, `DailySummary`, `ProtectionOff`, `SecurityAlert`, `BlockedAttempt`, `ActivityAlert`, `SessionActivityReport`, `SecurityAlertBypassQuietHours`, `QuietStartMinutes`, `QuietEndMinutes`, `DailySummaryMinutes`, `TimeZoneId`, `UpdatedAtUtc` | một bản/gia đình |
 | `DailySummaries` | `Id`, `FamilyId`, `DesktopDeviceId`, `LocalDate` (TEXT), `SessionsCount`, các cột `*Seconds`, `BlockedAttempts`, `AttentionPercent double?`, `CoveragePercent double?`, `UpdatedAtUtc` | unique `(FamilyId, DesktopDeviceId, LocalDate)` cho upsert; `UpdatedAtUtc` = `generatedAtUtc` mới nhất |
 | `SyncEvents` | `Id`, `FamilyId`, `ClientEventId`, `Type`, `ReceivedAtUtc`, `ProcessedAtUtc`, `Status` | unique `(FamilyId, ClientEventId)`; payload xử lý ngay, không lưu |
-| `Notifications` | `Id`, `FamilyId`, `Category`, `DedupeKey`, `LocalDate?`, `CreatedAtUtc`, `SentAtUtc`, `Status`, `FailureCode`, `AttemptCount`, `LastAttemptAtUtc?` | unique `(FamilyId, DedupeKey)`; retry state cho push worker |
+| `Notifications` | `Id`, `FamilyId`, `Category`, `DedupeKey`, `ReferenceId?`, `LocalDate?`, `CreatedAtUtc`, `SentAtUtc`, `Status`, `FailureCode`, `AttemptCount`, `LastAttemptAtUtc?` | unique `(FamilyId, DedupeKey)`; retry state cho push worker; `ReferenceId` trỏ report cho `session_activity_report` |
+| `SessionReports` | `Id`, `FamilyId`, `DesktopDeviceId`, `SessionId`, `LocalDate`, `StartedAtUtc`, `EndedAtUtc`, `Status`, `Trigger`, `TrackedSeconds`, `AppsTruncated`, `WebsitesTruncated`, `CreatedAtUtc`, `UpdatedAtUtc` | unique `(FamilyId, DesktopDeviceId, SessionId)` cho upsert; cascade theo family/device |
+| `SessionReportActivities` | `Id`, `SessionReportId`, `Kind` (`App`/`Website`), `Name` (≤128), `Seconds`, `Ordinal` | unique `(SessionReportId, Kind, Name)`; cascade khi xóa report |
 | `CloudAuditLogs` | `Id`, `FamilyId?`, `ActorDeviceId?`, `Action`, `MetadataJson` (TEXT), `CreatedAtUtc` | FK `SET NULL` để giữ bản ghi ẩn danh sau khi xóa |
 
 Quan hệ cascade từ `Families` xuống các bảng con; riêng `CloudAuditLogs` dùng `ON DELETE SET NULL` để
@@ -293,7 +375,8 @@ bản ghi audit còn lại nhưng không còn định danh gia đình/thiết b�
 giây ≥ 0, phần trăm 0–100 hoặc NULL, quiet minutes 0–1439 và `Kind`/`Type`/`Status`/`Category` chỉ nhận
 giá trị enum đã định nghĩa.
 
-Migration SQLite `InitialCloudSchema` nằm trong `cloud/EduFocus.Cloud.Data/Migrations`. Thời gian
+Migration SQLite `InitialCloudSchema` và `AddSessionActivityReports` nằm trong
+`cloud/EduFocus.Cloud.Data/Migrations`. Thời gian
 `DateTimeOffset` được lưu thành UTC ticks (INTEGER) để so sánh/sắp xếp ổn định; `DateOnly` lưu TEXT
 theo ISO-8601. Startup tự chạy migration khi `EDUFOCUS_CLOUD_AUTO_MIGRATE=true` (mặc định trong
 compose); có thể đặt `false` và chạy migration tường minh (`docker compose run --rm api --migrate`
@@ -306,6 +389,7 @@ hoặc `dotnet ef database update`).
 | `PairingSessions` | 24 giờ sau khi hết hạn | job retention |
 | `SyncEvents` | 7 ngày | job retention |
 | `Notifications` | 30 ngày | job retention |
+| `SessionReports` + `SessionReportActivities` | 30 ngày (theo `UpdatedAtUtc`) | job retention; xóa riêng qua API |
 | `DailySummaries` | 180 ngày (theo `UpdatedAtUtc`) | job retention |
 | `CloudAuditLogs` | 365 ngày | job retention (trừ khi pháp luật yêu cầu khác) |
 | Gia đình đã xóa mềm (`DeletedAtUtc`) | 30 ngày | job retention, xóa cứng + cascade |
@@ -346,7 +430,8 @@ yêu cầu; retention chỉ dọn các bản ghi còn sót của gia đình đã
   `ASPNETCORE_URLS`; rate limit tinh chỉnh qua `RateLimiting__…`, chu kỳ gửi qua `Push__PollSeconds`.
   Job bảo trì: `Jobs__Enabled` (mặc định `true`), `Jobs__IntervalSeconds` (60), thời hạn retention
   `Jobs__PairingSessionHours` (24), `Jobs__SyncEventDays` (7), `Jobs__NotificationDays` (30),
-  `Jobs__DailySummaryDays` (180), `Jobs__CloudAuditDays` (365), `Jobs__SoftDeletedFamilyDays` (30).
+  `Jobs__SessionReportDays` (30), `Jobs__DailySummaryDays` (180), `Jobs__CloudAuditDays` (365),
+  `Jobs__SoftDeletedFamilyDays` (30).
   VAPID private key **không** commit, không nằm trong image; nếu `Push__Enabled=true` mà thiếu khóa,
   subject hoặc allowlist thì API từ chối khởi động.
 - Migration: compose mặc định `EDUFOCUS_CLOUD_AUTO_MIGRATE=true` để deploy một lệnh; có thể đặt
@@ -366,7 +451,8 @@ yêu cầu; retention chỉ dọn các bản ghi còn sót của gia đình đã
   trình, app sẽ kết nối lại khi được mở hoặc khi service được khởi động lại. Fallback Web Push chỉ
   hoạt động khi có registration và distributor/Web Push còn hợp lệ.
 - Độ trễ phụ thuộc mạng và chính sách tiết kiệm pin của Android; cảnh báo có thể đến muộn.
-- Cloud không có timeline chi tiết; app mobile chỉ hiển thị tổng hợp ngày và danh sách cảnh báo.
+- Cloud không có timeline chi tiết; app mobile hiển thị tổng hợp ngày, danh sách cảnh báo và — khi
+  phụ huynh bật chia sẻ hoạt động — danh sách tên app/website theo từng phiên (không URL/title).
 - Không hỗ trợ đồng bộ hai chiều cấu hình blocklist từ điện thoại trong bản này.
 - SQLite phù hợp một instance API; không scale ngang nhiều replica cùng một file. Nếu cần HA/quy mô
   lớn hơn, phải đổi sang database server (ví dụ PostgreSQL) và cập nhật migration/backup.
@@ -374,12 +460,13 @@ yêu cầu; retention chỉ dọn các bản ghi còn sót của gia đình đã
 
 ## 10. Tài liệu liên quan
 
-- [ADR-20](./adr/ADR-20-optional-cloud-relay.md) — quyết định và đánh đổi.
+- [ADR-20](./adr/ADR-20-optional-cloud-relay.md) — quyết định và đánh đổi cloud relay.
+- [ADR-21](./adr/ADR-21-session-activity-sharing.md) — chia sẻ hoạt động theo phiên.
 - [cloud-deploy.md](./cloud-deploy.md) — runbook triển khai, backup/restore, rollback, demo LAN.
-- [privacy-notice.md](./privacy-notice.md) — thông báo quyền riêng tư bản 2.1.
+- [privacy-notice.md](./privacy-notice.md) — thông báo quyền riêng tư bản 2.2.
 - [dpia.md](./dpia.md) — data map và đánh giá rủi ro bổ sung cho cloud.
 - [use_cases.md](./use_cases.md) — UC15–UC18.
-- [mobile/README.md](../mobile/README.md) — bốn màn hình, push UnifiedPush/ntfy, ký APK và hướng dẫn cài.
+- [mobile/README.md](../mobile/README.md) — bốn màn hình, báo cáo hoạt động, push, ký APK và hướng dẫn cài.
 - [phase8-e2e-checklist.md](./phase8-e2e-checklist.md) — ma trận E2E, kiểm tra dữ liệu/quyền riêng tư
   và demo script.
 - [system_architecture.md](./system_architecture.md) §10–§11 — vị trí cloud trong kiến trúc.

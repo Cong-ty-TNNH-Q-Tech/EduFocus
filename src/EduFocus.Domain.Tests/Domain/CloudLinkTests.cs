@@ -22,8 +22,40 @@ public sealed class CloudLinkTests
         link.DesktopToken.Should().BeNull();
         link.CloudBaseUrl.Should().BeNull();
         link.ConsentAcceptedAtUtc.Should().BeNull();
+        link.HasActivitySharingConsent.Should().BeFalse();
+        link.ActivitySharingConsentAtUtc.Should().BeNull();
         link.CreatedAtUtc.Should().Be(Now);
         link.UpdatedAtUtc.Should().Be(Now);
+    }
+
+    [Fact]
+    public void Activity_sharing_requires_a_link_and_cloud_consent()
+    {
+        var unlinked = Consented();
+        var withoutLink = () => unlinked.RecordActivitySharingConsent(Now.AddMinutes(1));
+
+        withoutLink.Should().Throw<InvalidOperationException>();
+
+        var noConsent = CloudLink.CreateDefault(Now);
+        var noCloudConsent = () => noConsent.RecordActivitySharingConsent(Now.AddMinutes(1));
+
+        noCloudConsent.Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void Activity_sharing_consent_is_recorded_and_revoked()
+    {
+        var link = Linked();
+
+        link.RecordActivitySharingConsent(Now.AddMinutes(1));
+
+        link.HasActivitySharingConsent.Should().BeTrue();
+        link.ActivitySharingConsentAtUtc.Should().Be(Now.AddMinutes(1));
+
+        link.RevokeActivitySharingConsent(Now.AddMinutes(2));
+
+        link.HasActivitySharingConsent.Should().BeFalse();
+        link.ActivitySharingConsentAtUtc.Should().BeNull();
     }
 
     [Fact]
@@ -116,6 +148,8 @@ public sealed class CloudLinkTests
         link.LastSyncAtUtc.Should().BeNull();
         link.HasConsent.Should().BeTrue();
         link.ConsentAcceptedAtUtc.Should().Be(Now);
+        link.HasActivitySharingConsent.Should().BeFalse();
+        link.ActivitySharingConsentAtUtc.Should().BeNull();
     }
 
     [Fact]
@@ -131,6 +165,8 @@ public sealed class CloudLinkTests
 
         link.HasConsent.Should().BeFalse();
         link.ConsentAcceptedAtUtc.Should().BeNull();
+        link.HasActivitySharingConsent.Should().BeFalse();
+        link.ActivitySharingConsentAtUtc.Should().BeNull();
     }
 
     [Fact]

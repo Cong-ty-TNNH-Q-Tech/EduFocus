@@ -42,5 +42,6 @@ public enum AuditEventType
     CloudPairingCodeCreated,
     CloudLinkRevoked,
     CloudDataDeletionRequested,
-    CloudSyncFailed
+    CloudSyncFailed,
+    CloudActivitySharingChanged
 }

@@ -28,6 +28,10 @@ internal sealed class CloudLinkConfiguration : IEntityTypeConfiguration<CloudLin
             .HasConversion<NullableUtcDateTimeConverter>()
             .HasColumnType("TEXT(28)");
 
+        builder.Property(x => x.ActivitySharingConsentAtUtc)
+            .HasConversion<NullableUtcDateTimeConverter>()
+            .HasColumnType("TEXT(28)");
+
         builder.Property(x => x.CloudBaseUrl)
             .HasMaxLength(CloudLink.MaxBaseUrlLength)
             .HasColumnType("TEXT(512)");

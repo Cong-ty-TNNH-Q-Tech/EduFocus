@@ -2,8 +2,15 @@ using EduFocus.Cloud.Api.Auth;
 using EduFocus.Cloud.Api.Common;
 using EduFocus.Cloud.Api.RateLimiting;
 using EduFocus.Cloud.Contracts.Reports;
+using EduFocus.Cloud.Contracts.Sync;
 using EduFocus.Cloud.Data;
+using EduFocus.Cloud.Data.Entities;
 using Microsoft.EntityFrameworkCore;
+using EntityActivityKind = EduFocus.Cloud.Data.Entities.SessionActivityKind;
+using EntityReportStatus = EduFocus.Cloud.Data.Entities.SessionReportStatus;
+using EntityReportTrigger = EduFocus.Cloud.Data.Entities.SessionReportTrigger;
+using ContractReportStatus = EduFocus.Cloud.Contracts.Sync.SessionReportStatus;
+using ContractReportTrigger = EduFocus.Cloud.Contracts.Sync.SessionReportTrigger;
 
 namespace EduFocus.Cloud.Api.Reports;
 
@@ -15,6 +22,18 @@ public static class ReportEndpoints
     {
         endpoints.MapGet("/reports/daily", GetDailyAsync)
             .RequireAuthorization(AuthorizationPolicies.Read)
+            .RequireRateLimiting(RateLimitPolicies.Token);
+
+        endpoints.MapGet("/reports/sessions", ListSessionsAsync)
+            .RequireAuthorization(AuthorizationPolicies.Read)
+            .RequireRateLimiting(RateLimitPolicies.Token);
+
+        endpoints.MapGet("/reports/sessions/{sessionId:guid}", GetSessionAsync)
+            .RequireAuthorization(AuthorizationPolicies.Read)
+            .RequireRateLimiting(RateLimitPolicies.Token);
+
+        endpoints.MapDelete("/reports/sessions/{sessionId:guid}", DeleteSessionAsync)
+            .RequireAuthorization(AuthorizationPolicies.Preferences)
             .RequireRateLimiting(RateLimitPolicies.Token);
 
         return endpoints;
@@ -63,6 +82,149 @@ public static class ReportEndpoints
 
         return Results.Ok(days);
     }
+
+    private static async Task<IResult> ListSessionsAsync(
+        DateOnly? from,
+        DateOnly? to,
+        CloudDbContext db,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        if (from is null
+            || to is null
+            || from > to
+            || to.Value.DayNumber - from.Value.DayNumber + 1 > MaxRangeDays)
+        {
+            return ApiResults.Error(
+                StatusCodes.Status400BadRequest,
+                "invalid_range",
+                $"Khoảng ngày phải hợp lệ và tối đa {MaxRangeDays} ngày.");
+        }
+
+        var familyId = httpContext.User.FamilyId();
+        var reports = await db.SessionReports
+            .AsNoTracking()
+            .Where(r => r.FamilyId == familyId
+                && r.LocalDate >= from.Value
+                && r.LocalDate <= to.Value)
+            .OrderByDescending(r => r.StartedAtUtc)
+            .Select(r => new
+            {
+                Report = r,
+                AppCount = db.SessionReportActivities.Count(
+                    a => a.SessionReportId == r.Id && a.Kind == EntityActivityKind.App),
+                WebsiteCount = db.SessionReportActivities.Count(
+                    a => a.SessionReportId == r.Id && a.Kind == EntityActivityKind.Website),
+            })
+            .ToListAsync(cancellationToken);
+
+        return Results.Ok(reports
+            .Select(item => new SessionReportSummaryDto(
+                item.Report.Id,
+                item.Report.SessionId,
+                item.Report.LocalDate,
+                item.Report.StartedAtUtc,
+                item.Report.EndedAtUtc,
+                MapStatus(item.Report.Status),
+                MapTrigger(item.Report.Trigger),
+                item.Report.TrackedSeconds,
+                item.AppCount,
+                item.WebsiteCount,
+                item.Report.AppsTruncated,
+                item.Report.WebsitesTruncated))
+            .ToList());
+    }
+
+    private static async Task<IResult> GetSessionAsync(
+        Guid sessionId,
+        CloudDbContext db,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var familyId = httpContext.User.FamilyId();
+        var report = await db.SessionReports
+            .AsNoTracking()
+            .FirstOrDefaultAsync(
+                r => r.FamilyId == familyId && r.SessionId == sessionId,
+                cancellationToken);
+        if (report is null)
+        {
+            return ApiResults.NotFound();
+        }
+
+        var activities = await db.SessionReportActivities
+            .AsNoTracking()
+            .Where(a => a.SessionReportId == report.Id)
+            .OrderBy(a => a.Kind)
+            .ThenBy(a => a.Ordinal)
+            .ToListAsync(cancellationToken);
+
+        return Results.Ok(new SessionReportDetailDto(
+            report.Id,
+            report.SessionId,
+            report.LocalDate,
+            report.StartedAtUtc,
+            report.EndedAtUtc,
+            MapStatus(report.Status),
+            MapTrigger(report.Trigger),
+            report.TrackedSeconds,
+            report.AppsTruncated,
+            report.WebsitesTruncated,
+            MapItems(activities, EntityActivityKind.App),
+            MapItems(activities, EntityActivityKind.Website)));
+    }
+
+    private static async Task<IResult> DeleteSessionAsync(
+        Guid sessionId,
+        CloudDbContext db,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var familyId = httpContext.User.FamilyId();
+        var report = await db.SessionReports
+            .FirstOrDefaultAsync(
+                r => r.FamilyId == familyId && r.SessionId == sessionId,
+                cancellationToken);
+        if (report is null)
+        {
+            return ApiResults.NotFound();
+        }
+
+        db.SessionReports.Remove(report);
+        db.CloudAuditLogs.Add(CloudAudit.Create(
+            familyId,
+            httpContext.User.DeviceId(),
+            "SessionReportDeleted",
+            DateTimeOffset.UtcNow,
+            new { sessionId }));
+
+        await db.SaveChangesAsync(cancellationToken);
+        return Results.NoContent();
+    }
+
+    private static IReadOnlyList<SessionReportItemDto> MapItems(
+        IReadOnlyList<SessionReportActivity> activities,
+        EntityActivityKind kind) =>
+        activities
+            .Where(a => a.Kind == kind)
+            .Select(a => new SessionReportItemDto(a.Name, a.Seconds))
+            .ToList();
+
+    private static ContractReportStatus MapStatus(EntityReportStatus status) => status switch
+    {
+        EntityReportStatus.Completed => ContractReportStatus.Completed,
+        EntityReportStatus.Aborted => ContractReportStatus.Aborted,
+        EntityReportStatus.Interrupted => ContractReportStatus.Interrupted,
+        _ => throw new ArgumentOutOfRangeException(nameof(status)),
+    };
+
+    private static ContractReportTrigger MapTrigger(EntityReportTrigger trigger) => trigger switch
+    {
+        EntityReportTrigger.Manual => ContractReportTrigger.Manual,
+        EntityReportTrigger.Schedule => ContractReportTrigger.Schedule,
+        EntityReportTrigger.Recovery => ContractReportTrigger.Recovery,
+        _ => throw new ArgumentOutOfRangeException(nameof(trigger)),
+    };
 
     private static DailySummaryDto AggregateDay(
         IGrouping<DateOnly, EduFocus.Cloud.Data.Entities.DailySummary> group,

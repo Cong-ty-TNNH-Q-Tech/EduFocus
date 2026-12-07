@@ -294,6 +294,8 @@ public partial class App : Application
         services.AddSingleton<ICloudOutboxUseCase, CloudOutboxService>();
         services.AddSingleton<ICloudEventSink, CloudEventSink>();
         services.AddSingleton<CloudDailySummaryProducer>();
+        services.AddSingleton<CloudActivityEventProducer>();
+        services.AddSingleton<CloudSessionActivityReportProducer>();
         services.AddSingleton<CloudAttentionAlertProducer>();
         services.AddSingleton<IAttentionStateObserver>(provider =>
             provider.GetRequiredService<CloudAttentionAlertProducer>());
@@ -366,7 +368,9 @@ public partial class App : Application
                     provider.GetRequiredService<CloudDailySummaryProducer>(),
                     provider.GetRequiredService<ICloudEventSink>(),
                     provider.GetRequiredService<IAppLogger>(),
-                    provider.GetRequiredService<TimeProvider>()));
+                    provider.GetRequiredService<TimeProvider>(),
+                    provider.GetRequiredService<CloudSessionActivityReportProducer>(),
+                    provider.GetRequiredService<IStudySessionRepository>()));
         }
         else
         {
@@ -379,7 +383,9 @@ public partial class App : Application
                     provider.GetRequiredService<CloudDailySummaryProducer>(),
                     provider.GetRequiredService<ICloudEventSink>(),
                     provider.GetRequiredService<IAppLogger>(),
-                    provider.GetRequiredService<TimeProvider>()));
+                    provider.GetRequiredService<TimeProvider>(),
+                    provider.GetRequiredService<CloudSessionActivityReportProducer>(),
+                    provider.GetRequiredService<IStudySessionRepository>()));
         }
         services.AddSingleton<IDashboardUseCase, DashboardService>();
         services.AddSingleton<IReportUseCase, ReportService>();

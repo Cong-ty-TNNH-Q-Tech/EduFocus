@@ -20,4 +20,14 @@ public interface IActivitySampleRepository
         IReadOnlyCollection<StudySessionId> sessionIds,
         int maxCount,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Rolls up one session into per-app and per-website totals for the parent
+    /// report. Only sanitized domains and app display names are projected;
+    /// window titles and URLs never leave the sample rows.
+    /// </summary>
+    Task<SessionActivitySummary> GetSessionActivitySummaryAsync(
+        StudySessionId sessionId,
+        int maxItems,
+        CancellationToken cancellationToken = default);
 }

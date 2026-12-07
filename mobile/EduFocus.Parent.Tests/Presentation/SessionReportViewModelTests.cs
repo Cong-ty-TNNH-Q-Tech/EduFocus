@@ -1,0 +1,155 @@
+using EduFocus.Cloud.Contracts.Reports;
+using EduFocus.Cloud.Contracts.Sync;
+using EduFocus.Parent.Core.Presentation;
+using EduFocus.Parent.Core.Services;
+using EduFocus.Parent.Tests.TestSupport;
+
+namespace EduFocus.Parent.Tests.Presentation;
+
+public sealed class SessionReportViewModelTests
+{
+    private static readonly DateOnly LocalDate = new(2026, 11, 17);
+    private static readonly Guid SessionId = Guid.NewGuid();
+    private static readonly Guid ReportId = Guid.NewGuid();
+
+    [Fact]
+    public async Task Loads_a_report_by_its_notification_reference()
+    {
+        var harness = new ScreenHarness();
+        harness.Api.SessionReportSummaries =
+        [
+            new SessionReportSummaryDto(
+                ReportId,
+                SessionId,
+                LocalDate,
+                new DateTimeOffset(2026, 11, 17, 1, 0, 0, TimeSpan.Zero),
+                new DateTimeOffset(2026, 11, 17, 1, 30, 0, TimeSpan.Zero),
+                SessionReportStatus.Completed,
+                SessionReportTrigger.Manual,
+                1800,
+                2,
+                1,
+                false,
+                true)
+        ];
+        harness.Api.SessionReportDetailResult = Detail();
+
+        var viewModel = harness.SessionReport();
+        await viewModel.LoadByReportIdAsync(ReportId);
+
+        var range = Assert.Single(harness.Api.SessionReportRequests);
+        Assert.Equal(new DateOnly(2026, 10, 18), range.From);
+        Assert.Equal(new DateOnly(2026, 11, 17), range.To);
+        Assert.Equal(SessionId, Assert.Single(harness.Api.SessionReportDetailRequests));
+
+        Assert.True(viewModel.HasReport);
+        Assert.Contains("17/11", viewModel.DateText);
+        Assert.Equal("08:00 - 08:30", viewModel.TimeRangeText);
+        Assert.Equal("Hoàn thành", viewModel.StatusText);
+        Assert.Contains("lịch học", viewModel.TriggerText);
+        Assert.Equal("30 phút", viewModel.TrackedText);
+        Assert.Equal("2 ứng dụng", viewModel.AppSummaryText);
+        Assert.Equal("1 trang web", viewModel.WebsiteSummaryText);
+        Assert.True(viewModel.HasApps);
+        Assert.True(viewModel.HasWebsites);
+        Assert.True(viewModel.HasWebsitesTruncated);
+        Assert.Equal("Code.exe", viewModel.Apps[0].Name);
+        Assert.Equal("15 phút", viewModel.Apps[0].DurationText);
+        Assert.Equal(1, viewModel.Apps[0].BarFraction);
+        Assert.Equal("youtube.com", viewModel.Websites[0].Name);
+    }
+
+    [Fact]
+    public async Task Missing_report_shows_a_friendly_message()
+    {
+        var harness = new ScreenHarness();
+
+        var viewModel = harness.SessionReport();
+        await viewModel.LoadByReportIdAsync(Guid.NewGuid());
+
+        Assert.False(viewModel.HasReport);
+        Assert.True(viewModel.HasError);
+        Assert.Contains("không còn tồn tại", viewModel.ErrorMessage);
+        Assert.Empty(harness.Api.SessionReportDetailRequests);
+    }
+
+    [Fact]
+    public async Task Report_not_found_on_server_shows_a_friendly_message()
+    {
+        var harness = new ScreenHarness();
+        harness.Api.SessionReportDetailError = new CloudApiException(
+            404,
+            "not_found",
+            "Không tìm thấy.");
+
+        var viewModel = harness.SessionReport();
+        await viewModel.LoadBySessionIdAsync(SessionId);
+
+        Assert.False(viewModel.HasReport);
+        Assert.Contains("đã bị xoá", viewModel.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task Delete_removes_the_report_and_shows_the_deleted_state()
+    {
+        var harness = new ScreenHarness();
+        harness.Api.SessionReportDetailResult = Detail();
+
+        var viewModel = harness.SessionReport();
+        await viewModel.LoadBySessionIdAsync(SessionId);
+        await viewModel.DeleteCommand.ExecuteAsync(null);
+
+        Assert.Equal(SessionId, Assert.Single(harness.Api.DeletedSessionReports));
+        Assert.True(viewModel.WasDeleted);
+        Assert.False(viewModel.HasReport);
+        Assert.False(viewModel.HasError);
+    }
+
+    [Fact]
+    public async Task Delete_failure_keeps_the_report_visible()
+    {
+        var harness = new ScreenHarness();
+        harness.Api.SessionReportDetailResult = Detail();
+        harness.Api.DeleteSessionReportError = new HttpRequestException("offline");
+
+        var viewModel = harness.SessionReport();
+        await viewModel.LoadBySessionIdAsync(SessionId);
+        await viewModel.DeleteCommand.ExecuteAsync(null);
+
+        Assert.True(viewModel.HasReport);
+        Assert.False(viewModel.WasDeleted);
+        Assert.True(viewModel.HasError);
+    }
+
+    [Fact]
+    public async Task Unlinked_state_clears_the_report()
+    {
+        var harness = new ScreenHarness();
+        harness.State.IsLinked = false;
+
+        var viewModel = harness.SessionReport();
+        await viewModel.LoadBySessionIdAsync(SessionId);
+
+        Assert.False(viewModel.HasReport);
+        Assert.False(viewModel.HasError);
+        Assert.True(viewModel.ShowEmptyState);
+    }
+
+    private static SessionReportDetailDto Detail() =>
+        new(
+            ReportId,
+            SessionId,
+            LocalDate,
+            new DateTimeOffset(2026, 11, 17, 1, 0, 0, TimeSpan.Zero),
+            new DateTimeOffset(2026, 11, 17, 1, 30, 0, TimeSpan.Zero),
+            SessionReportStatus.Completed,
+            SessionReportTrigger.Schedule,
+            1800,
+            false,
+            true,
+            [
+                new SessionReportItemDto("Code.exe", 900),
+                new SessionReportItemDto("chrome.exe", 600)
+            ],
+            [new SessionReportItemDto("youtube.com", 300)]);
+}

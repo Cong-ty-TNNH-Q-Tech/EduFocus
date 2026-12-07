@@ -1,5 +1,6 @@
 using System.Text.Json;
 using EduFocus.Ports.Inbound;
+using EduFocus.Ports.Outbound.Cloud;
 using EduFocus.Ports.Outbound.Persistence;
 using EduFocus.Ports.Outbound.Services;
 
@@ -37,6 +38,8 @@ public sealed class CloudEventSink : ICloudEventSink
         {
             var link = await _links.GetAsync(cancellationToken).ConfigureAwait(false);
             if (link is not { IsLinked: true })
+                return false;
+            if (CloudEventTypes.RequiresActivitySharing(type) && !link.HasActivitySharingConsent)
                 return false;
 
             await _outbox

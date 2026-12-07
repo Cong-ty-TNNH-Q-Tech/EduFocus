@@ -67,6 +67,10 @@ public sealed class PushRulesTests
     {
         Assert.Equal("attention_alert", PushRules.TypeName(NotificationCategory.AttentionAlert));
         Assert.Equal("blocked_attempt", PushRules.TypeName(NotificationCategory.BlockedAttempt));
+        Assert.Equal("activity_alert", PushRules.TypeName(NotificationCategory.ActivityAlert));
+        Assert.Equal(
+            "session_activity_report",
+            PushRules.TypeName(NotificationCategory.SessionActivityReport));
     }
 
     [Fact]
@@ -100,10 +104,14 @@ public sealed class PushRulesTests
             ProtectionOff = false,
             SecurityAlert = true,
             BlockedAttempt = false,
+            ActivityAlert = false,
+            SessionActivityReport = false,
             SecurityAlertBypassQuietHours = false,
         };
 
         Assert.False(PushRules.IsEnabled(preferences, NotificationCategory.AttentionAlert));
+        Assert.False(PushRules.IsEnabled(preferences, NotificationCategory.ActivityAlert));
+        Assert.False(PushRules.IsEnabled(preferences, NotificationCategory.SessionActivityReport));
         Assert.True(PushRules.IsEnabled(preferences, NotificationCategory.DailySummary));
         Assert.False(PushRules.IsEnabled(preferences, NotificationCategory.ProtectionOff));
         Assert.True(PushRules.IsEnabled(preferences, NotificationCategory.SecurityAlert));
@@ -120,6 +128,8 @@ public sealed class PushRulesTests
         Assert.True(PushRules.IsEnabled(null, NotificationCategory.ProtectionOff));
         Assert.True(PushRules.IsEnabled(null, NotificationCategory.SecurityAlert));
         Assert.True(PushRules.IsEnabled(null, NotificationCategory.BlockedAttempt));
+        Assert.True(PushRules.IsEnabled(null, NotificationCategory.ActivityAlert));
+        Assert.True(PushRules.IsEnabled(null, NotificationCategory.SessionActivityReport));
         Assert.True(PushRules.BypassesQuietHours(null, NotificationCategory.SecurityAlert));
     }
 }

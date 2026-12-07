@@ -8,6 +8,7 @@ using EduFocus.Domain.ValueObjects;
 using EduFocus.Ports.Inbound;
 using EduFocus.Ports.Outbound.Persistence;
 using EduFocus.Ports.Outbound.Services;
+using EduFocus.UseCases.Cloud;
 
 namespace EduFocus.UseCases.Activity;
 
@@ -44,6 +45,7 @@ public sealed class ActivityTrackingService : IActivityUseCase, IAsyncDisposable
     private readonly TimeProvider _timeProvider;
     private readonly ActivityTrackingOptions _options;
     private readonly IAttentionMonitorUseCase? _attentionMonitor;
+    private readonly CloudActivityEventProducer? _activityEvents;
     private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
     private readonly SemaphoreSlim _sampleGate = new(1, 1);
 
@@ -81,7 +83,8 @@ public sealed class ActivityTrackingService : IActivityUseCase, IAsyncDisposable
         IAppLogger logger,
         TimeProvider timeProvider,
         ActivityTrackingOptions options,
-        IAttentionMonitorUseCase? attentionMonitor = null)
+        IAttentionMonitorUseCase? attentionMonitor = null,
+        CloudActivityEventProducer? activityEvents = null)
     {
         _samples = samples ?? throw new ArgumentNullException(nameof(samples));
         _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
@@ -139,6 +142,7 @@ public sealed class ActivityTrackingService : IActivityUseCase, IAsyncDisposable
 
         _options = options;
         _attentionMonitor = attentionMonitor;
+        _activityEvents = activityEvents;
         _sampleIntervalTicks = options.SampleInterval.Ticks;
     }
 
@@ -162,6 +166,7 @@ public sealed class ActivityTrackingService : IActivityUseCase, IAsyncDisposable
             var now = UtcNow();
 
             _sessionId = sessionId;
+            _activityEvents?.SessionStarted(sessionId);
             _ruleSnapshot = rules;
             _monitoringEnabled = policy.MonitoringEnabled;
             _monitorOnlyDuringClasses = policy.MonitorOnlyDuringClasses;
@@ -588,6 +593,32 @@ public sealed class ActivityTrackingService : IActivityUseCase, IAsyncDisposable
 
         if (isIdle)
             _idleSampleWritten = true;
+
+        if (!isIdle && snapshot is not null && _activityEvents is not null)
+        {
+            try
+            {
+                await _activityEvents
+                    .TryPublishAsync(
+                        id,
+                        snapshot.AppName,
+                        domain,
+                        category,
+                        now,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger.Warning(
+                    LogCategories.Cloud,
+                    $"Could not publish the activity event ({ex.GetType().Name}).");
+            }
+        }
 
         return true;
     }

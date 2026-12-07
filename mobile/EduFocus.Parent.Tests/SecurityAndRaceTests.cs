@@ -287,6 +287,18 @@ public sealed class SecurityAndRaceTests
         public Task<NotificationListResponse> GetNotificationsAsync(int limit, string? before, CancellationToken cancellationToken = default) =>
             getNotifications();
 
+        public Task<NotificationDto> GetNotificationAsync(Guid id, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<SessionReportSummaryDto>> GetSessionReportsAsync(DateOnly from, DateOnly to, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<SessionReportDetailDto> GetSessionReportAsync(Guid sessionId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task DeleteSessionReportAsync(Guid sessionId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
         public Task<NotificationPreferencesDto> GetPreferencesAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(new NotificationPreferencesDto(true, true, true, true, 1320, 360, 1230, "UTC", true, true));
 

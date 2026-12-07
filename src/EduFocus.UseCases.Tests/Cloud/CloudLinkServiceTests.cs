@@ -229,6 +229,45 @@ public sealed class CloudLinkServiceTests
     }
 
     [Fact]
+    public async Task Activity_sharing_requires_parent_mode_and_a_link()
+    {
+        var anonymous = CloudLinkHarness.Create(authenticated: false);
+        var withoutAuth = () => anonymous.Service.SetActivitySharingAsync(true);
+
+        await withoutAuth.Should().ThrowAsync<ParentAuthorizationException>();
+
+        var harness = CloudLinkHarness.Create();
+        var withoutLink = () => harness.Service.SetActivitySharingAsync(true);
+
+        await withoutLink.Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    [Fact]
+    public async Task Activity_sharing_records_and_clears_consent_with_audit()
+    {
+        var harness = CloudLinkHarness.Create();
+        await harness.SeedLinkedAsync();
+
+        await harness.Service.SetActivitySharingAsync(true);
+
+        harness.Links.Stored!.HasActivitySharingConsent.Should().BeTrue();
+        harness.Links.Stored.ActivitySharingConsentAtUtc.Should().Be(harness.Clock.GetUtcNow().UtcDateTime);
+        harness.Audits.Entries.Should().Contain(entry =>
+            entry.EventType == AuditEventType.CloudActivitySharingChanged
+            && entry.MetadataJson != null
+            && entry.MetadataJson.Contains("\"enabled\":true"));
+
+        await harness.Service.SetActivitySharingAsync(false);
+
+        harness.Links.Stored!.HasActivitySharingConsent.Should().BeFalse();
+        harness.Links.Stored.ActivitySharingConsentAtUtc.Should().BeNull();
+        harness.Audits.Entries.Should().Contain(entry =>
+            entry.EventType == AuditEventType.CloudActivitySharingChanged
+            && entry.MetadataJson != null
+            && entry.MetadataJson.Contains("\"enabled\":false"));
+    }
+
+    [Fact]
     public async Task Unlink_revokes_the_device_and_stays_unlinked_after_a_restart()
     {
         var harness = CloudLinkHarness.Create();

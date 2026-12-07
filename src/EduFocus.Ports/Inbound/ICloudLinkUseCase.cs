@@ -19,5 +19,11 @@ public interface ICloudLinkUseCase
         CloudLinkOptions options,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Separate opt-in for app/website names. Enabling requires a paired link
+    /// and the existing cloud consent; disabling stops future detail uploads.
+    /// </summary>
+    Task SetActivitySharingAsync(bool enabled, CancellationToken cancellationToken = default);
+
     Task UnlinkAsync(bool deleteCloudData, CancellationToken cancellationToken = default);
 }

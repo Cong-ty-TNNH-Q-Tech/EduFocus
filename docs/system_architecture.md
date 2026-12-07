@@ -1099,8 +1099,9 @@ Trạng thái lưu trong `AppSettings.ProtectionEnabled`; session active lưu tr
 - Backup trước migration schema; giữ 3 bản gần nhất. Không migrate dữ liệu từ 1.x.
 - Không lưu ảnh/video/audio.
 - Không network call chứa dữ liệu học tập khi cloud tắt (mặc định). Update check mặc định tắt, chỉ chạy khi phụ huynh bật; request chỉ gồm `User-Agent: EduFocus/{version}` tới GitHub Releases API (GitHub thấy IP), không tự chạy lúc khởi động. Xóa toàn bộ dữ liệu theo yêu cầu dùng PIN + `XÓA` và chỉ xóa bản ghi chi tiết/session đã kết thúc, giữ settings, PIN, audit và phiên đang chạy.
-- **Ngoại lệ duy nhất:** cloud relay tùy chọn (Phase 8) khi phụ huynh chủ động ghép nối điện thoại; chỉ
-  năm loại sự kiện tổng hợp rời máy, xem §10.1 và [cloud-backend.md](./cloud-backend.md).
+- **Ngoại lệ duy nhất:** cloud relay tùy chọn (Phase 8) khi phụ huynh chủ động ghép nối điện thoại;
+  bảy loại sự kiện tổng hợp có thể rời máy, trong đó tên app/website chỉ gửi khi bật riêng chia sẻ
+  hoạt động, xem §10.1 và [cloud-backend.md](./cloud-backend.md).
 
 ### 10.1. Cloud relay tùy chọn (Phase 8)
 
@@ -1108,11 +1109,13 @@ Trạng thái lưu trong `AppSettings.ProtectionEnabled`; session active lưu tr
 EduFocus.WPF ──(opt-in, token efd_)──► EduFocus Cloud API ──(Web Push)──► UnifiedPush/ntfy ──► Parent (Android)
      │  outbox SQLite, batch ≤50             │ SQLite (file)                         │
      └─ daily_summary / attention_alert /    └─ pairing, ingest, preferences,        └─ tổng quan ngày,
-        protection_off / security_alert /       reports, notification jobs              danh sách cảnh báo
-        blocked_attempt
+        protection_off / security_alert /       reports, notification jobs              danh sách cảnh báo,
+        blocked_attempt / activity_event /                                              báo cáo hoạt động phiên
+        session_activity_report
 ```
 
-- **Quyết định:** [ADR-20](./adr/ADR-20-optional-cloud-relay.md). Chi tiết API, schema và vận hành:
+- **Quyết định:** [ADR-20](./adr/ADR-20-optional-cloud-relay.md) và
+  [ADR-21](./adr/ADR-21-session-activity-sharing.md). Chi tiết API, schema và vận hành:
   [cloud-backend.md](./cloud-backend.md).
 - **Tách khỏi lõi:** desktop thêm `EduFocus.Infrastructure.Cloud` + `ICloudLinkUseCase`/
   `ICloudSyncPort`/`ICloudOutboxRepository`; Domain và UseCases không phụ thuộc cloud. Backend là
@@ -1123,13 +1126,17 @@ EduFocus.WPF ──(opt-in, token efd_)──► EduFocus Cloud API ──(Web P
   JSON tổng hợp trong Preferences (TTL 7 ngày, không chứa token); mọi 401 đi qua
   `SessionExpiryService` (xóa phiên một lần, về Welcome); release APK ký số theo tag, xem
   [mobile/README.md](../mobile/README.md).
-- **Kích hoạt:** chỉ sau khi phụ huynh xác thực PIN, đọc privacy notice bản 2.1 và ghép nối thành
+- **Kích hoạt:** chỉ sau khi phụ huynh xác thực PIN, đọc privacy notice bản 2.2 và ghép nối thành
   công; trạng thái lưu trong `AppSettings` cùng token (bảo vệ DPAPI) và có thể ngắt bất kỳ lúc nào.
+  Chia sẻ hoạt động theo phiên là công tắc riêng trong `CloudLink`, mặc định tắt, chỉ bật khi đã có
+  link + đồng ý cloud.
 - **Sự kiện rời máy:** `daily_summary` (tổng hợp ngày, latest-wins), `attention_alert` (distracted/
   absent ≥ 5 phút, mỗi observation sau ngưỡng), `protection_off` (chỉ khi phụ huynh chủ động
   tắt/thoát), `security_alert` (`clock_jump` từ audit `TamperDetected`), `blocked_attempt` (mỗi lượt
-  truy cập web bị chặn, chỉ ngày địa phương). Không gửi URL, domain, window title, app name, sample
-  thô, dữ liệu camera, PIN hay recovery code.
+  truy cập web bị chặn, chỉ ngày địa phương), `activity_event` (lần đầu mỗi tên app/website trong
+  phiên, tên đã làm sạch + category) và `session_activity_report` (app/website + số giây khi phiên
+  kết thúc). Hai loại cuối là opt-in riêng. Không gửi URL đầy đủ, domain có query, window title,
+  sample thô, dữ liệu camera, PIN hay recovery code.
 - **Outbox:** bảng SQLite riêng, `ClientEventId` UUID, ingest idempotent, retry backoff 1 → 60 phút,
   giới hạn 5.000 sự kiện/7 ngày; xóa cục bộ sau khi server xác nhận.
 - **Pairing:** mã 8 ký tự Crockford base32 hết hạn 10 phút (server lưu hash) hoặc QR; token đục
@@ -1137,12 +1144,14 @@ EduFocus.WPF ──(opt-in, token efd_)──► EduFocus Cloud API ──(Web P
 - **Push:** Web Push mã hóa RFC8291 qua UnifiedPush distributor (ví dụ ntfy), app mobile tự dựng câu
   tiếng Việt chung; quiet hours mặc định 22:00–06:00, tóm tắt ngày 20:30 theo múi giờ gia đình,
   dedupe phía server. App lấy VAPID public key qua `GET /v1/push/config` trước khi đăng ký endpoint.
-- **Xóa/thu hồi:** ngắt kết nối trên desktop thu hồi token thiết bị; app mobile xóa gia đình bằng
-  xác nhận `XÓA` (backend cascade toàn bộ dữ liệu cloud). Retention cloud: pairing 24 giờ, sync
-  event 7 ngày, notification 30 ngày, summary 180 ngày, audit 365 ngày.
+- **Xóa/thu hồi:** ngắt kết nối trên desktop thu hồi token thiết bị; app mobile xóa từng báo cáo
+  hoạt động phiên hoặc xóa gia đình bằng xác nhận `XÓA` (backend cascade toàn bộ dữ liệu cloud).
+  Retention cloud: pairing 24 giờ, sync event 7 ngày, notification 30 ngày, báo cáo hoạt động phiên
+  30 ngày, summary 180 ngày, audit 365 ngày.
 - **Giới hạn:** phụ thuộc distributor UnifiedPush/ntfy (kể cả xử lý ngoài lãnh thổ nếu dùng dịch vụ
-  bên thứ ba), độ trễ push do Android, không có timeline chi tiết trên điện thoại, không đồng bộ hai
-  chiều blocklist, admin/SYSTEM vẫn gỡ được cấu hình cloud cục bộ.
+  bên thứ ba), độ trễ push do Android, không có timeline URL chi tiết trên điện thoại (chỉ tên
+  app/website + số giây khi bật chia sẻ hoạt động), không đồng bộ hai chiều blocklist, admin/SYSTEM
+  vẫn gỡ được cấu hình cloud cục bộ.
 
 ---
 
@@ -1413,6 +1422,7 @@ EduFocus/
 │   ├── dpia.md
 │   ├── cloud-backend.md
 │   ├── adr/ADR-20-optional-cloud-relay.md
+│   ├── adr/ADR-21-session-activity-sharing.md
 │   ├── installer.md
 │   ├── release-process.md
 │   ├── release-checklist.md
@@ -1578,6 +1588,7 @@ EduFocus/
 | ADR-18 | Mã hóa DB bằng SQLCipher, khóa 32 byte DPAPI `LocalMachine` + raw key `x'…'` | Bảo vệ dữ liệu trẻ em khi file bị sao chép; raw key tránh PBKDF2 ~525 ms mỗi kết nối; giữ fail-closed khi mất khóa, chấp nhận key gắn thiết bị (issue #47) |
 | ADR-19 | Block page HTTPS bằng CA cục bộ + TLS loopback | Trang chặn nhất quán trên Chrome/Edge, không cần extension/kernel và không gửi dữ liệu ra ngoài; đánh đổi: trust anchor phạm vi máy và Firefox không dùng kho Windows (issue #149–#152) |
 | ADR-20 | (Đề xuất) Cloud relay tùy chọn: desktop outbox → ASP.NET Core + SQLite → Web Push/UnifiedPush; chỉ sự kiện tổng hợp, token đục/hash, tự host được | Đáp ứng thông báo từ xa mà không phá local-first; least-data, thu hồi/xóa được; đánh đổi: phụ thuộc distributor UnifiedPush/ntfy, thêm bề mặt tấn công và SQLite chỉ chạy một instance API (Phase 8, issue #77) |
+| ADR-21 | Chia sẻ hoạt động theo phiên là opt-in riêng: `activity_event` (lần đầu mỗi tên/phiên) + `session_activity_report` (app/website + số giây khi phiên kết thúc), cloud retention 30 ngày | Cho phụ huynh biết hoạt động cụ thể mà vẫn tách khỏi consent cloud tổng hợp; đánh đổi: tên app/website có thể nhạy cảm, tăng dữ liệu cloud và cần xóa từng report (ADR-21) |
 
 ---
 
@@ -1609,6 +1620,7 @@ EduFocus/
 - [Use Cases](./use_cases.md)
 - [Cloud relay (Phase 8)](./cloud-backend.md)
 - [ADR-20: Cloud relay tùy chọn](./adr/ADR-20-optional-cloud-relay.md)
+- [ADR-21: Chia sẻ hoạt động theo phiên](./adr/ADR-21-session-activity-sharing.md)
 - [Database Schema](./database_schema.md)
 - [Domain Invariants](./domain-invariants.md)
 - [Security Policy](../SECURITY.md)

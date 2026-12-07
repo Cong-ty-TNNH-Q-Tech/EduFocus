@@ -19,6 +19,12 @@ public enum NotificationKind
 
     [JsonStringEnumMemberName("blocked_attempt")]
     BlockedAttempt,
+
+    [JsonStringEnumMemberName("activity_alert")]
+    ActivityAlert,
+
+    [JsonStringEnumMemberName("session_activity_report")]
+    SessionActivityReport,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<NotificationDeliveryStatus>))]
@@ -42,7 +48,8 @@ public sealed record NotificationDto(
     NotificationKind Category,
     NotificationDeliveryStatus Status,
     DateTimeOffset CreatedAtUtc,
-    DateTimeOffset? SentAtUtc);
+    DateTimeOffset? SentAtUtc,
+    Guid? ReferenceId = null);
 
 public sealed record NotificationListResponse(
     IReadOnlyList<NotificationDto> Items,

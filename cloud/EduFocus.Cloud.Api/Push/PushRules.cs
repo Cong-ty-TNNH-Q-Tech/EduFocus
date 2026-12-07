@@ -46,6 +46,8 @@ public static class PushRules
         NotificationCategory.ProtectionOff => "protection_off",
         NotificationCategory.SecurityAlert => "security_alert",
         NotificationCategory.BlockedAttempt => "blocked_attempt",
+        NotificationCategory.ActivityAlert => "activity_alert",
+        NotificationCategory.SessionActivityReport => "session_activity_report",
         _ => throw new ArgumentOutOfRangeException(nameof(category)),
     };
 
@@ -57,6 +59,8 @@ public static class PushRules
             NotificationCategory.ProtectionOff => preferences?.ProtectionOff ?? true,
             NotificationCategory.SecurityAlert => preferences?.SecurityAlert ?? true,
             NotificationCategory.BlockedAttempt => preferences?.BlockedAttempt ?? true,
+            NotificationCategory.ActivityAlert => preferences?.ActivityAlert ?? true,
+            NotificationCategory.SessionActivityReport => preferences?.SessionActivityReport ?? true,
             _ => false,
         };
 

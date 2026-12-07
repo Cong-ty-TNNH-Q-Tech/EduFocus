@@ -303,6 +303,43 @@ public sealed class CloudSyncClientTests
         events[0].GetProperty("payload").GetProperty("sessionsCount").GetInt32().Should().Be(1);
     }
 
+    [Theory]
+    [InlineData(CloudEventTypes.ActivityEvent, "activity_event")]
+    [InlineData(CloudEventTypes.SessionActivityReport, "session_activity_report")]
+    public async Task Send_events_maps_activity_sharing_types(string portType, string wireType)
+    {
+        var eventId = Guid.Parse("4f8fad5b-d9cb-469f-a165-70867728950e");
+        var handler = new StubHandler(_ => JsonResponse(
+            HttpStatusCode.OK,
+            new
+            {
+                results = new object[]
+                {
+                    new { clientEventId = eventId.ToString("D"), status = "applied" }
+                },
+                serverTimeUtc = "2026-12-07T09:00:30Z"
+            }));
+
+        var client = new CloudSyncClient(new HttpClient(handler));
+        var result = await client.SendEventsAsync(
+            new Uri(CloudBaseUrl),
+            Token,
+            [
+                new CloudSyncEvent(
+                    eventId.ToString("D"),
+                    portType,
+                    new DateTimeOffset(2026, 12, 7, 9, 0, 0, TimeSpan.Zero),
+                    JsonSerializer.SerializeToElement(new { sessionId = Guid.NewGuid() }))
+            ]);
+
+        result.Results.Should().ContainSingle()
+            .Which.Outcome.Should().Be(CloudEventOutcome.Applied);
+
+        using var body = JsonDocument.Parse(handler.Requests.Should().ContainSingle().Subject.Body);
+        body.RootElement.GetProperty("events")[0]
+            .GetProperty("type").GetString().Should().Be(wireType);
+    }
+
     [Fact]
     public async Task Rate_limited_errors_expose_the_retry_after_delay()
     {

@@ -197,6 +197,78 @@ public sealed class ActivitySampleRepositoryTests
     }
 
     [Fact]
+    public async Task Session_summary_aggregates_names_websites_win_and_idle_rows_are_skipped()
+    {
+        await using var db = new TempDatabase();
+        await db.CreateInitializer().InitializeAsync();
+
+        var sessions = new SqliteStudySessionRepository(db.ContextFactory);
+        var session = StudySession.Start(Now, new DateOnly(2026, 10, 30), SessionTrigger.Manual, true);
+        var other = StudySession.Start(Now.AddMinutes(1), new DateOnly(2026, 10, 30), SessionTrigger.Manual, true);
+        await sessions.AddAsync(session);
+        other.Complete(Now.AddMinutes(2));
+        await sessions.AddAsync(other);
+
+        var repository = new SqliteActivitySampleRepository(db.ContextFactory);
+
+        await AddSampleAsync(repository, session.Id, 15, 100, "Code.exe");
+        await AddSampleAsync(repository, session.Id, 30, 50, "Notepad");
+        await AddSampleAsync(
+            repository,
+            session.Id,
+            45,
+            100,
+            "Google Chrome",
+            url: "https://youtube.com/watch?v=1");
+        await AddSampleAsync(
+            repository,
+            session.Id,
+            60,
+            20,
+            "Google Chrome",
+            url: "https://youtube.com/watch?v=2");
+        await AddSampleAsync(
+            repository,
+            session.Id,
+            75,
+            30,
+            "Google Chrome",
+            url: "https://docs.example.com/page");
+        await AddSampleAsync(repository, session.Id, 90, 50, "Desktop", idleSeconds: 50);
+        await AddSampleAsync(repository, other.Id, 105, 999, "Code.exe");
+
+        var summary = await repository.GetSessionActivitySummaryAsync(session.Id, maxItems: 1);
+
+        summary.TotalSeconds.Should().Be(300);
+        summary.Apps.Should().ContainSingle().Which.Should().Be(
+            new SessionActivityItem("Code.exe", 100));
+        summary.Websites.Should().ContainSingle().Which.Should().Be(
+            new SessionActivityItem("youtube.com", 120));
+        summary.AppsTruncated.Should().BeTrue();
+        summary.WebsitesTruncated.Should().BeTrue();
+    }
+
+    private static Task AddSampleAsync(
+        SqliteActivitySampleRepository repository,
+        StudySessionId sessionId,
+        int offsetSeconds,
+        int durationSeconds,
+        string appName,
+        int idleSeconds = 0,
+        string? url = null) =>
+        repository.AddAsync(ActivitySample.Capture(
+            sessionId,
+            Now.AddSeconds(offsetSeconds),
+            durationSeconds,
+            ActivityCategory.Study,
+            isForeground: true,
+            isOnlineClass: false,
+            idleSeconds,
+            appName: appName,
+            url: url,
+            urlSource: url is null ? UrlSource.None : UrlSource.UIA));
+
+    [Fact]
     public async Task Online_class_sample_round_trips()
     {
         await using var db = new TempDatabase();

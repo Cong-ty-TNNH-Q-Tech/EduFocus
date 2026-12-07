@@ -65,6 +65,8 @@ public sealed partial class CloudLinkViewModel : ObservableObject
     [ObservableProperty] private string _pendingEventsText = "Không có sự kiện chờ gửi.";
     [ObservableProperty] private string _lastErrorText = string.Empty;
 
+    [ObservableProperty] private bool _activitySharingConsent;
+
     [ObservableProperty] private bool _showUnlinkConfirm;
     [ObservableProperty] private bool _deleteCloudData;
     [ObservableProperty] private string _deleteConfirmation = string.Empty;
@@ -110,6 +112,16 @@ public sealed partial class CloudLinkViewModel : ObservableObject
 
     public bool HasLastError => LastErrorText.Length > 0;
 
+    public bool CanToggleActivitySharing => IsLinked && ConsentAccepted && !IsBusy;
+
+    public string ActivitySharingStatusText => ActivitySharingConsent
+        ? "Đang chia sẻ tên ứng dụng và trang web trong các phiên học được bảo vệ."
+        : "Chưa chia sẻ tên ứng dụng và trang web. Phụ huynh chỉ nhận thông báo tổng hợp.";
+
+    public string ActivitySharingButtonText => ActivitySharingConsent
+        ? "Tắt chia sẻ hoạt động chi tiết"
+        : "Bật chia sẻ hoạt động chi tiết";
+
     public bool IsInsecureUrl =>
         CloudBaseUrl.TrimStart().StartsWith("http://", StringComparison.OrdinalIgnoreCase);
 
@@ -129,6 +141,12 @@ public sealed partial class CloudLinkViewModel : ObservableObject
     partial void OnIsBusyChanged(bool value) => NotifyStateChanged();
 
     partial void OnConsentAcceptedChanged(bool value) => NotifyStateChanged();
+
+    partial void OnActivitySharingConsentChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ActivitySharingStatusText));
+        OnPropertyChanged(nameof(ActivitySharingButtonText));
+    }
 
     partial void OnIsCloudEnabledChanged(bool value) => NotifyStateChanged();
 
@@ -230,6 +248,45 @@ public sealed partial class CloudLinkViewModel : ObservableObject
                 ? "Đã sao chép mã ghép nối."
                 : "Không thể sao chép tự động. Hãy chọn mã và sao chép thủ công.",
             !copied);
+    }
+
+    [RelayCommand]
+    private async Task ToggleActivitySharingAsync()
+    {
+        if (IsBusy || !IsLinked)
+            return;
+
+        var enable = !ActivitySharingConsent;
+        var generation = ++_operationGeneration;
+        IsBusy = true;
+
+        try
+        {
+            await _links.SetActivitySharingAsync(enable).ConfigureAwait(true);
+            if (generation != _operationGeneration)
+                return;
+
+            ActivitySharingConsent = enable;
+            SetStatus(
+                enable
+                    ? "Đã bật chia sẻ hoạt động chi tiết. Tên ứng dụng và trang web sẽ được gửi khi có phiên học mới."
+                    : "Đã tắt chia sẻ hoạt động chi tiết. Dữ liệu đã gửi trước đó không bị xóa.",
+                false);
+            await RefreshCoreAsync(showBusy: false, expectedGeneration: generation).ConfigureAwait(true);
+        }
+        catch (ParentAuthorizationException)
+        {
+            SetStatus(SessionExpiredMessage, true);
+        }
+        catch (Exception ex)
+        {
+            _logger.Error(LogCategories.Cloud, "Changing cloud activity sharing failed.", ex);
+            SetStatus("Không thể thay đổi chia sẻ hoạt động lúc này. Vui lòng thử lại.", true);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
     }
 
     [RelayCommand]
@@ -481,6 +538,7 @@ public sealed partial class CloudLinkViewModel : ObservableObject
     {
         IsCloudEnabled = snapshot.IsEnabled;
         IsLinked = snapshot.IsLinked;
+        ActivitySharingConsent = snapshot.HasActivitySharingConsent;
 
         if (snapshot.HasConsent)
             ConsentAccepted = true;
@@ -579,6 +637,7 @@ public sealed partial class CloudLinkViewModel : ObservableObject
         ClearPairing();
         IsLinked = false;
         IsCloudEnabled = false;
+        ActivitySharingConsent = false;
         LinkedDeviceText = "Chưa có điện thoại nào được ghép nối.";
         LinkedSinceText = "Chưa ghép nối.";
         LastSyncText = "Chưa đồng bộ lần nào.";
@@ -598,6 +657,7 @@ public sealed partial class CloudLinkViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowPairingMaterial));
         OnPropertyChanged(nameof(ShowPairingPrompt));
         OnPropertyChanged(nameof(ConnectionStateText));
+        OnPropertyChanged(nameof(CanToggleActivitySharing));
     }
 
     private static string BuildDeviceText(CloudLinkStatusSnapshot snapshot)

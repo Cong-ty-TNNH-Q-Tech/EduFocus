@@ -245,6 +245,9 @@ namespace EduFocus.Cloud.Data.Migrations
                     b.Property<Guid>("FamilyId")
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("ActivityAlert")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool>("AttentionAlert")
                         .HasColumnType("INTEGER");
 
@@ -270,6 +273,9 @@ namespace EduFocus.Cloud.Data.Migrations
                         .HasColumnType("INTEGER");
 
                     b.Property<bool>("SecurityAlertBypassQuietHours")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("SessionActivityReport")
                         .HasColumnType("INTEGER");
 
                     b.Property<string>("TimeZoneId")
@@ -322,6 +328,9 @@ namespace EduFocus.Cloud.Data.Migrations
                     b.Property<DateOnly?>("LocalDate")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("ReferenceId")
+                        .HasColumnType("TEXT(36)");
+
                     b.Property<long?>("SentAtUtc")
                         .HasColumnType("INTEGER");
 
@@ -341,7 +350,7 @@ namespace EduFocus.Cloud.Data.Migrations
 
                     b.ToTable("Notifications", null, t =>
                         {
-                            t.HasCheckConstraint("CK_Notifications_Category", "\"Category\" IN ('DailySummary', 'AttentionAlert', 'ProtectionOff', 'SecurityAlert', 'BlockedAttempt')");
+                            t.HasCheckConstraint("CK_Notifications_Category", "\"Category\" IN ('DailySummary', 'AttentionAlert', 'ProtectionOff', 'SecurityAlert', 'BlockedAttempt', 'ActivityAlert', 'SessionActivityReport')");
 
                             t.HasCheckConstraint("CK_Notifications_Status", "\"Status\" IN ('Pending', 'Sent', 'Suppressed', 'Failed')");
                         });
@@ -446,6 +455,113 @@ namespace EduFocus.Cloud.Data.Migrations
                     b.ToTable("PushRegistrations", (string)null);
                 });
 
+            modelBuilder.Entity("EduFocus.Cloud.Data.Entities.SessionReport", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("AppsTruncated")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("CreatedAtUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("DesktopDeviceId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("EndedAtUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("FamilyId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateOnly>("LocalDate")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("StartedAtUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("TrackedSeconds")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Trigger")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("UpdatedAtUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("WebsitesTruncated")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DesktopDeviceId");
+
+                    b.HasIndex("FamilyId", "LocalDate")
+                        .HasDatabaseName("IX_SessionReports_FamilyId_LocalDate");
+
+                    b.HasIndex("FamilyId", "DesktopDeviceId", "SessionId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_SessionReports_Family_Device_Session");
+
+                    b.ToTable("SessionReports", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_SessionReports_Seconds", "\"TrackedSeconds\" >= 0");
+
+                            t.HasCheckConstraint("CK_SessionReports_Status", "\"Status\" IN ('Completed', 'Aborted', 'Interrupted')");
+
+                            t.HasCheckConstraint("CK_SessionReports_Trigger", "\"Trigger\" IN ('Manual', 'Schedule', 'Recovery')");
+                        });
+                });
+
+            modelBuilder.Entity("EduFocus.Cloud.Data.Entities.SessionReportActivity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Ordinal")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Seconds")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("SessionReportId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SessionReportId", "Kind", "Name")
+                        .IsUnique()
+                        .HasDatabaseName("UX_SessionReportActivities_Report_Kind_Name");
+
+                    b.ToTable("SessionReportActivities", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_SessionReportActivities_Kind", "\"Kind\" IN ('App', 'Website')");
+
+                            t.HasCheckConstraint("CK_SessionReportActivities_Seconds", "\"Seconds\" >= 0");
+                        });
+                });
+
             modelBuilder.Entity("EduFocus.Cloud.Data.Entities.SyncEvent", b =>
                 {
                     b.Property<Guid>("Id")
@@ -488,7 +604,7 @@ namespace EduFocus.Cloud.Data.Migrations
                         {
                             t.HasCheckConstraint("CK_SyncEvents_Status", "\"Status\" IN ('Pending', 'Processed', 'Rejected')");
 
-                            t.HasCheckConstraint("CK_SyncEvents_Type", "\"Type\" IN ('DailySummary', 'AttentionAlert', 'ProtectionOff', 'SecurityAlert', 'BlockedAttempt')");
+                            t.HasCheckConstraint("CK_SyncEvents_Type", "\"Type\" IN ('DailySummary', 'AttentionAlert', 'ProtectionOff', 'SecurityAlert', 'BlockedAttempt', 'ActivityEvent', 'SessionActivityReport')");
                         });
                 });
 
@@ -581,6 +697,30 @@ namespace EduFocus.Cloud.Data.Migrations
                     b.HasOne("EduFocus.Cloud.Data.Entities.Device", null)
                         .WithMany()
                         .HasForeignKey("DeviceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EduFocus.Cloud.Data.Entities.SessionReport", b =>
+                {
+                    b.HasOne("EduFocus.Cloud.Data.Entities.Device", null)
+                        .WithMany()
+                        .HasForeignKey("DesktopDeviceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("EduFocus.Cloud.Data.Entities.Family", null)
+                        .WithMany()
+                        .HasForeignKey("FamilyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EduFocus.Cloud.Data.Entities.SessionReportActivity", b =>
+                {
+                    b.HasOne("EduFocus.Cloud.Data.Entities.SessionReport", null)
+                        .WithMany()
+                        .HasForeignKey("SessionReportId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

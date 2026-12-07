@@ -32,9 +32,38 @@ public sealed class PushTapRouteTests
     [Theory]
     [InlineData("protection_off")]
     [InlineData("security_alert")]
+    [InlineData("activity_alert")]
     public void Alert_types_open_notifications(string type)
     {
         var created = PushTapRoute.TryCreate(type, "2026-11-17", out var route);
+
+        Assert.True(created);
+        Assert.Equal("//notifications", route);
+    }
+
+    [Fact]
+    public void Session_report_with_a_notification_id_opens_that_notification()
+    {
+        var notificationId = Guid.NewGuid();
+
+        var created = PushTapRoute.TryCreate(
+            "session_activity_report",
+            "2026-11-17",
+            notificationId.ToString("D"),
+            out var route);
+
+        Assert.True(created);
+        Assert.Equal($"//notifications?notification={notificationId:D}", route);
+    }
+
+    [Fact]
+    public void Session_report_without_a_valid_notification_id_opens_notifications()
+    {
+        var created = PushTapRoute.TryCreate(
+            "session_activity_report",
+            "2026-11-17",
+            "not-a-guid",
+            out var route);
 
         Assert.True(created);
         Assert.Equal("//notifications", route);

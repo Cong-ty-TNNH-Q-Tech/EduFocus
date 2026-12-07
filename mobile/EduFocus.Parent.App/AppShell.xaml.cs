@@ -15,6 +15,7 @@ public partial class AppShell : Shell
     {
         InitializeComponent();
         Routing.RegisterRoute("privacy", typeof(Views.PrivacyPage));
+        Routing.RegisterRoute("session-report", typeof(Views.SessionReportPage));
     }
 
     protected override async void OnAppearing()

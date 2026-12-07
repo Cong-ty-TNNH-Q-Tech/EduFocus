@@ -102,7 +102,10 @@ Chuẩn bị: một điện thoại đã ghép nối; với test nhiều thiết
       **background/killed** → notification hệ thống.
 - [ ] `blocked_attempt`: mở một trang web bị chặn trên desktop (hoặc chèn bản ghi test) → nhận push;
       bấm vào mở báo cáo đúng ngày; payload không có domain/URL.
-- [ ] Tắt từng loại trong app mobile (5 công tắc) → loại đó không còn push; các loại khác vẫn nhận.
+- [ ] Tắt từng loại trong app mobile (7 công tắc) → loại đó không còn push; các loại khác vẫn nhận.
+- [ ] Bật chia sẻ hoạt động trên desktop → mở app mới trong phiên, nhận tối đa 1 push/phút; kết thúc
+      phiên → nhận push báo cáo và mở được app/website + số giây; tắt công tắc → không còn event mới.
+- [ ] Xóa một báo cáo hoạt động phiên trên mobile → report biến mất và không mở lại được từ thông báo cũ.
       Bật lại → nhận lại.
 - [ ] Quiet hours bao phủ thời điểm hiện tại (ví dụ 00:00–23:59) → push thường bị `Suppressed`; riêng
       `security_alert` vẫn qua vì mặc định bỏ qua quiet hours. Đổi quiet hours → áp dụng ngay.
@@ -196,7 +199,8 @@ Chuẩn bị: một điện thoại đã ghép nối; với test nhiều thiết
 ### 4.4. Tài liệu và APK
 
 - [ ] Privacy notice hiển thị/link **trước khi bật cloud lần đầu**; onboarding yêu cầu xác nhận.
-- [ ] Nội dung privacy notice và DPIA khớp dữ liệu thực tế (năm loại sự kiện, retention,
+- [ ] Nội dung privacy notice và DPIA khớp dữ liệu thực tế (bảy loại sự kiện, chia sẻ hoạt động là
+      opt-in riêng, retention,
       UnifiedPush/ntfy, quyền xóa).
 - [ ] APK/repo không chứa keystore, mật khẩu hay VAPID private key:
       `git ls-files | grep -Ei "keystore|jks|vapid"` không trả kết quả;
@@ -278,7 +282,8 @@ Chuẩn bị: một điện thoại đã ghép nối; với test nhiều thiết
 - Push phụ thuộc distributor UnifiedPush (ví dụ ntfy); thiết bị chưa cài/chọn distributor hoặc bị tắt
   thông báo sẽ không nhận.
 - Độ trễ push do mạng và chính sách pin Android; cảnh báo có thể đến muộn vài phút.
-- App mobile chỉ có dữ liệu desktop đã đồng bộ; mất mạng thì xem cache, không có timeline chi tiết.
+- App mobile chỉ có dữ liệu desktop đã đồng bộ; mất mạng thì xem cache. Báo cáo hoạt động phiên chỉ
+  có tên app/website + số giây (không URL/title), chỉ khi bật chia sẻ hoạt động và còn trong 30 ngày.
 - Không điều khiển từ xa: không sửa blocklist, không bật/tắt Protection, không xem màn hình.
 - Desktop là nguồn sự thật; cloud không đồng bộ hai chiều và không thay thế dữ liệu cục bộ.
 - Xóa cloud không thể hoàn tác; gỡ app không tự xóa dữ liệu cloud — phải dùng **Xóa dữ liệu trên cloud**.

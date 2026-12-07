@@ -119,6 +119,61 @@ public sealed class NotificationPlannerTests
     }
 
     [Fact]
+    public void Activity_alerts_coalesce_per_minute()
+    {
+        var firstMinute = new ValidatedSyncEvent(
+            SyncEventType.ActivityEvent,
+            ActivityEvent: new ActivityEventPayload(
+                Guid.NewGuid(),
+                LocalDate,
+                ActivityEventKind.Website,
+                "youtube.com",
+                ActivityEventCategory.Distraction,
+                DateTimeOffset.Parse("2026-11-17T10:00:10Z")));
+        var sameMinute = new ValidatedSyncEvent(
+            SyncEventType.ActivityEvent,
+            ActivityEvent: new ActivityEventPayload(
+                Guid.NewGuid(),
+                LocalDate,
+                ActivityEventKind.App,
+                "Code.exe",
+                ActivityEventCategory.Study,
+                DateTimeOffset.Parse("2026-11-17T10:00:50Z")));
+        var nextMinute = new ValidatedSyncEvent(
+            SyncEventType.ActivityEvent,
+            ActivityEvent: new ActivityEventPayload(
+                Guid.NewGuid(),
+                LocalDate,
+                ActivityEventKind.App,
+                "Code.exe",
+                ActivityEventCategory.Study,
+                DateTimeOffset.Parse("2026-11-17T10:01:00Z")));
+
+        var first = NotificationPlanner.ForAlert(firstMinute, "event-1");
+        var second = NotificationPlanner.ForAlert(sameMinute, "event-2");
+        var third = NotificationPlanner.ForAlert(nextMinute, "event-3");
+
+        Assert.Equal("activity_alert:20261117:202611171000", first!.DedupeKey);
+        Assert.Equal(first.DedupeKey, second!.DedupeKey);
+        Assert.NotEqual(first.DedupeKey, third!.DedupeKey);
+        Assert.Equal(NotificationCategory.ActivityAlert, first.Category);
+    }
+
+    [Fact]
+    public void Session_reports_get_one_key_per_session_with_reference()
+    {
+        var sessionId = Guid.NewGuid();
+        var referenceId = Guid.NewGuid();
+
+        var planned = NotificationPlanner.SessionReport(LocalDate, sessionId, referenceId);
+
+        Assert.Equal($"session_report:{sessionId:N}", planned.DedupeKey);
+        Assert.Equal(NotificationCategory.SessionActivityReport, planned.Category);
+        Assert.Equal(referenceId, planned.ReferenceId);
+        Assert.Equal(LocalDate, planned.LocalDate);
+    }
+
+    [Fact]
     public void Daily_summary_dedupes_per_family_and_date()
     {
         var planned = NotificationPlanner.DailySummary(LocalDate);

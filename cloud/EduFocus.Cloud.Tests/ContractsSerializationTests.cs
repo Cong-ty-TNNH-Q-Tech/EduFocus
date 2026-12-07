@@ -70,6 +70,70 @@ public sealed class ContractsSerializationTests
     }
 
     [Fact]
+    public void Activity_contracts_use_snake_case_values()
+    {
+        Assert.Equal(
+            "\"activity_event\"",
+            JsonSerializer.Serialize(SyncEventType.ActivityEvent, ApiJson.Options));
+        Assert.Equal(
+            "\"session_activity_report\"",
+            JsonSerializer.Serialize(SyncEventType.SessionActivityReport, ApiJson.Options));
+        Assert.Equal(
+            "\"website\"",
+            JsonSerializer.Serialize(ActivityEventKind.Website, ApiJson.Options));
+        Assert.Equal(
+            "\"distraction\"",
+            JsonSerializer.Serialize(ActivityEventCategory.Distraction, ApiJson.Options));
+        Assert.Equal(
+            "\"completed\"",
+            JsonSerializer.Serialize(SessionReportStatus.Completed, ApiJson.Options));
+        Assert.Equal(
+            "\"recovery\"",
+            JsonSerializer.Serialize(SessionReportTrigger.Recovery, ApiJson.Options));
+        Assert.Equal(
+            "\"session_activity_report\"",
+            JsonSerializer.Serialize(NotificationKind.SessionActivityReport, ApiJson.Options));
+        Assert.Equal(
+            "\"activity_alert\"",
+            JsonSerializer.Serialize(NotificationKind.ActivityAlert, ApiJson.Options));
+    }
+
+    [Fact]
+    public void Session_report_payload_round_trips()
+    {
+        var sessionId = Guid.NewGuid();
+        var payload = new SessionActivityReportPayload(
+            sessionId,
+            new DateOnly(2026, 11, 17),
+            DateTimeOffset.Parse("2026-11-17T10:00:00Z"),
+            DateTimeOffset.Parse("2026-11-17T10:30:00Z"),
+            SessionReportStatus.Completed,
+            SessionReportTrigger.Manual,
+            1800,
+            [new SessionActivityItemDto("Code.exe", 1200)],
+            [new SessionActivityItemDto("youtube.com", 300)],
+            false,
+            true);
+
+        var json = JsonSerializer.Serialize(payload, ApiJson.Options);
+        var roundTrip = JsonSerializer.Deserialize<SessionActivityReportPayload>(
+            json,
+            ApiJson.Options);
+
+        Assert.NotNull(roundTrip);
+        Assert.Equal(payload.SessionId, roundTrip.SessionId);
+        Assert.Equal(payload.Status, roundTrip.Status);
+        Assert.Equal(payload.Trigger, roundTrip.Trigger);
+        Assert.Equal(payload.TrackedSeconds, roundTrip.TrackedSeconds);
+        Assert.Equal(payload.AppsTruncated, roundTrip.AppsTruncated);
+        Assert.Equal(payload.WebsitesTruncated, roundTrip.WebsitesTruncated);
+        Assert.Equal(payload.Apps.Single(), roundTrip.Apps.Single());
+        Assert.Equal(payload.Websites.Single(), roundTrip.Websites.Single());
+        Assert.Contains("\"websitesTruncated\":true", json);
+        Assert.Contains("\"sessionId\"", json);
+    }
+
+    [Fact]
     public void Attention_alert_kind_uses_contract_value()
     {
         var json = JsonSerializer.Serialize(AttentionAlertKind.Absent, ApiJson.Options);
@@ -109,5 +173,7 @@ public sealed class ContractsSerializationTests
         Assert.Contains("\"dailySummaryMinutes\":1230", json);
         Assert.Contains("\"securityAlertBypassQuietHours\":true", json);
         Assert.Contains("\"blockedAttempt\":true", json);
+        Assert.Contains("\"activityAlert\":true", json);
+        Assert.Contains("\"sessionActivityReport\":true", json);
     }
 }

@@ -34,6 +34,38 @@ public sealed class SqliteStudySessionRepository : IStudySessionRepository
             .SingleOrDefaultAsync(x => x.Status == StudySessionStatus.Active, cancellationToken);
     }
 
+    public async Task<StudySession?> GetByIdAsync(
+        StudySessionId sessionId,
+        CancellationToken cancellationToken = default)
+    {
+        await using var context = _contextFactory.CreateDbContext();
+        return await context.StudySessions
+            .AsNoTracking()
+            .SingleOrDefaultAsync(x => x.Id == sessionId, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<StudySession>> ListEndedSinceAsync(
+        DateTime endedSinceUtc,
+        int maxCount,
+        CancellationToken cancellationToken = default)
+    {
+        if (endedSinceUtc.Kind != DateTimeKind.Utc)
+            throw new ArgumentException("The timestamp must be UTC.", nameof(endedSinceUtc));
+        if (maxCount <= 0)
+            throw new ArgumentOutOfRangeException(nameof(maxCount), maxCount, "The limit must be positive.");
+
+        await using var context = _contextFactory.CreateDbContext();
+
+        return await context.StudySessions
+            .AsNoTracking()
+            .Where(x => x.Status != StudySessionStatus.Active
+                && x.EndedAtUtc != null
+                && x.EndedAtUtc >= endedSinceUtc)
+            .OrderByDescending(x => x.EndedAtUtc)
+            .Take(maxCount)
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<DailyStudySummary?> GetDailySummaryAsync(
         DateOnly localDate,
         CancellationToken cancellationToken = default)

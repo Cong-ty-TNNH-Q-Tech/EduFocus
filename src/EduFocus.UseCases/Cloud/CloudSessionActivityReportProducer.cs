@@ -1,0 +1,210 @@
+using System.Text.Json;
+using EduFocus.Domain.Entities;
+using EduFocus.Domain.Enums;
+using EduFocus.Domain.ValueObjects;
+using EduFocus.Ports.DTOs;
+using EduFocus.Ports.Inbound;
+using EduFocus.Ports.Outbound.Cloud;
+using EduFocus.Ports.Outbound.Persistence;
+using EduFocus.Ports.Outbound.Services;
+
+namespace EduFocus.UseCases.Cloud;
+
+/// <summary>
+/// Builds the per-session app/website report once a session has ended. The
+/// deterministic client event id and the outbox check make retries and startup
+/// catch-up idempotent; the relay upserts by session id.
+/// </summary>
+public sealed class CloudSessionActivityReportProducer
+{
+    private static readonly TimeSpan CatchUpWindow = TimeSpan.FromHours(24);
+    private const int CatchUpLimit = 50;
+
+    private readonly IStudySessionRepository _sessions;
+    private readonly IActivitySampleRepository _samples;
+    private readonly ICloudOutboxRepository _outbox;
+    private readonly ICloudEventSink _sink;
+    private readonly IAppLogger _logger;
+    private readonly TimeProvider _timeProvider;
+
+    public CloudSessionActivityReportProducer(
+        IStudySessionRepository sessions,
+        IActivitySampleRepository samples,
+        ICloudOutboxRepository outbox,
+        ICloudEventSink sink,
+        IAppLogger logger,
+        TimeProvider timeProvider)
+    {
+        _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
+        _samples = samples ?? throw new ArgumentNullException(nameof(samples));
+        _outbox = outbox ?? throw new ArgumentNullException(nameof(outbox));
+        _sink = sink ?? throw new ArgumentNullException(nameof(sink));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
+    }
+
+    public async Task<bool> TryPublishAsync(
+        StudySessionId sessionId,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var session = await _sessions
+                .GetByIdAsync(sessionId, cancellationToken)
+                .ConfigureAwait(false);
+            if (session is null)
+                return false;
+
+            return await TryPublishCoreAsync(session, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.Warning(
+                LogCategories.Cloud,
+                $"Could not queue a session activity report ({ex.GetType().Name}).");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Retries reports for sessions that ended while the relay or the app was
+    /// offline. Only the last 24 hours are considered.
+    /// </summary>
+    public async Task<int> TryPublishRecentAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var now = _timeProvider.GetUtcNow().UtcDateTime;
+            var sessions = await _sessions
+                .ListEndedSinceAsync(now - CatchUpWindow, CatchUpLimit, cancellationToken)
+                .ConfigureAwait(false);
+
+            var queued = 0;
+            foreach (var session in sessions)
+            {
+                if (await TryPublishCoreAsync(session, cancellationToken).ConfigureAwait(false))
+                    queued++;
+            }
+
+            return queued;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.Warning(
+                LogCategories.Cloud,
+                $"Could not catch up session activity reports ({ex.GetType().Name}).");
+            return 0;
+        }
+    }
+
+    private async Task<bool> TryPublishCoreAsync(
+        StudySession session,
+        CancellationToken cancellationToken)
+    {
+        if (session.Status == StudySessionStatus.Active || session.EndedAtUtc is null)
+            return false;
+
+        var clientEventId = ClientEventId(session.Id);
+        if (await _outbox.ExistsAsync(clientEventId, cancellationToken).ConfigureAwait(false))
+            return false;
+
+        var summary = await _samples
+            .GetSessionActivitySummaryAsync(session.Id, CloudActivityLimits.MaxItemsPerKind, cancellationToken)
+            .ConfigureAwait(false);
+
+        var apps = summary.Apps.ToList();
+        var websites = summary.Websites.ToList();
+        var appsTruncated = summary.AppsTruncated;
+        var websitesTruncated = summary.WebsitesTruncated;
+        var trackedSeconds = summary.TotalSeconds > 0
+            ? summary.TotalSeconds
+            : session.StudySeconds + session.DistractionSeconds + session.NeutralSeconds;
+
+        JsonElement payload;
+        while (true)
+        {
+            payload = BuildPayload(
+                session,
+                apps,
+                websites,
+                appsTruncated || apps.Count < summary.Apps.Count,
+                websitesTruncated || websites.Count < summary.Websites.Count,
+                trackedSeconds);
+
+            if (JsonSerializer.SerializeToUtf8Bytes(payload).Length <= CloudActivityLimits.MaxPayloadBytes)
+                break;
+
+            if (apps.Count == 0 && websites.Count == 0)
+                break;
+
+            apps = apps.Take(apps.Count / 2).ToList();
+            websites = websites.Take(websites.Count / 2).ToList();
+        }
+
+        return await _sink
+            .TryEnqueueAsync(CloudEventTypes.SessionActivityReport, payload, clientEventId, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private static JsonElement BuildPayload(
+        StudySession session,
+        IReadOnlyList<SessionActivityItem> apps,
+        IReadOnlyList<SessionActivityItem> websites,
+        bool appsTruncated,
+        bool websitesTruncated,
+        int trackedSeconds)
+    {
+        return JsonSerializer.SerializeToElement(new
+        {
+            sessionId = session.Id.Value,
+            localDate = session.StartLocalDate,
+            startedAtUtc = session.StartedAtUtc,
+            endedAtUtc = session.EndedAtUtc,
+            status = StatusSlug(session.Status),
+            trigger = TriggerSlug(session.Trigger),
+            trackedSeconds,
+            apps = ToPayload(apps),
+            websites = ToPayload(websites),
+            appsTruncated,
+            websitesTruncated,
+        });
+    }
+
+    private static object[] ToPayload(IEnumerable<SessionActivityItem> items) =>
+        items
+            .Select(item => new
+            {
+                name = CloudActivityLimits.NormalizeName(item.Name),
+                item.Seconds
+            })
+            .Where(item => item.name is not null)
+            .Select(item => (object)new { name = item.name!, seconds = item.Seconds })
+            .ToArray();
+
+    private static string ClientEventId(StudySessionId sessionId) =>
+        $"session-report:{sessionId.Value:N}";
+
+    private static string StatusSlug(StudySessionStatus status) => status switch
+    {
+        StudySessionStatus.Completed => "completed",
+        StudySessionStatus.Aborted => "aborted",
+        StudySessionStatus.Interrupted => "interrupted",
+        _ => "unknown"
+    };
+
+    private static string TriggerSlug(SessionTrigger trigger) => trigger switch
+    {
+        SessionTrigger.Manual => "manual",
+        SessionTrigger.Schedule => "schedule",
+        SessionTrigger.Recovery => "recovery",
+        _ => "unknown"
+    };
+}

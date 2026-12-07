@@ -15,6 +15,8 @@ public sealed class CloudDbContext(DbContextOptions<CloudDbContext> options) : D
     public DbSet<DailySummary> DailySummaries => Set<DailySummary>();
     public DbSet<SyncEvent> SyncEvents => Set<SyncEvent>();
     public DbSet<NotificationRecord> Notifications => Set<NotificationRecord>();
+    public DbSet<SessionReport> SessionReports => Set<SessionReport>();
+    public DbSet<SessionReportActivity> SessionReportActivities => Set<SessionReportActivity>();
     public DbSet<CloudAuditLog> CloudAuditLogs => Set<CloudAuditLog>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)

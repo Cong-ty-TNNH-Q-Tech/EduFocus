@@ -41,4 +41,6 @@ public sealed record CloudLinkStatusSnapshot(
     CloudPairingInfo? ActivePairing,
     IReadOnlyList<CloudLinkedDevice> Devices,
     int PendingSyncEvents,
-    bool RemoteStatusChecked);
+    bool RemoteStatusChecked,
+    bool HasActivitySharingConsent = false,
+    DateTime? ActivitySharingConsentAtUtc = null);

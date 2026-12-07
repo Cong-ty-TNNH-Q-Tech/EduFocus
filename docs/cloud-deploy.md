@@ -359,3 +359,4 @@ Cảnh báo:
 
 - [cloud-backend.md](./cloud-backend.md) - kiến trúc API, schema, retention, biến môi trường.
 - [ADR-20](./adr/ADR-20-optional-cloud-relay.md) - quyết định cloud tùy chọn và đánh đổi.
+- [ADR-21](./adr/ADR-21-session-activity-sharing.md) - chia sẻ hoạt động theo phiên và đánh đổi.

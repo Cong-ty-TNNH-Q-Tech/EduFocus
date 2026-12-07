@@ -222,9 +222,17 @@ public sealed class CloudSyncWorker : ICloudOutboxNotifier, IDisposable
             var validItems = new List<CloudOutboxEvent>(batch.Count);
             var events = new List<CloudSyncEvent>(batch.Count);
             var invalidIds = new List<Guid>();
+            var blockedActivityIds = new List<Guid>();
 
             foreach (var item in batch)
             {
+                if (CloudEventTypes.RequiresActivitySharing(item.Type)
+                    && !link.HasActivitySharingConsent)
+                {
+                    blockedActivityIds.Add(item.Id);
+                    continue;
+                }
+
                 if (TryToSyncEvent(item, out var syncEvent))
                 {
                     validItems.Add(item);
@@ -234,6 +242,20 @@ public sealed class CloudSyncWorker : ICloudOutboxNotifier, IDisposable
                 {
                     invalidIds.Add(item.Id);
                 }
+            }
+
+            if (blockedActivityIds.Count > 0)
+            {
+                await _outbox
+                    .MarkFailedAsync(
+                        blockedActivityIds,
+                        UtcNow(),
+                        "activity_sharing_disabled",
+                        cancellationToken)
+                    .ConfigureAwait(false);
+                _logger.Warning(
+                    LogCategories.Cloud,
+                    $"Discarded {blockedActivityIds.Count} queued activity event(s) after consent was revoked.");
             }
 
             if (invalidIds.Count > 0)
@@ -458,14 +480,8 @@ public sealed class CloudSyncWorker : ICloudOutboxNotifier, IDisposable
     private static bool TryToSyncEvent(CloudOutboxEvent item, out CloudSyncEvent? syncEvent)
     {
         syncEvent = null;
-        if (item.Type is not (CloudEventTypes.DailySummary
-            or CloudEventTypes.AttentionAlert
-            or CloudEventTypes.ProtectionOff
-            or CloudEventTypes.SecurityAlert
-            or CloudEventTypes.BlockedAttempt))
-        {
+        if (!CloudEventTypes.IsKnown(item.Type))
             return false;
-        }
 
         try
         {

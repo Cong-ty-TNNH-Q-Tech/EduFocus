@@ -12,7 +12,7 @@ internal sealed class NotificationRecordConfiguration : IEntityTypeConfiguration
         {
             table.HasCheckConstraint(
                 "CK_Notifications_Category",
-                "\"Category\" IN ('DailySummary', 'AttentionAlert', 'ProtectionOff', 'SecurityAlert', 'BlockedAttempt')");
+                "\"Category\" IN ('DailySummary', 'AttentionAlert', 'ProtectionOff', 'SecurityAlert', 'BlockedAttempt', 'ActivityAlert', 'SessionActivityReport')");
             table.HasCheckConstraint(
                 "CK_Notifications_Status",
                 "\"Status\" IN ('Pending', 'Sent', 'Suppressed', 'Failed')");
@@ -30,6 +30,7 @@ internal sealed class NotificationRecordConfiguration : IEntityTypeConfiguration
             .HasMaxLength(16)
             .IsRequired();
         builder.Property(x => x.DedupeKey).HasMaxLength(160).IsRequired();
+        builder.Property(x => x.ReferenceId).HasColumnType("TEXT(36)");
         builder.Property(x => x.FailureCode).HasMaxLength(64);
         builder.Property(x => x.CreatedAtUtc).IsRequired();
         builder.Property(x => x.AttemptCount).IsRequired();

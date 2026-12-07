@@ -12,6 +12,8 @@ public sealed class PushNotificationPayloadTests
     [InlineData("protection_off", PushNotificationType.ProtectionOff)]
     [InlineData("security_alert", PushNotificationType.SecurityAlert)]
     [InlineData("blocked_attempt", PushNotificationType.BlockedAttempt)]
+    [InlineData("activity_alert", PushNotificationType.ActivityAlert)]
+    [InlineData("session_activity_report", PushNotificationType.SessionActivityReport)]
     public void Parses_all_backend_types(string rawType, PushNotificationType expected)
     {
         var parsed = PushNotificationPayloadParser.TryParse(
@@ -24,6 +26,7 @@ public sealed class PushNotificationPayloadTests
         Assert.Equal(rawType, payload.TypeKey);
         Assert.Equal(new DateOnly(2026, 11, 17), payload.LocalDate);
         Assert.Equal($"{rawType}:{NotificationId}", payload.DedupeKey);
+        Assert.Equal(NotificationId, payload.NotificationId);
     }
 
     [Fact]

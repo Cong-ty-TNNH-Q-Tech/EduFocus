@@ -11,6 +11,14 @@ internal sealed class FakeParentDataService : IParentDataService
 
     public List<(int Limit, string? Before)> NotificationRequests { get; } = [];
 
+    public List<Guid> NotificationDetailRequests { get; } = [];
+
+    public List<(DateOnly From, DateOnly To)> SessionReportRequests { get; } = [];
+
+    public List<Guid> SessionReportDetailRequests { get; } = [];
+
+    public List<Guid> DeletedSessionReports { get; } = [];
+
     public List<UpdateNotificationPreferencesRequest> PreferenceUpdates { get; } = [];
 
     public Exception? DailyError { get; set; }
@@ -20,6 +28,20 @@ internal sealed class FakeParentDataService : IParentDataService
     public Exception? PreferencesError { get; set; }
 
     public Exception? UpdatePreferencesError { get; set; }
+
+    public Exception? NotificationDetailError { get; set; }
+
+    public Exception? SessionReportListError { get; set; }
+
+    public Exception? SessionReportDetailError { get; set; }
+
+    public Exception? DeleteSessionReportError { get; set; }
+
+    public NotificationDto? NotificationDetailResult { get; set; }
+
+    public IReadOnlyList<SessionReportSummaryDto> SessionReportSummaries { get; set; } = [];
+
+    public SessionReportDetailDto? SessionReportDetailResult { get; set; }
 
     public IReadOnlyList<DailySummaryDto> DailyResult { get; set; } = [];
 
@@ -55,6 +77,50 @@ internal sealed class FakeParentDataService : IParentDataService
         return Task.FromResult(page);
     }
 
+    public Task<NotificationDto> GetNotificationAsync(
+        Guid id,
+        CancellationToken cancellationToken = default)
+    {
+        NotificationDetailRequests.Add(id);
+        return NotificationDetailError is null
+            ? Task.FromResult(NotificationDetailResult
+                ?? throw new InvalidOperationException("NotificationDetailResult is not set."))
+            : Task.FromException<NotificationDto>(NotificationDetailError);
+    }
+
+    public Task<IReadOnlyList<SessionReportSummaryDto>> GetSessionReportsAsync(
+        DateOnly from,
+        DateOnly to,
+        CancellationToken cancellationToken = default)
+    {
+        SessionReportRequests.Add((from, to));
+        return SessionReportListError is null
+            ? Task.FromResult(SessionReportSummaries)
+            : Task.FromException<IReadOnlyList<SessionReportSummaryDto>>(SessionReportListError);
+    }
+
+    public Task<SessionReportDetailDto> GetSessionReportAsync(
+        Guid sessionId,
+        CancellationToken cancellationToken = default)
+    {
+        SessionReportDetailRequests.Add(sessionId);
+        return SessionReportDetailError is null
+            ? Task.FromResult(SessionReportDetailResult
+                ?? throw new InvalidOperationException("SessionReportDetailResult is not set."))
+            : Task.FromException<SessionReportDetailDto>(SessionReportDetailError);
+    }
+
+    public Task DeleteSessionReportAsync(
+        Guid sessionId,
+        CancellationToken cancellationToken = default)
+    {
+        if (DeleteSessionReportError is not null)
+            return Task.FromException(DeleteSessionReportError);
+
+        DeletedSessionReports.Add(sessionId);
+        return Task.CompletedTask;
+    }
+
     public Task<NotificationPreferencesDto> GetPreferencesAsync(
         CancellationToken cancellationToken = default) =>
         PreferencesError is null
@@ -79,11 +145,25 @@ internal sealed class FakeParentDataService : IParentDataService
             request.DailySummaryMinutes,
             request.TimeZoneId,
             request.SecurityAlertBypassQuietHours,
-            request.BlockedAttempt));
+            request.BlockedAttempt,
+            request.ActivityAlert,
+            request.SessionActivityReport));
     }
 
     public static NotificationPreferencesDto DefaultPreferences() =>
-        new(true, true, true, true, 22 * 60, 6 * 60, 20 * 60 + 30, "Asia/Ho_Chi_Minh", true, true);
+        new(
+            true,
+            true,
+            true,
+            true,
+            22 * 60,
+            6 * 60,
+            20 * 60 + 30,
+            "Asia/Ho_Chi_Minh",
+            true,
+            true,
+            true,
+            true);
 }
 
 internal static class TestSummaries
@@ -125,11 +205,13 @@ internal static class TestNotifications
     public static NotificationDto Notification(
         NotificationKind kind = NotificationKind.DailySummary,
         NotificationDeliveryStatus status = NotificationDeliveryStatus.Sent,
-        DateTimeOffset? createdAt = null) =>
+        DateTimeOffset? createdAt = null,
+        Guid? referenceId = null) =>
         new(
             Guid.NewGuid(),
             kind,
             status,
             createdAt ?? new DateTimeOffset(2026, 11, 17, 10, 30, 0, TimeSpan.Zero),
-            null);
+            null,
+            referenceId);
 }

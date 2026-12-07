@@ -9,13 +9,16 @@ public enum PushNotificationType
     ProtectionOff,
     SecurityAlert,
     BlockedAttempt,
+    ActivityAlert,
+    SessionActivityReport,
 }
 
 public sealed record PushNotificationPayload(
     PushNotificationType Type,
     string TypeKey,
     DateOnly? LocalDate,
-    string DedupeKey);
+    string DedupeKey,
+    string? NotificationId = null);
 
 /// <summary>
 /// Backend sends encrypted Web Push messages whose decoded JSON has exactly the
@@ -59,7 +62,12 @@ public static class PushNotificationPayloadParser
             ? $"{TypeKeyOf(type)}:{localDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "unknown"}"
             : $"{TypeKeyOf(type)}:{notificationId}";
 
-        payload = new PushNotificationPayload(type, TypeKeyOf(type), localDate, dedupeKey);
+        payload = new PushNotificationPayload(
+            type,
+            TypeKeyOf(type),
+            localDate,
+            dedupeKey,
+            notificationId);
         return true;
     }
 
@@ -82,6 +90,12 @@ public static class PushNotificationPayloadParser
             case "blocked_attempt":
                 type = PushNotificationType.BlockedAttempt;
                 return true;
+            case "activity_alert":
+                type = PushNotificationType.ActivityAlert;
+                return true;
+            case "session_activity_report":
+                type = PushNotificationType.SessionActivityReport;
+                return true;
             default:
                 type = default;
                 return false;
@@ -95,6 +109,8 @@ public static class PushNotificationPayloadParser
         PushNotificationType.ProtectionOff => "protection_off",
         PushNotificationType.SecurityAlert => "security_alert",
         PushNotificationType.BlockedAttempt => "blocked_attempt",
+        PushNotificationType.ActivityAlert => "activity_alert",
+        PushNotificationType.SessionActivityReport => "session_activity_report",
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
 

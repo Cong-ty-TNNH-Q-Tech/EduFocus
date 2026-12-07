@@ -7,6 +7,8 @@ public enum NotificationCategory
     ProtectionOff,
     SecurityAlert,
     BlockedAttempt,
+    ActivityAlert,
+    SessionActivityReport,
 }
 
 public enum NotificationStatus
@@ -23,6 +25,7 @@ public sealed class NotificationRecord
     public Guid FamilyId { get; set; }
     public NotificationCategory Category { get; set; }
     public string DedupeKey { get; set; } = string.Empty;
+    public Guid? ReferenceId { get; set; }
     public DateOnly? LocalDate { get; set; }
     public DateTimeOffset CreatedAtUtc { get; set; }
     public DateTimeOffset? SentAtUtc { get; set; }

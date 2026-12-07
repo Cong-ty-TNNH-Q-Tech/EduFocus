@@ -21,6 +21,17 @@ internal sealed class FakeActivitySampleRepository : IActivitySampleRepository
 
     public IReadOnlyCollection<StudySessionId>? LastReportSessionIds { get; private set; }
 
+    public SessionActivitySummary ActivitySummary { get; set; } =
+        new([], [], false, false, 0);
+
+    public bool ThrowOnGetSummary { get; set; }
+
+    public int SummaryCalls { get; private set; }
+
+    public StudySessionId? LastSummarySessionId { get; private set; }
+
+    public int LastSummaryMaxItems { get; private set; }
+
     public Task AddAsync(ActivitySample sample, CancellationToken cancellationToken = default)
     {
         if (ThrowOnAdd)
@@ -50,5 +61,20 @@ internal sealed class FakeActivitySampleRepository : IActivitySampleRepository
             .ToList();
 
         return Task.FromResult(result);
+    }
+
+    public Task<SessionActivitySummary> GetSessionActivitySummaryAsync(
+        StudySessionId sessionId,
+        int maxItems,
+        CancellationToken cancellationToken = default)
+    {
+        SummaryCalls++;
+        LastSummarySessionId = sessionId;
+        LastSummaryMaxItems = maxItems;
+
+        if (ThrowOnGetSummary)
+            throw new InvalidOperationException("The activity store is unavailable.");
+
+        return Task.FromResult(ActivitySummary);
     }
 }

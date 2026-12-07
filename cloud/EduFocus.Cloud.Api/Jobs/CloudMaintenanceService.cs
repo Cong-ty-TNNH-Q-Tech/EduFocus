@@ -16,7 +16,8 @@ public sealed record RetentionCounts(
     int SoftDeletedFamilies,
     int RevokedTokens = 0,
     int InvalidatedPushRegistrations = 0,
-    int OrphanFamilies = 0)
+    int OrphanFamilies = 0,
+    int SessionReports = 0)
 {
     public int Total =>
         PairingSessions
@@ -27,7 +28,8 @@ public sealed record RetentionCounts(
         + SoftDeletedFamilies
         + RevokedTokens
         + InvalidatedPushRegistrations
-        + OrphanFamilies;
+        + OrphanFamilies
+        + SessionReports;
 }
 
 public sealed record MaintenanceResult(
@@ -202,6 +204,9 @@ public sealed class CloudMaintenanceService(
         var notifications = await db.Notifications
             .Where(n => n.CreatedAtUtc < notificationCutoff)
             .ExecuteDeleteAsync(cancellationToken);
+        var sessionReports = await db.SessionReports
+            .Where(r => r.UpdatedAtUtc < now.AddDays(-settings.SessionReportDays))
+            .ExecuteDeleteAsync(cancellationToken);
         var dailySummaries = await db.DailySummaries
             .Where(s => s.UpdatedAtUtc < now.AddDays(-settings.DailySummaryDays))
             .ExecuteDeleteAsync(cancellationToken);
@@ -228,6 +233,7 @@ public sealed class CloudMaintenanceService(
             families,
             revokedTokens,
             invalidatedPushRegistrations,
-            orphanFamilies);
+            orphanFamilies,
+            sessionReports);
     }
 }

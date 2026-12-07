@@ -9,6 +9,7 @@ public sealed class JobOptions
     public int PairingSessionHours { get; set; } = 24;
     public int SyncEventDays { get; set; } = 7;
     public int NotificationDays { get; set; } = 30;
+    public int SessionReportDays { get; set; } = 30;
     public int DailySummaryDays { get; set; } = 180;
     public int CloudAuditDays { get; set; } = 365;
     public int SoftDeletedFamilyDays { get; set; } = 30;

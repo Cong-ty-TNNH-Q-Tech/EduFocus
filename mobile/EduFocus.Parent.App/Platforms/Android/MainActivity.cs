@@ -55,7 +55,8 @@ public class MainActivity : MauiAppCompatActivity
     private static void HandlePushIntent(Intent? intent) =>
         PushTapRouter.Handle(
             intent?.GetStringExtra(PushTapRouter.TypeExtra),
-            intent?.GetStringExtra(PushTapRouter.DateExtra));
+            intent?.GetStringExtra(PushTapRouter.DateExtra),
+            intent?.GetStringExtra(PushTapRouter.NotificationIdExtra));
 
 #if DEBUG
     private const string DemoPushExtra = "edufocus.debug.push";

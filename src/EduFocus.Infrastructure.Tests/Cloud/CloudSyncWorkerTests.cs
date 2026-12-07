@@ -272,6 +272,64 @@ public sealed class CloudSyncWorkerTests
     }
 
     [Fact]
+    public async Task Activity_events_are_sent_when_activity_sharing_is_enabled()
+    {
+        var harness = new Harness(activitySharing: true);
+        var activity = CloudOutboxEvent.Create(
+            Guid.NewGuid().ToString("D"),
+            CloudEventTypes.ActivityEvent,
+            Payload,
+            Start);
+        var report = CloudOutboxEvent.Create(
+            Guid.NewGuid().ToString("D"),
+            CloudEventTypes.SessionActivityReport,
+            Payload,
+            Start.AddSeconds(1));
+        await harness.Outbox.AddAsync(activity);
+        await harness.Outbox.AddAsync(report);
+
+        await harness.Worker.RunOnceAsync();
+
+        activity.SentAtUtc.Should().NotBeNull();
+        report.SentAtUtc.Should().NotBeNull();
+        harness.Sync.Batches.Should().ContainSingle()
+            .Which.Select(item => item.Type)
+            .Should().BeEquivalentTo(
+                [CloudEventTypes.ActivityEvent, CloudEventTypes.SessionActivityReport]);
+    }
+
+    [Fact]
+    public async Task Queued_activity_events_are_discarded_after_consent_is_revoked()
+    {
+        var harness = new Harness();
+        var activity = CloudOutboxEvent.Create(
+            Guid.NewGuid().ToString("D"),
+            CloudEventTypes.ActivityEvent,
+            Payload,
+            Start);
+        var report = CloudOutboxEvent.Create(
+            Guid.NewGuid().ToString("D"),
+            CloudEventTypes.SessionActivityReport,
+            Payload,
+            Start.AddSeconds(1));
+        var summary = NewEvent(Start.AddSeconds(2));
+        await harness.Outbox.AddAsync(activity);
+        await harness.Outbox.AddAsync(report);
+        await harness.Outbox.AddAsync(summary);
+
+        await harness.Worker.RunOnceAsync();
+
+        activity.FailedAtUtc.Should().NotBeNull();
+        activity.LastError.Should().Be("activity_sharing_disabled");
+        report.FailedAtUtc.Should().NotBeNull();
+        report.LastError.Should().Be("activity_sharing_disabled");
+        summary.SentAtUtc.Should().NotBeNull();
+        harness.Sync.Batches.Should().ContainSingle()
+            .Which.Select(item => item.ClientEventId)
+            .Should().Equal(summary.ClientEventId);
+    }
+
+    [Fact]
     public async Task Rate_limit_retry_after_is_clamped_to_max_backoff()
     {
         var harness = new Harness();
@@ -294,10 +352,10 @@ public sealed class CloudSyncWorkerTests
 
     private sealed class Harness
     {
-        public Harness(bool linked = true)
+        public Harness(bool linked = true, bool activitySharing = false)
         {
             if (linked)
-                Links.Stored = CreateLinkedLink();
+                Links.Stored = CreateLinkedLink(activitySharing);
 
             Worker = new CloudSyncWorker(
                 Links,
@@ -323,7 +381,7 @@ public sealed class CloudSyncWorkerTests
 
         public CloudSyncWorker Worker { get; }
 
-        private static CloudLink CreateLinkedLink()
+        private static CloudLink CreateLinkedLink(bool activitySharing)
         {
             var link = CloudLink.CreateDefault(Start);
             link.RecordConsent(Start);
@@ -335,6 +393,8 @@ public sealed class CloudSyncWorkerTests
                 Start.AddMinutes(10),
                 Start);
             link.CompletePairing(FamilyId, DeviceId, Start, Start);
+            if (activitySharing)
+                link.RecordActivitySharingConsent(Start);
             return link;
         }
     }

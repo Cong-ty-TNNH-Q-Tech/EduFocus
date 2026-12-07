@@ -195,6 +195,42 @@ public sealed class CloudLinkViewModelTests
     }
 
     [Fact]
+    public async Task Activity_sharing_toggle_requires_a_link_and_calls_the_service()
+    {
+        _links.Snapshot = CloudTestData.Linked(_time.GetUtcNow().UtcDateTime);
+        var sut = CreateSut();
+        await sut.RefreshAsync();
+
+        sut.CanToggleActivitySharing.Should().BeTrue();
+        sut.ActivitySharingConsent.Should().BeFalse();
+        sut.ActivitySharingStatusText.Should().Contain("Chưa chia sẻ");
+
+        await sut.ToggleActivitySharingCommand.ExecuteAsync(null);
+
+        _links.ActivitySharingCalls.Should().Be(1);
+        _links.LastActivitySharingEnabled.Should().BeTrue();
+        sut.ActivitySharingConsent.Should().BeTrue();
+        sut.ActivitySharingStatusText.Should().Contain("Đang chia sẻ");
+        sut.StatusIsError.Should().BeFalse();
+
+        await sut.ToggleActivitySharingCommand.ExecuteAsync(null);
+
+        _links.ActivitySharingCalls.Should().Be(2);
+        _links.LastActivitySharingEnabled.Should().BeFalse();
+        sut.ActivitySharingConsent.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Activity_sharing_is_disabled_while_unlinked()
+    {
+        var sut = CreateSut();
+        await sut.RefreshAsync();
+
+        sut.CanToggleActivitySharing.Should().BeFalse();
+        sut.ActivitySharingConsent.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Unlink_with_cloud_data_requires_the_typed_confirmation()
     {
         _links.Snapshot = CloudTestData.Linked(_time.UtcNow.UtcDateTime);

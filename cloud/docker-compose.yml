@@ -26,6 +26,7 @@ services:
       Jobs__PairingSessionHours: ${JOBS_PAIRING_SESSION_HOURS:-24}
       Jobs__SyncEventDays: ${JOBS_SYNC_EVENT_DAYS:-7}
       Jobs__NotificationDays: ${JOBS_NOTIFICATION_DAYS:-30}
+      Jobs__SessionReportDays: ${JOBS_SESSION_REPORT_DAYS:-30}
       Jobs__DailySummaryDays: ${JOBS_DAILY_SUMMARY_DAYS:-180}
       Jobs__CloudAuditDays: ${JOBS_CLOUD_AUDIT_DAYS:-365}
       Jobs__SoftDeletedFamilyDays: ${JOBS_SOFT_DELETED_FAMILY_DAYS:-30}

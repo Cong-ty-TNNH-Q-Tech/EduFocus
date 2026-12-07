@@ -59,4 +59,73 @@ public sealed class SqliteActivitySampleRepository : IActivitySampleRepository
                 x.Domain))
             .ToListAsync(cancellationToken);
     }
+
+    public async Task<SessionActivitySummary> GetSessionActivitySummaryAsync(
+        StudySessionId sessionId,
+        int maxItems,
+        CancellationToken cancellationToken = default)
+    {
+        if (maxItems <= 0)
+            throw new ArgumentOutOfRangeException(nameof(maxItems), maxItems, "The item limit must be positive.");
+
+        await using var context = _contextFactory.CreateDbContext();
+
+        var rows = await context.ActivitySamples
+            .AsNoTracking()
+            .Where(x => x.SessionId == sessionId && x.DurationSeconds > x.IdleSeconds)
+            .Select(x => new
+            {
+                x.AppName,
+                x.Domain,
+                Seconds = x.DurationSeconds - x.IdleSeconds
+            })
+            .ToListAsync(cancellationToken);
+
+        // Grouping happens in memory because DomainName is a converted value
+        // object; a session only ever holds a bounded set of distinct names.
+        var apps = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var websites = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var totalSeconds = 0;
+
+        foreach (var row in rows)
+        {
+            totalSeconds += row.Seconds;
+
+            var domain = row.Domain?.Value;
+            if (!string.IsNullOrWhiteSpace(domain))
+            {
+                var key = domain.Trim();
+                websites[key] = websites.GetValueOrDefault(key) + row.Seconds;
+                continue;
+            }
+
+            var appName = row.AppName?.Trim();
+            if (!string.IsNullOrWhiteSpace(appName))
+                apps[appName] = apps.GetValueOrDefault(appName) + row.Seconds;
+        }
+
+        var (appItems, appsTruncated) = BuildItems(apps, maxItems);
+        var (websiteItems, websitesTruncated) = BuildItems(websites, maxItems);
+
+        return new SessionActivitySummary(
+            appItems,
+            websiteItems,
+            appsTruncated,
+            websitesTruncated,
+            totalSeconds);
+    }
+
+    private static (IReadOnlyList<SessionActivityItem> Items, bool Truncated) BuildItems(
+        Dictionary<string, int> totals,
+        int maxItems)
+    {
+        var ordered = totals
+            .OrderByDescending(x => x.Value)
+            .ThenBy(x => x.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(x => new SessionActivityItem(x.Key, x.Value))
+            .ToList();
+
+        var truncated = ordered.Count > maxItems;
+        return truncated ? (ordered.Take(maxItems).ToList(), true) : (ordered, false);
+    }
 }

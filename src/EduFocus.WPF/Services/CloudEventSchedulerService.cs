@@ -20,6 +20,7 @@ public sealed class CloudEventSchedulerService : IDisposable
     private readonly CloudDailySummaryProducer _summaries;
     private readonly CloudSecurityAlertProducer _security;
     private readonly CloudBlockedAttemptProducer _blockedAttempts;
+    private readonly CloudSessionActivityReportProducer _sessionReports;
     private readonly IProtectionUseCase _protection;
     private readonly IAppLogger _logger;
     private readonly DispatcherTimer _timer;
@@ -32,12 +33,14 @@ public sealed class CloudEventSchedulerService : IDisposable
         CloudDailySummaryProducer summaries,
         CloudSecurityAlertProducer security,
         CloudBlockedAttemptProducer blockedAttempts,
+        CloudSessionActivityReportProducer sessionReports,
         IProtectionUseCase protection,
         IAppLogger logger)
     {
         _summaries = summaries ?? throw new ArgumentNullException(nameof(summaries));
         _security = security ?? throw new ArgumentNullException(nameof(security));
         _blockedAttempts = blockedAttempts ?? throw new ArgumentNullException(nameof(blockedAttempts));
+        _sessionReports = sessionReports ?? throw new ArgumentNullException(nameof(sessionReports));
         _protection = protection ?? throw new ArgumentNullException(nameof(protection));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
 
@@ -62,6 +65,7 @@ public sealed class CloudEventSchedulerService : IDisposable
     {
         await PublishAsync(requireProtectionOn: false);
         await PublishBlockedAttemptsAsync();
+        await _sessionReports.TryPublishRecentAsync();
     }
 
     public void Start()

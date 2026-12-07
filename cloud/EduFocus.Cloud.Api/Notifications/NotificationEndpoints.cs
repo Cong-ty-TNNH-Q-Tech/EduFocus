@@ -23,7 +23,29 @@ public static class NotificationEndpoints
             .RequireAuthorization(AuthorizationPolicies.Read)
             .RequireRateLimiting(RateLimitPolicies.Token);
 
+        endpoints.MapGet("/notifications/{id:guid}", GetAsync)
+            .RequireAuthorization(AuthorizationPolicies.Read)
+            .RequireRateLimiting(RateLimitPolicies.Token);
+
         return endpoints;
+    }
+
+    private static async Task<IResult> GetAsync(
+        Guid id,
+        CloudDbContext db,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var familyId = httpContext.User.FamilyId();
+        var notification = await db.Notifications
+            .AsNoTracking()
+            .FirstOrDefaultAsync(n => n.Id == id && n.FamilyId == familyId, cancellationToken);
+        if (notification is null)
+        {
+            return ApiResults.NotFound();
+        }
+
+        return Results.Ok(ToDto(notification));
     }
 
     private static async Task<IResult> ListAsync(
@@ -80,14 +102,18 @@ public static class NotificationEndpoints
         var next = hasMore ? EncodeCursor(page[^1]) : null;
 
         return Results.Ok(new NotificationListResponse(
-            page.Select(n => new NotificationDto(
-                n.Id,
-                MapKind(n.Category),
-                MapStatus(n.Status),
-                n.CreatedAtUtc,
-                n.SentAtUtc)).ToList(),
+            page.Select(ToDto).ToList(),
             next));
     }
+
+    private static NotificationDto ToDto(NotificationRecord notification) =>
+        new(
+            notification.Id,
+            MapKind(notification.Category),
+            MapStatus(notification.Status),
+            notification.CreatedAtUtc,
+            notification.SentAtUtc,
+            notification.ReferenceId);
 
     private static string EncodeCursor(NotificationRecord notification) =>
         Base64Url.EncodeToString(Encoding.UTF8.GetBytes(
@@ -145,6 +171,8 @@ public static class NotificationEndpoints
         NotificationCategory.ProtectionOff => ContractKind.ProtectionOff,
         NotificationCategory.SecurityAlert => ContractKind.SecurityAlert,
         NotificationCategory.BlockedAttempt => ContractKind.BlockedAttempt,
+        NotificationCategory.ActivityAlert => ContractKind.ActivityAlert,
+        NotificationCategory.SessionActivityReport => ContractKind.SessionActivityReport,
         _ => throw new ArgumentOutOfRangeException(nameof(category)),
     };
 

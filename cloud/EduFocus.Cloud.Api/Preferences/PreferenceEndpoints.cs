@@ -120,6 +120,8 @@ public static class PreferenceEndpoints
             preferences.ProtectionOff,
             preferences.SecurityAlert,
             preferences.BlockedAttempt,
+            preferences.ActivityAlert,
+            preferences.SessionActivityReport,
             preferences.SecurityAlertBypassQuietHours,
             preferences.QuietStartMinutes,
             preferences.QuietEndMinutes,
@@ -132,6 +134,8 @@ public static class PreferenceEndpoints
         preferences.ProtectionOff = request.ProtectionOff;
         preferences.SecurityAlert = request.SecurityAlert;
         preferences.BlockedAttempt = request.BlockedAttempt;
+        preferences.ActivityAlert = request.ActivityAlert;
+        preferences.SessionActivityReport = request.SessionActivityReport;
         preferences.SecurityAlertBypassQuietHours = request.SecurityAlertBypassQuietHours;
         preferences.QuietStartMinutes = request.QuietStartMinutes;
         preferences.QuietEndMinutes = request.QuietEndMinutes;
@@ -159,6 +163,8 @@ public static class PreferenceEndpoints
                     request.ProtectionOff,
                     request.SecurityAlert,
                     request.BlockedAttempt,
+                    request.ActivityAlert,
+                    request.SessionActivityReport,
                     request.SecurityAlertBypassQuietHours,
                     request.QuietStartMinutes,
                     request.QuietEndMinutes,
@@ -188,6 +194,8 @@ public static class PreferenceEndpoints
                 20 * 60 + 30,
                 familyTimeZoneId,
                 true,
+                true,
+                true,
                 true)
             : new NotificationPreferencesDto(
                 preferences.AttentionAlert,
@@ -199,5 +207,7 @@ public static class PreferenceEndpoints
                 preferences.DailySummaryMinutes,
                 preferences.TimeZoneId,
                 preferences.SecurityAlertBypassQuietHours,
-                preferences.BlockedAttempt);
+                preferences.BlockedAttempt,
+                preferences.ActivityAlert,
+                preferences.SessionActivityReport);
 }

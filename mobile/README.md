@@ -1,7 +1,8 @@
 # EduFocus Phụ huynh (mobile)
 
-App .NET MAUI cho phụ huynh, **Android trước**. App chỉ nhận thông báo đẩy và xem báo cáo tổng hợp;
-không điều khiển từ xa bảo vệ của máy học sinh trong phase này.
+App .NET MAUI cho phụ huynh, **Android trước**. App nhận thông báo đẩy, xem báo cáo tổng hợp và —
+khi phụ huynh bật chia sẻ hoạt động — xem tên ứng dụng/website theo từng phiên; không điều khiển từ
+xa bảo vệ của máy học sinh trong phase này.
 
 - Kiến trúc và API: [../docs/cloud-backend.md](../docs/cloud-backend.md)
 - Quyết định cloud: [../docs/adr/ADR-20-optional-cloud-relay.md](../docs/adr/ADR-20-optional-cloud-relay.md)
@@ -56,8 +57,10 @@ View model của ba tab dữ liệu nằm trong `EduFocus.Parent.Core/Presentati
    xem chi tiết; hôm nay có nhãn "(hôm nay)". Deep link từ notification mở đúng ngày qua
    `//reports?date=yyyy-MM-dd`. Ngày hiển thị dd/MM, giờ theo múi giờ gia đình (IANA).
 3. **Thông báo** — lịch sử `GET /v1/notifications` phân trang 50, nút "Tải thêm" theo cursor; thẻ
-   tùy chọn `GET|PUT /v1/preferences` (5 công tắc cảnh báo, giờ yên tĩnh, giờ tổng kết ngày) chỉ
-   cho phép sửa trên thiết bị mobile.
+   tùy chọn `GET|PUT /v1/preferences` (7 công tắc cảnh báo, giờ yên tĩnh, giờ tổng kết ngày) chỉ
+   cho phép sửa trên thiết bị mobile. Chạm thông báo `activity_alert` mở danh sách thông báo; chạm
+   thông báo `session_activity_report` tải metadata qua `GET /v1/notifications/{id}` rồi mở báo cáo
+   hoạt động phiên tương ứng (nếu report còn trong retention 30 ngày).
 4. **Cài đặt** — tên máy tính đã ghép nối, **host** server (không hiện URL đầy đủ), thông tin điện
    thoại/phiên bản app; danh sách thiết bị trong gia đình `GET /v1/devices` với nút **Thu hồi**
    (`DELETE /v1/devices/{id}`); ngắt kết nối; **Xóa dữ liệu trên cloud** (`DELETE /v1/family`, yêu
@@ -67,6 +70,12 @@ Khi mất mạng, tab Tổng quan/Báo cáo/Thông báo hiển thị dữ liệu
 không chứa token) kèm băng "Đang xem dữ liệu lưu lúc …" và nút thử lại. Mọi lỗi 401 đều đi qua
 `SessionExpiryService`: xóa token/cache một lần duy nhất, quay về Welcome và báo "Phiên ghép nối đã
 hết"; ghép nối lại thành công sẽ reset trạng thái này.
+
+**Báo cáo hoạt động phiên** (`SessionReportPage`, route `session-report`) nhận `reportId` hoặc
+`sessionId`; view model tìm report trong `GET /v1/reports/sessions` của 31 ngày gần nhất (vì
+notification chỉ trả `referenceId` của report), tải chi tiết bằng `sessionId`, hiển thị app/website
+kèm số giây và nút xóa (`DELETE /v1/reports/sessions/{sessionId}`). Màn hình hỗ trợ vuốt để làm mới
+và báo rõ khi report đã hết retention hoặc đã bị xóa.
 
 ## Thông báo đẩy WSS (issue #91)
 
@@ -86,7 +95,9 @@ hết"; ghép nối lại thành công sẽ reset trạng thái này.
 5. Foreground: banner Toast trong app, không thêm notification hệ thống. Background/killed:
    notification hệ thống, bấm vào mở đúng tab:
    `attention_alert`/`daily_summary`/`blocked_attempt` → Báo cáo ngày `date`;
-   `protection_off`/`security_alert` → Thông báo.
+   `protection_off`/`security_alert`/`activity_alert` → Thông báo;
+   `session_activity_report` → Thông báo kèm `notificationId` để tải và mở báo cáo hoạt động phiên.
+   Push vẫn chỉ chứa ba khoá `{ type, date, notificationId }`, không có tên app/website.
 6. Fallback: nếu `webSocketEnabled=false` và `enabled=true`, app dùng UnifiedPush/ntfy như cũ, đăng
    ký endpoint bằng `POST /v1/push/registrations`; backend gửi Web Push mã hóa RFC8291. Lỗi mạng/5xx
    retry backoff 2s/5s (tối đa 3 lần), 429 tôn trọng `Retry-After`; 400/401/403/404 dừng ngay.
@@ -226,7 +237,9 @@ APK ký nằm trong `publish/` với tên `com.qtech.edufocus.parent-Signed.apk`
 - Push WSS cần foreground service còn sống; OEM tiết kiệm pin có thể dừng service, app sẽ kết nối lại
   khi được mở. Fallback UnifiedPush/Web Push phụ thuộc distributor và VAPID. Độ trễ do mạng và chính
   sách pin Android.
-- App chỉ xem dữ liệu desktop đã đồng bộ; mất mạng thì dùng cache 7 ngày, không có timeline chi tiết.
+- App xem dữ liệu desktop đã đồng bộ; mất mạng thì dùng cache 7 ngày. Báo cáo hoạt động phiên chỉ có
+  tên app/website và số giây (không URL/title) và chỉ tồn tại khi phụ huynh bật chia sẻ hoạt động;
+  cloud giữ report 30 ngày.
 - Không điều khiển từ xa: không sửa blocklist, không bật/tắt Protection, không xem màn hình.
 - Gỡ app không tự xóa dữ liệu cloud; phải dùng **Xóa dữ liệu trên cloud** trên app.
 
@@ -244,7 +257,7 @@ APK ký nằm trong `publish/` với tên `com.qtech.edufocus.parent-Signed.apk`
   hiển thị, không đưa vào thông báo/exception.
 - Notification chỉ chứa nội dung chung theo loại; payload `{ type, date, notificationId }` đi qua
   WSS (TLS) hoặc được mã hóa Web Push trước khi rời backend, distributor không đọc được nội dung học
-  tập.
+  tập. Tên app/website chỉ tải qua API đã xác thực khi phụ huynh mở báo cáo.
 
 ## CI
 

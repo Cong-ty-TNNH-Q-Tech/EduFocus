@@ -1,0 +1,236 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage x:Class="EduFocus.Parent.App.Views.SessionReportPage"
+             xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:EduFocus.Parent.Core.Presentation;assembly=EduFocus.Parent.Core"
+             xmlns:toolkit="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+             x:DataType="vm:SessionReportViewModel"
+             Title="Báo cáo phiên học"
+             SafeAreaEdges="Container">
+    <ScrollView>
+            <VerticalStackLayout Padding="20,18,20,28" Spacing="16">
+
+                <VerticalStackLayout Spacing="2">
+                    <Label Text="BÁO CÁO PHIÊN HỌC" Style="{StaticResource EyebrowLabel}" />
+                    <Label Text="Hoạt động trong phiên" Style="{StaticResource PageTitleLabel}" />
+                    <Label Text="Tên ứng dụng và trang web chỉ hiển thị khi phụ huynh đã bật chia sẻ hoạt động chi tiết."
+                           Style="{StaticResource CaptionLabel}"
+                           Margin="0,3,0,0" />
+                </VerticalStackLayout>
+
+                <Border IsVisible="{Binding HasError}"
+                        Style="{StaticResource CardBorder}"
+                        Padding="16"
+                        StrokeThickness="0"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource DangerSoft}, Dark={StaticResource DangerSoftDark}}">
+                    <VerticalStackLayout Spacing="12">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                            <Image Source="icon_alert.png" WidthRequest="18" HeightRequest="18"
+                                   Aspect="AspectFit" VerticalOptions="Start" Margin="0,1,0,0">
+                                <Image.Behaviors>
+                                    <toolkit:IconTintColorBehavior TintColor="{AppThemeBinding Light={StaticResource Danger}, Dark=#FCA5A5}" />
+                                </Image.Behaviors>
+                            </Image>
+                            <Label Grid.Column="1"
+                                   Text="{Binding ErrorMessage}"
+                                   FontSize="12.5"
+                                   LineHeight="1.35"
+                                   TextColor="{AppThemeBinding Light=#991B1B, Dark=#FECACA}" />
+                        </Grid>
+                        <Button Text="Thử lại"
+                                Command="{Binding RefreshCommand}"
+                                Style="{StaticResource PrimaryButton}"
+                                HeightRequest="42"
+                                HorizontalOptions="Start"
+                                Padding="18,0" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <ActivityIndicator IsRunning="{Binding IsLoading}"
+                                   IsVisible="{Binding IsLoading}"
+                                   HorizontalOptions="Center"
+                                   Margin="0,8" />
+
+                <Border IsVisible="{Binding WasDeleted}"
+                        Style="{StaticResource CardBorder}" Padding="22">
+                    <VerticalStackLayout Spacing="12" HorizontalOptions="Center">
+                        <Border WidthRequest="52" HeightRequest="52" StrokeThickness="0"
+                                StrokeShape="RoundRectangle 16"
+                                BackgroundColor="{AppThemeBinding Light={StaticResource SuccessSoft}, Dark={StaticResource SuccessSoftDark}}">
+                            <Image Source="icon_check_circle.png" WidthRequest="24" HeightRequest="24"
+                                   Aspect="AspectFit" HorizontalOptions="Center" VerticalOptions="Center">
+                                <Image.Behaviors>
+                                    <toolkit:IconTintColorBehavior TintColor="{AppThemeBinding Light={StaticResource Success}, Dark=#34D399}" />
+                                </Image.Behaviors>
+                            </Image>
+                        </Border>
+                        <Label Text="Đã xoá báo cáo"
+                               FontSize="15"
+                               FontAttributes="Bold"
+                               HorizontalTextAlignment="Center" />
+                        <Label Text="Báo cáo hoạt động của phiên học này đã được xoá khỏi cloud."
+                               Style="{StaticResource CaptionLabel}"
+                               HorizontalTextAlignment="Center" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <VerticalStackLayout IsVisible="{Binding HasReport}" Spacing="16">
+                    <Border Style="{StaticResource CardBorder}">
+                        <VerticalStackLayout Spacing="14">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <VerticalStackLayout Spacing="2">
+                                    <Label Text="{Binding DateText}"
+                                           FontSize="18"
+                                           FontAttributes="Bold" />
+                                    <Label Text="{Binding TimeRangeText}"
+                                           Style="{StaticResource CaptionLabel}" />
+                                </VerticalStackLayout>
+                                <Border Grid.Column="1"
+                                        Style="{StaticResource PillBorder}"
+                                        VerticalOptions="Start">
+                                    <Label Text="{Binding StatusText}"
+                                           Style="{StaticResource PillLabel}"
+                                           TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark=#5EEAD4}" />
+                                </Border>
+                            </Grid>
+
+                            <Label Text="{Binding TriggerText}"
+                                   Style="{StaticResource CaptionLabel}" />
+
+                            <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12">
+                                <VerticalStackLayout Spacing="4">
+                                    <Label Text="Đã theo dõi" Style="{StaticResource MetricLabel}" />
+                                    <Label Text="{Binding TrackedText}" Style="{StaticResource MetricValueLabel}" />
+                                </VerticalStackLayout>
+                                <VerticalStackLayout Grid.Column="1" Spacing="4">
+                                    <Label Text="Ứng dụng" Style="{StaticResource MetricLabel}" />
+                                    <Label Text="{Binding AppSummaryText}" Style="{StaticResource MetricValueLabel}" />
+                                </VerticalStackLayout>
+                                <VerticalStackLayout Grid.Column="2" Spacing="4">
+                                    <Label Text="Trang web" Style="{StaticResource MetricLabel}" />
+                                    <Label Text="{Binding WebsiteSummaryText}" Style="{StaticResource MetricValueLabel}" />
+                                </VerticalStackLayout>
+                            </Grid>
+                        </VerticalStackLayout>
+                    </Border>
+
+                    <Border Style="{StaticResource CardBorder}">
+                        <VerticalStackLayout Spacing="12">
+                            <VerticalStackLayout Spacing="2">
+                                <Label Text="ỨNG DỤNG" Style="{StaticResource EyebrowLabel}" />
+                                <Label Text="Thời gian sử dụng nhiều nhất" Style="{StaticResource SectionLabel}" />
+                            </VerticalStackLayout>
+
+                            <VerticalStackLayout BindableLayout.ItemsSource="{Binding Apps}"
+                                                 Spacing="12"
+                                                 IsVisible="{Binding HasApps}">
+                                <BindableLayout.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:SessionReportActivityItem">
+                                        <VerticalStackLayout Spacing="5">
+                                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                                                <Label Text="{Binding Name}" FontSize="13.5" />
+                                                <Label Grid.Column="1"
+                                                       Text="{Binding DurationText}"
+                                                       FontSize="13"
+                                                       TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark=#5EEAD4}" />
+                                            </Grid>
+                                            <ProgressBar Progress="{Binding BarFraction}"
+                                                         Style="{StaticResource MetricProgress}" />
+                                        </VerticalStackLayout>
+                                    </DataTemplate>
+                                </BindableLayout.ItemTemplate>
+                            </VerticalStackLayout>
+
+                            <Label Text="Không có ứng dụng nào được ghi nhận."
+                                   Style="{StaticResource CaptionLabel}">
+                                <Label.Triggers>
+                                    <DataTrigger TargetType="Label"
+                                                 Binding="{Binding HasApps}"
+                                                 Value="True">
+                                        <Setter Property="IsVisible" Value="False" />
+                                    </DataTrigger>
+                                </Label.Triggers>
+                            </Label>
+
+                            <Label Text="{Binding AppsTruncatedText}"
+                                   IsVisible="{Binding HasAppsTruncated}"
+                                   Style="{StaticResource CaptionLabel}" />
+                        </VerticalStackLayout>
+                    </Border>
+
+                    <Border Style="{StaticResource CardBorder}">
+                        <VerticalStackLayout Spacing="12">
+                            <VerticalStackLayout Spacing="2">
+                                <Label Text="TRANG WEB" Style="{StaticResource EyebrowLabel}" />
+                                <Label Text="Thời gian truy cập nhiều nhất" Style="{StaticResource SectionLabel}" />
+                            </VerticalStackLayout>
+
+                            <VerticalStackLayout BindableLayout.ItemsSource="{Binding Websites}"
+                                                 Spacing="12"
+                                                 IsVisible="{Binding HasWebsites}">
+                                <BindableLayout.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:SessionReportActivityItem">
+                                        <VerticalStackLayout Spacing="5">
+                                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                                                <Label Text="{Binding Name}" FontSize="13.5" />
+                                                <Label Grid.Column="1"
+                                                       Text="{Binding DurationText}"
+                                                       FontSize="13"
+                                                       TextColor="{AppThemeBinding Light={StaticResource Blue}, Dark=#93C5FD}" />
+                                            </Grid>
+                                            <ProgressBar Progress="{Binding BarFraction}"
+                                                         Style="{StaticResource MetricProgress}"
+                                                         ProgressColor="{AppThemeBinding Light={StaticResource Blue}, Dark=#93C5FD}" />
+                                        </VerticalStackLayout>
+                                    </DataTemplate>
+                                </BindableLayout.ItemTemplate>
+                            </VerticalStackLayout>
+
+                            <Label Text="Không có trang web nào được ghi nhận."
+                                   Style="{StaticResource CaptionLabel}">
+                                <Label.Triggers>
+                                    <DataTrigger TargetType="Label"
+                                                 Binding="{Binding HasWebsites}"
+                                                 Value="True">
+                                        <Setter Property="IsVisible" Value="False" />
+                                    </DataTrigger>
+                                </Label.Triggers>
+                            </Label>
+
+                            <Label Text="{Binding WebsitesTruncatedText}"
+                                   IsVisible="{Binding HasWebsitesTruncated}"
+                                   Style="{StaticResource CaptionLabel}" />
+                        </VerticalStackLayout>
+                    </Border>
+
+                    <Button Text="Xoá báo cáo này"
+                            Style="{StaticResource DangerButton}"
+                            IsEnabled="{Binding IsDeleting, Converter={StaticResource InverseBool}}"
+                            Clicked="OnDeleteClicked" />
+                </VerticalStackLayout>
+
+                <Border IsVisible="{Binding ShowEmptyState}"
+                        Style="{StaticResource CardBorder}" Padding="22">
+                    <VerticalStackLayout Spacing="12" HorizontalOptions="Center">
+                        <Border WidthRequest="52" HeightRequest="52" StrokeThickness="0"
+                                StrokeShape="RoundRectangle 16"
+                                BackgroundColor="{AppThemeBinding Light={StaticResource PrimarySoft}, Dark={StaticResource PrimarySoftDark}}">
+                            <Image Source="icon_layers.png" WidthRequest="24" HeightRequest="24"
+                                   Aspect="AspectFit" HorizontalOptions="Center" VerticalOptions="Center">
+                                <Image.Behaviors>
+                                    <toolkit:IconTintColorBehavior TintColor="{AppThemeBinding Light={StaticResource Primary}, Dark=#5EEAD4}" />
+                                </Image.Behaviors>
+                            </Image>
+                        </Border>
+                        <Label Text="Chưa có báo cáo"
+                               FontSize="15"
+                               FontAttributes="Bold"
+                               HorizontalTextAlignment="Center" />
+                        <Label Text="Báo cáo sẽ xuất hiện sau khi phiên học kết thúc và được gửi lên cloud."
+                               Style="{StaticResource CaptionLabel}"
+                               HorizontalTextAlignment="Center" />
+                    </VerticalStackLayout>
+                </Border>
+            </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

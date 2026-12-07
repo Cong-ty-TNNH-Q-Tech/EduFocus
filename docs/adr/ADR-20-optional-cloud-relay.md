@@ -2,7 +2,7 @@
 
 - **Status:** Proposed (chờ review)
 - **Date:** 2026-11-17
-- **Updated:** 2026-11-25 (thay FCM bằng Web Push/UnifiedPush)
+- **Updated:** 2026-12-07 (bổ sung chia sẻ hoạt động theo phiên qua ADR-21)
 - **Issue:** [#77](https://github.com/Cong-ty-TNNH-Q-Tech/EduFocus/issues/77)
 - **Related:** ADR-02 (local-first, không cloud mặc định), ADR-11 (`CameraUnavailable` là trạng thái hạng nhất), [dpia.md](../dpia.md), [privacy-notice.md](../privacy-notice.md)
 
@@ -46,6 +46,10 @@ Thêm **cloud relay tùy chọn** (opt-in) gồm ba thành phần:
   distributor và dựng nội dung tiếng Việt. Không cần Google Play Services/Firebase.
 
 ### Nguyên tắc dữ liệu
+
+> **Cập nhật 2026-12-07:** ADR này ban đầu giới hạn năm loại bản ghi. [ADR-21](./ADR-21-session-activity-sharing.md)
+> bổ sung hai loại tùy chọn `activity_event` và `session_activity_report` (tên app/website đã làm
+> sạch), chỉ gửi khi phụ huynh bật riêng chia sẻ hoạt động. Bảng dưới giữ nguyên phạm vi ban đầu.
 
 Chỉ năm loại bản ghi được phép rời khỏi máy:
 

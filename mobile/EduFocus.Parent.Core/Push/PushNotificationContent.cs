@@ -25,6 +25,12 @@ public static class PushNotificationContentFactory
         PushNotificationType.BlockedAttempt => new PushNotificationContent(
             "Truy cập bị chặn",
             "Có lượt truy cập trang web bị chặn trên máy tính. Mở ứng dụng để xem báo cáo."),
+        PushNotificationType.ActivityAlert => new PushNotificationContent(
+            "Hoạt động trong phiên học",
+            "Phát hiện ứng dụng hoặc trang web mới trong phiên học được bảo vệ. Mở ứng dụng để xem chi tiết."),
+        PushNotificationType.SessionActivityReport => new PushNotificationContent(
+            "Báo cáo phiên học",
+            "Báo cáo hoạt động của phiên học đã sẵn sàng. Mở ứng dụng để xem chi tiết."),
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
 }

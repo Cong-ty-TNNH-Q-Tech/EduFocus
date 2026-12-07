@@ -489,6 +489,9 @@ namespace EduFocus.SqliteDataAccess.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("TEXT(36)");
 
+                    b.Property<string>("ActivitySharingConsentAtUtc")
+                        .HasColumnType("TEXT(28)");
+
                     b.Property<string>("CloudBaseUrl")
                         .HasMaxLength(512)
                         .HasColumnType("TEXT(512)");

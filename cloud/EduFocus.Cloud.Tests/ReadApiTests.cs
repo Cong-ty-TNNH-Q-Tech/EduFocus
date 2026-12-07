@@ -14,6 +14,8 @@ using EduFocus.Cloud.Data;
 using EduFocus.Cloud.Data.Entities;
 using Microsoft.EntityFrameworkCore;
 using SyncEventType = EduFocus.Cloud.Contracts.Sync.SyncEventType;
+using ContractReportStatus = EduFocus.Cloud.Contracts.Sync.SessionReportStatus;
+using ContractReportTrigger = EduFocus.Cloud.Contracts.Sync.SessionReportTrigger;
 
 namespace EduFocus.Cloud.Tests;
 
@@ -298,6 +300,8 @@ public sealed class ReadApiTests
             Assert.Equal(0, await db.DailySummaries.CountAsync());
             Assert.Equal(0, await db.SyncEvents.CountAsync());
             Assert.Equal(0, await db.Notifications.CountAsync());
+            Assert.Equal(0, await db.SessionReports.CountAsync());
+            Assert.Equal(0, await db.SessionReportActivities.CountAsync());
 
             var deletionAudit = await db.CloudAuditLogs.AsNoTracking()
                 .SingleAsync(a => a.Action == "FamilyDeleted");
@@ -308,6 +312,67 @@ public sealed class ReadApiTests
         using var oldMobile = CreateClient(factory, paired.MobileToken);
         var afterDelete = await oldMobile.GetAsync("/v1/link/status");
         Assert.Equal(HttpStatusCode.Unauthorized, afterDelete.StatusCode);
+    }
+
+    [Fact]
+    public async Task Session_reports_can_be_listed_opened_and_deleted()
+    {
+        var connectionString = TestConnectionString();
+        if (connectionString is null)
+        {
+            return;
+        }
+
+        await ResetDatabaseAsync(connectionString);
+        await using var factory = new CloudApiFactory(connectionString);
+        using var anonymous = factory.CreateClient();
+        var paired = await PairAsync(anonymous);
+        using var desktop = CreateClient(factory, paired.DesktopToken);
+        using var mobile = CreateClient(factory, paired.MobileToken);
+
+        var today = LocalToday();
+        var now = DateTimeOffset.UtcNow;
+        var sessionId = Guid.NewGuid();
+        var results = await IngestAsync(desktop, SessionReport(sessionId, today, now));
+        Assert.Equal(SyncEventResultStatus.Applied, results[0].Status);
+
+        var list = await mobile.GetFromJsonAsync<List<SessionReportSummaryDto>>(
+            $"/v1/reports/sessions?from={today:yyyy-MM-dd}&to={today:yyyy-MM-dd}", Json);
+        var summary = Assert.Single(list!);
+        Assert.Equal(sessionId, summary.SessionId);
+        Assert.Equal(1, summary.AppCount);
+        Assert.Equal(1, summary.WebsiteCount);
+        Assert.Equal(ContractReportStatus.Completed, summary.Status);
+        Assert.Equal(ContractReportTrigger.Manual, summary.Trigger);
+
+        var detail = await mobile.GetFromJsonAsync<SessionReportDetailDto>(
+            $"/v1/reports/sessions/{sessionId}", Json);
+        Assert.NotNull(detail);
+        Assert.Equal("Code.exe", Assert.Single(detail.Apps).Name);
+        Assert.Equal("youtube.com", Assert.Single(detail.Websites).Name);
+
+        var notifications = await mobile.GetFromJsonAsync<NotificationListResponse>(
+            "/v1/notifications", Json);
+        var notification = Assert.Single(notifications!.Items);
+        Assert.Equal(NotificationKind.SessionActivityReport, notification.Category);
+        Assert.Equal(summary.Id, notification.ReferenceId);
+
+        var notificationDetail = await mobile.GetFromJsonAsync<NotificationDto>(
+            $"/v1/notifications/{notification.Id}", Json);
+        Assert.Equal(notification.ReferenceId, notificationDetail!.ReferenceId);
+
+        var desktopDelete = await desktop.DeleteAsync($"/v1/reports/sessions/{sessionId}");
+        Assert.Equal(HttpStatusCode.Forbidden, desktopDelete.StatusCode);
+
+        var delete = await mobile.DeleteAsync($"/v1/reports/sessions/{sessionId}");
+        Assert.Equal(HttpStatusCode.NoContent, delete.StatusCode);
+
+        var afterDelete = await mobile.GetAsync($"/v1/reports/sessions/{sessionId}");
+        Assert.Equal(HttpStatusCode.NotFound, afterDelete.StatusCode);
+
+        var empty = await mobile.GetFromJsonAsync<List<SessionReportSummaryDto>>(
+            $"/v1/reports/sessions?from={today:yyyy-MM-dd}&to={today:yyyy-MM-dd}", Json);
+        Assert.Empty(empty!);
     }
 
     [Fact]
@@ -497,6 +562,29 @@ public sealed class ReadApiTests
                 coveragePercent = 95.0,
             }));
     }
+
+    private static SyncEventDto SessionReport(
+        Guid sessionId,
+        DateOnly localDate,
+        DateTimeOffset endedAtUtc) =>
+        new(
+            "report-1",
+            SyncEventType.SessionActivityReport,
+            endedAtUtc,
+            JsonSerializer.SerializeToElement(new
+            {
+                sessionId,
+                localDate = localDate.ToString("yyyy-MM-dd"),
+                startedAtUtc = endedAtUtc.AddMinutes(-30),
+                endedAtUtc,
+                status = "completed",
+                trigger = "manual",
+                trackedSeconds = 1800,
+                apps = new[] { new { name = "Code.exe", seconds = 1200 } },
+                websites = new[] { new { name = "youtube.com", seconds = 300 } },
+                appsTruncated = false,
+                websitesTruncated = false,
+            }));
 
     private static SyncEventDto SecurityAlert(string clientEventId, DateTimeOffset occurredAtUtc) =>
         new(

@@ -73,6 +73,29 @@ public sealed class CloudEventSinkTests
     }
 
     [Fact]
+    public async Task Activity_types_require_the_separate_activity_sharing_consent()
+    {
+        var harness = new Harness();
+        harness.Links.Stored = CloudTestData.Linked();
+
+        var blocked = await harness.Sink.TryEnqueueAsync("activity_event", Payload);
+
+        blocked.Should().BeFalse();
+        harness.Outbox.Items.Should().BeEmpty();
+
+        var allowed = await harness.Sink.TryEnqueueAsync("daily_summary", Payload);
+
+        allowed.Should().BeTrue();
+        harness.Outbox.Items.Should().ContainSingle();
+
+        harness.Links.Stored.RecordActivitySharingConsent(CloudTestData.Now.AddMinutes(1));
+        var queued = await harness.Sink.TryEnqueueAsync("session_activity_report", Payload);
+
+        queued.Should().BeTrue();
+        harness.Outbox.Items.Should().HaveCount(2);
+    }
+
+    [Fact]
     public async Task Storage_failures_are_logged_and_swallowed()
     {
         var harness = new Harness();

@@ -10,7 +10,9 @@ public sealed record NotificationPreferencesDto(
     int DailySummaryMinutes,
     string TimeZoneId,
     bool SecurityAlertBypassQuietHours = true,
-    bool BlockedAttempt = true);
+    bool BlockedAttempt = true,
+    bool ActivityAlert = true,
+    bool SessionActivityReport = true);
 
 public sealed record UpdateNotificationPreferencesRequest(
     bool AttentionAlert,
@@ -22,4 +24,6 @@ public sealed record UpdateNotificationPreferencesRequest(
     int DailySummaryMinutes,
     string TimeZoneId,
     bool SecurityAlertBypassQuietHours = true,
-    bool BlockedAttempt = true);
+    bool BlockedAttempt = true,
+    bool ActivityAlert = true,
+    bool SessionActivityReport = true);

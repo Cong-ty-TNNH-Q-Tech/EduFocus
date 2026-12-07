@@ -20,6 +20,64 @@ public enum SyncEventType
 
     [JsonStringEnumMemberName("blocked_attempt")]
     BlockedAttempt,
+
+    [JsonStringEnumMemberName("activity_event")]
+    ActivityEvent,
+
+    [JsonStringEnumMemberName("session_activity_report")]
+    SessionActivityReport,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<ActivityEventKind>))]
+public enum ActivityEventKind
+{
+    [JsonStringEnumMemberName("app")]
+    App,
+
+    [JsonStringEnumMemberName("website")]
+    Website,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<ActivityEventCategory>))]
+public enum ActivityEventCategory
+{
+    [JsonStringEnumMemberName("study")]
+    Study,
+
+    [JsonStringEnumMemberName("distraction")]
+    Distraction,
+
+    [JsonStringEnumMemberName("neutral")]
+    Neutral,
+
+    [JsonStringEnumMemberName("unknown")]
+    Unknown,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<SessionReportStatus>))]
+public enum SessionReportStatus
+{
+    [JsonStringEnumMemberName("completed")]
+    Completed,
+
+    [JsonStringEnumMemberName("aborted")]
+    Aborted,
+
+    [JsonStringEnumMemberName("interrupted")]
+    Interrupted,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<SessionReportTrigger>))]
+public enum SessionReportTrigger
+{
+    [JsonStringEnumMemberName("manual")]
+    Manual,
+
+    [JsonStringEnumMemberName("schedule")]
+    Schedule,
+
+    [JsonStringEnumMemberName("recovery")]
+    Recovery,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<AttentionAlertKind>))]
@@ -113,3 +171,26 @@ public sealed record ProtectionOffPayload(ProtectionOffSource Source, DateOnly L
 public sealed record SecurityAlertPayload(SecurityAlertKind Kind, DateOnly LocalDate);
 
 public sealed record BlockedAttemptPayload(DateOnly LocalDate);
+
+public sealed record ActivityEventPayload(
+    Guid SessionId,
+    DateOnly LocalDate,
+    ActivityEventKind Kind,
+    string Name,
+    ActivityEventCategory Category,
+    DateTimeOffset ObservedAtUtc);
+
+public sealed record SessionActivityItemDto(string Name, int Seconds);
+
+public sealed record SessionActivityReportPayload(
+    Guid SessionId,
+    DateOnly LocalDate,
+    DateTimeOffset StartedAtUtc,
+    DateTimeOffset EndedAtUtc,
+    SessionReportStatus Status,
+    SessionReportTrigger Trigger,
+    int TrackedSeconds,
+    IReadOnlyList<SessionActivityItemDto> Apps,
+    IReadOnlyList<SessionActivityItemDto> Websites,
+    bool AppsTruncated,
+    bool WebsitesTruncated);

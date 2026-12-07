@@ -17,6 +17,10 @@ internal sealed class FakeCloudLinkUseCase : ICloudLinkUseCase
 
     public int UnlinkCalls { get; private set; }
 
+    public int ActivitySharingCalls { get; private set; }
+
+    public bool? LastActivitySharingEnabled { get; private set; }
+
     public bool? LastDeleteCloudData { get; private set; }
 
     public CloudLinkOptions? LastOptions { get; private set; }
@@ -72,6 +76,19 @@ internal sealed class FakeCloudLinkUseCase : ICloudLinkUseCase
         };
 
         return Task.FromResult(pairing);
+    }
+
+    public Task SetActivitySharingAsync(bool enabled, CancellationToken cancellationToken = default)
+    {
+        ActivitySharingCalls++;
+        LastActivitySharingEnabled = enabled;
+        Snapshot = Snapshot with
+        {
+            HasActivitySharingConsent = enabled,
+            ActivitySharingConsentAtUtc = enabled ? DateTime.UtcNow : null
+        };
+
+        return Task.CompletedTask;
     }
 
     public Task UnlinkAsync(bool deleteCloudData, CancellationToken cancellationToken = default)

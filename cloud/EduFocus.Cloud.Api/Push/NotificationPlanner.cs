@@ -8,7 +8,8 @@ namespace EduFocus.Cloud.Api.Push;
 public sealed record PlannedNotification(
     NotificationCategory Category,
     string DedupeKey,
-    DateOnly LocalDate);
+    DateOnly LocalDate,
+    Guid? ReferenceId = null);
 
 public static class NotificationPlanner
 {
@@ -21,8 +22,26 @@ public static class NotificationPlanner
             SyncEventType.ProtectionOff => ProtectionOff(validated.ProtectionOff!, clientEventId),
             SyncEventType.SecurityAlert => SecurityAlert(validated.SecurityAlert!, clientEventId),
             SyncEventType.BlockedAttempt => BlockedAttempt(validated.BlockedAttempt!, clientEventId),
+            SyncEventType.ActivityEvent => Activity(validated.ActivityEvent!),
             _ => null,
         };
+
+    public static PlannedNotification Activity(ActivityEventPayload payload) =>
+        new(
+            NotificationCategory.ActivityAlert,
+            Truncate(
+                $"activity_alert:{payload.LocalDate:yyyyMMdd}:{payload.ObservedAtUtc.UtcDateTime:yyyyMMddHHmm}"),
+            payload.LocalDate);
+
+    public static PlannedNotification SessionReport(
+        DateOnly localDate,
+        Guid sessionId,
+        Guid referenceId) =>
+        new(
+            NotificationCategory.SessionActivityReport,
+            Truncate($"session_report:{sessionId:N}"),
+            localDate,
+            referenceId);
 
     public static PlannedNotification DailySummary(DateOnly localDate) =>
         new(

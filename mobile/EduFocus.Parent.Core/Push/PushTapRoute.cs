@@ -9,7 +9,14 @@ namespace EduFocus.Parent.Core.Push;
 /// </summary>
 public static class PushTapRoute
 {
-    public static bool TryCreate(string? typeKey, string? localDate, out string? route)
+    public static bool TryCreate(string? typeKey, string? localDate, out string? route) =>
+        TryCreate(typeKey, localDate, notificationId: null, out route);
+
+    public static bool TryCreate(
+        string? typeKey,
+        string? localDate,
+        string? notificationId,
+        out string? route)
     {
         route = null;
         if (!PushNotificationPayloadParser.TryParseType(typeKey, out var type))
@@ -35,8 +42,14 @@ public static class PushTapRoute
                 => date is { } value
                     ? $"//reports?date={value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}"
                     : "//reports",
-            PushNotificationType.ProtectionOff or PushNotificationType.SecurityAlert
+            PushNotificationType.ProtectionOff
+                or PushNotificationType.SecurityAlert
+                or PushNotificationType.ActivityAlert
                 => "//notifications",
+            PushNotificationType.SessionActivityReport
+                => Guid.TryParse(notificationId, out var notificationGuid)
+                    ? $"//notifications?notification={notificationGuid:D}"
+                    : "//notifications",
             _ => null,
         };
 

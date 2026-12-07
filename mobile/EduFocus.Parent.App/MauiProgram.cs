@@ -62,6 +62,10 @@ public static class MauiProgram
             sp.GetRequiredService<ParentDataCache>(),
             sp.GetRequiredService<AppState>(),
             sp.GetRequiredService<SessionExpiryService>()));
+        builder.Services.AddSingleton(sp => new SessionReportViewModel(
+            sp.GetRequiredService<IParentDataService>(),
+            sp.GetRequiredService<AppState>(),
+            sp.GetRequiredService<SessionExpiryService>()));
 
         builder.Services.AddSingleton<PushNotificationDedupe>();
         builder.Services.AddSingleton<PushEventHub>();

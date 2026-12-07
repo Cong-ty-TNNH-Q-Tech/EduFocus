@@ -1,3 +1,5 @@
+using EduFocus.Domain.Entities;
+using EduFocus.Domain.Enums;
 using EduFocus.Ports.DTOs;
 using EduFocus.Ports.Inbound;
 using EduFocus.Ports.Outbound.Cloud;
@@ -58,6 +60,28 @@ public sealed class CloudEventProtectionDecoratorTests
         harness.Protection.ScheduleCalls.Should().Be(1);
         harness.Sink.Enqueued.Should().BeEmpty();
         harness.Sessions.DailySummaryRequests.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_disable_that_ends_a_session_also_publishes_its_activity_report()
+    {
+        var harness = new Harness();
+        var session = StudySession.Start(
+            Now.UtcDateTime.AddMinutes(-30),
+            DateOnly.FromDateTime(Now.UtcDateTime),
+            SessionTrigger.Manual,
+            monitoringEnabled: true);
+        harness.Sessions.Sessions.Add(session);
+        harness.Protection.SessionToComplete = session;
+
+        await harness.Decorator.DisableAsync();
+
+        harness.Sink.Enqueued.Should().Contain(item =>
+            item.Type == CloudEventTypes.ProtectionOff);
+        var report = harness.Sink.Enqueued.Should().ContainSingle(
+            item => item.Type == CloudEventTypes.SessionActivityReport).Subject;
+        report.ClientEventId.Should().Be($"session-report:{session.Id.Value:N}");
+        report.Payload.GetProperty("sessionId").GetGuid().Should().Be(session.Id.Value);
     }
 
     [Fact]
@@ -136,12 +160,32 @@ public sealed class CloudEventProtectionDecoratorTests
         {
             var clock = new ManualTimeProvider(Now, UtcPlus7);
             var summaries = new CloudDailySummaryProducer(Sessions, Sink, Logger, clock);
-            Decorator = new CloudEventProtectionDecorator(Protection, summaries, Sink, Logger, clock);
+            Reports = new CloudSessionActivityReportProducer(
+                Sessions,
+                Samples,
+                Outbox,
+                Sink,
+                Logger,
+                clock);
+            Decorator = new CloudEventProtectionDecorator(
+                Protection,
+                summaries,
+                Sink,
+                Logger,
+                clock,
+                Reports,
+                Sessions);
         }
 
         public FakeProtection Protection { get; } = new();
 
         public FakeStudySessionRepository Sessions { get; } = new();
+
+        public FakeActivitySampleRepository Samples { get; } = new();
+
+        public FakeCloudOutboxRepository Outbox { get; } = new();
+
+        public CloudSessionActivityReportProducer Reports { get; }
 
         public RecordingCloudEventSink Sink { get; } = new();
 
@@ -157,6 +201,8 @@ public sealed class CloudEventProtectionDecoratorTests
         public bool Changed { get; set; } = true;
 
         public bool ThrowOnStatus { get; set; }
+
+        public StudySession? SessionToComplete { get; set; }
 
         public int DisableCalls { get; private set; }
 
@@ -217,10 +263,17 @@ public sealed class CloudEventProtectionDecoratorTests
             return Result();
         }
 
-        private Task<ProtectionOperationResult> Result() =>
-            Task.FromResult(new ProtectionOperationResult(
+        private Task<ProtectionOperationResult> Result()
+        {
+            if (Changed && SessionToComplete is { IsActive: true } session)
+            {
+                session.Complete(Now.UtcDateTime);
+            }
+
+            return Task.FromResult(new ProtectionOperationResult(
                 new ProtectionStatus(false, null, true),
                 Changed,
                 []));
+        }
     }
 }

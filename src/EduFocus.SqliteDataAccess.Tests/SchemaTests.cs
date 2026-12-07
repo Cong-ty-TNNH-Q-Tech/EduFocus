@@ -101,14 +101,15 @@ public sealed class SchemaTests
             connection,
             "SELECT MigrationId FROM __EFMigrationsHistory ORDER BY MigrationId;");
 
-        migrations.Should().HaveCount(7)
+        migrations.Should().HaveCount(8)
             .And.Contain(migration => migration.EndsWith("_InitialEduFocusSchema"))
             .And.Contain(migration => migration.EndsWith("_AddOnboardingConsent"))
             .And.Contain(migration => migration.EndsWith("_AddProtectionSource"))
             .And.Contain(migration => migration.EndsWith("_AddUpdateCheckOptIn"))
             .And.Contain(migration => migration.EndsWith("_AddCloudLink"))
             .And.Contain(migration => migration.EndsWith("_AddCloudOutbox"))
-            .And.Contain(migration => migration.EndsWith("_CloudOutboxTextClientEventId"));
+            .And.Contain(migration => migration.EndsWith("_CloudOutboxTextClientEventId"))
+            .And.Contain(migration => migration.EndsWith("_AddCloudActivitySharing"));
     }
 
     [Fact]

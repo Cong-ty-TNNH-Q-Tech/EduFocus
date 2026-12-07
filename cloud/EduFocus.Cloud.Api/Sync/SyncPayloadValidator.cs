@@ -11,7 +11,9 @@ public sealed record ValidatedSyncEvent(
     AttentionAlertPayload? AttentionAlert = null,
     ProtectionOffPayload? ProtectionOff = null,
     SecurityAlertPayload? SecurityAlert = null,
-    BlockedAttemptPayload? BlockedAttempt = null);
+    BlockedAttemptPayload? BlockedAttempt = null,
+    ActivityEventPayload? ActivityEvent = null,
+    SessionActivityReportPayload? SessionActivityReport = null);
 
 public readonly record struct SyncValidationResult(
     ValidatedSyncEvent? Value,
@@ -30,6 +32,10 @@ public static class SyncPayloadValidator
     public const int MaxClientEventIdLength = 64;
     public const int MinAttentionDurationSeconds = 60;
     public const int AlertLocalDatePastDays = 7;
+    public const int ReportLocalDatePastDays = 32;
+    public const int MaxActivityNameLength = 128;
+    public const int MaxActivityItems = 100;
+    public const int MaxSessionTrackedSeconds = 172800;
     private const int MaxDailySeconds = 86400;
     private static readonly TimeSpan MaxFutureSkew = TimeSpan.FromMinutes(5);
 
@@ -51,6 +57,13 @@ public static class SyncPayloadValidator
         [SyncEventType.ProtectionOff] = ["source", "localDate"],
         [SyncEventType.SecurityAlert] = ["kind", "localDate"],
         [SyncEventType.BlockedAttempt] = ["localDate"],
+        [SyncEventType.ActivityEvent] =
+            ["sessionId", "localDate", "kind", "name", "category", "observedAtUtc"],
+        [SyncEventType.SessionActivityReport] =
+        [
+            "sessionId", "localDate", "startedAtUtc", "endedAtUtc", "status", "trigger",
+            "trackedSeconds", "apps", "websites", "appsTruncated", "websitesTruncated",
+        ],
     };
 
     private static readonly Dictionary<SyncEventType, string[]> RequiredFields = new()
@@ -60,6 +73,13 @@ public static class SyncPayloadValidator
         [SyncEventType.ProtectionOff] = ["source", "localDate"],
         [SyncEventType.SecurityAlert] = ["kind", "localDate"],
         [SyncEventType.BlockedAttempt] = ["localDate"],
+        [SyncEventType.ActivityEvent] =
+            ["sessionId", "localDate", "kind", "name", "category", "observedAtUtc"],
+        [SyncEventType.SessionActivityReport] =
+        [
+            "sessionId", "localDate", "startedAtUtc", "endedAtUtc", "status", "trigger",
+            "trackedSeconds", "apps", "websites",
+        ],
     };
 
     public static SyncValidationResult Validate(SyncEventDto? dto, DateTimeOffset? nowUtc = null)
@@ -79,9 +99,12 @@ public static class SyncPayloadValidator
             return SyncValidationResult.Invalid("invalid_event", "Mã sự kiện không hợp lệ.");
         }
 
-        var minOccurredAt = dto.Type == SyncEventType.DailySummary
-            ? now.AddDays(-32)
-            : now.AddDays(-(AlertLocalDatePastDays + 1));
+        var minOccurredAt = dto.Type switch
+        {
+            SyncEventType.DailySummary => now.AddDays(-32),
+            SyncEventType.SessionActivityReport => now.AddDays(-(ReportLocalDatePastDays + 1)),
+            _ => now.AddDays(-(AlertLocalDatePastDays + 1)),
+        };
         if (dto.OccurredAtUtc < minOccurredAt || dto.OccurredAtUtc > now + MaxFutureSkew)
         {
             return SyncValidationResult.Invalid("invalid_event", "Thời điểm sự kiện không hợp lệ.");
@@ -126,6 +149,8 @@ public static class SyncPayloadValidator
                 SyncEventType.ProtectionOff => ValidateProtectionOff(dto.Payload, now),
                 SyncEventType.SecurityAlert => ValidateSecurityAlert(dto.Payload, now),
                 SyncEventType.BlockedAttempt => ValidateBlockedAttempt(dto.Payload, now),
+                SyncEventType.ActivityEvent => ValidateActivityEvent(dto.Payload, now),
+                SyncEventType.SessionActivityReport => ValidateSessionActivityReport(dto.Payload, now),
                 _ => SyncValidationResult.Invalid("invalid_event", "Loại sự kiện không hợp lệ."),
             };
         }
@@ -283,10 +308,113 @@ public static class SyncPayloadValidator
             BlockedAttempt: value));
     }
 
-    private static bool IsLocalDateInRange(DateOnly localDate, DateTimeOffset now)
+    private static SyncValidationResult ValidateActivityEvent(JsonElement payload, DateTimeOffset now)
+    {
+        var value = payload.Deserialize<ActivityEventPayload>(StrictOptions);
+        if (value is null
+            || value.SessionId == Guid.Empty
+            || !Enum.IsDefined(value.Kind)
+            || !Enum.IsDefined(value.Category))
+        {
+            return SyncValidationResult.Invalid("invalid_payload", "Sự kiện hoạt động không hợp lệ.");
+        }
+
+        if (!IsLocalDateInRange(value.LocalDate, now, AlertLocalDatePastDays)
+            || value.ObservedAtUtc < now.AddDays(-(AlertLocalDatePastDays + 1))
+            || value.ObservedAtUtc > now + MaxFutureSkew)
+        {
+            return SyncValidationResult.Invalid("invalid_payload", "Thời điểm hoạt động không hợp lệ.");
+        }
+
+        if (!IsValidActivityName(value.Name))
+        {
+            return SyncValidationResult.Invalid(
+                "invalid_payload",
+                $"Tên ứng dụng/trang web phải có 1–{MaxActivityNameLength} ký tự.");
+        }
+
+        return SyncValidationResult.Valid(new ValidatedSyncEvent(
+            SyncEventType.ActivityEvent,
+            ActivityEvent: value));
+    }
+
+    private static SyncValidationResult ValidateSessionActivityReport(
+        JsonElement payload,
+        DateTimeOffset now)
+    {
+        var value = payload.Deserialize<SessionActivityReportPayload>(StrictOptions);
+        if (value is null
+            || value.SessionId == Guid.Empty
+            || !Enum.IsDefined(value.Status)
+            || !Enum.IsDefined(value.Trigger))
+        {
+            return SyncValidationResult.Invalid("invalid_payload", "Báo cáo phiên không hợp lệ.");
+        }
+
+        if (!IsLocalDateInRange(value.LocalDate, now, ReportLocalDatePastDays))
+        {
+            return SyncValidationResult.Invalid("invalid_payload", "localDate nằm ngoài khoảng hợp lệ.");
+        }
+
+        if (value.StartedAtUtc > now + MaxFutureSkew
+            || value.EndedAtUtc > now + MaxFutureSkew
+            || value.EndedAtUtc <= value.StartedAtUtc
+            || value.StartedAtUtc < now.AddDays(-(ReportLocalDatePastDays + 1)))
+        {
+            return SyncValidationResult.Invalid("invalid_payload", "Thời gian phiên không hợp lệ.");
+        }
+
+        if (value.TrackedSeconds is < 0 or > MaxSessionTrackedSeconds)
+        {
+            return SyncValidationResult.Invalid("invalid_payload", "Thời lượng phiên không hợp lệ.");
+        }
+
+        if (!IsValidActivityItems(value.Apps) || !IsValidActivityItems(value.Websites))
+        {
+            return SyncValidationResult.Invalid(
+                "invalid_payload",
+                $"Danh sách hoạt động tối đa {MaxActivityItems} mục, tên không trùng và dài tối đa {MaxActivityNameLength} ký tự.");
+        }
+
+        return SyncValidationResult.Valid(new ValidatedSyncEvent(
+            SyncEventType.SessionActivityReport,
+            SessionActivityReport: value));
+    }
+
+    private static bool IsValidActivityItems(IReadOnlyList<SessionActivityItemDto>? items)
+    {
+        if (items is null || items.Count > MaxActivityItems)
+        {
+            return false;
+        }
+
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in items)
+        {
+            if (item is null
+                || !IsValidActivityName(item.Name)
+                || item.Seconds is < 0 or > MaxSessionTrackedSeconds
+                || !names.Add(item.Name.Trim()))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsValidActivityName(string? name) =>
+        !string.IsNullOrWhiteSpace(name)
+        && name.Length <= MaxActivityNameLength
+        && !name.Any(char.IsControl);
+
+    private static bool IsLocalDateInRange(
+        DateOnly localDate,
+        DateTimeOffset now,
+        int pastDays = AlertLocalDatePastDays)
     {
         var utcToday = DateOnly.FromDateTime(now.UtcDateTime);
-        return localDate >= utcToday.AddDays(-AlertLocalDatePastDays)
+        return localDate >= utcToday.AddDays(-pastDays)
             && localDate <= utcToday.AddDays(1);
     }
 

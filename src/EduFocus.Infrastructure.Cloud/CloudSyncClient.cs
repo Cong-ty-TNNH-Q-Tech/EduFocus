@@ -395,6 +395,8 @@ public sealed class CloudSyncClient : ICloudSyncPort
         CloudEventTypes.ProtectionOff => SyncEventType.ProtectionOff,
         CloudEventTypes.SecurityAlert => SyncEventType.SecurityAlert,
         CloudEventTypes.BlockedAttempt => SyncEventType.BlockedAttempt,
+        CloudEventTypes.ActivityEvent => SyncEventType.ActivityEvent,
+        CloudEventTypes.SessionActivityReport => SyncEventType.SessionActivityReport,
         _ => throw new ArgumentException("Unsupported cloud event type.", nameof(type)),
     };
 

@@ -7,6 +7,39 @@ và dự án tuân theo [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [2.6.0] - 2026-12-07
+
+### Added (Chia sẻ hoạt động theo phiên)
+
+- **Desktop:** thêm tùy chọn riêng **Chia sẻ hoạt động theo phiên** (`CloudLink.ActivitySharingConsentAtUtc`,
+  tách khỏi đồng ý cloud, mặc định tắt, bị xóa khi ngắt kết nối/thu hồi consent). Khi bật, desktop
+  gửi `activity_event` cho lần đầu mỗi tên app/website trong phiên (tên đã làm sạch, tối đa 128 ký
+  tự, dedupe theo tên) và `session_activity_report` khi phiên kết thúc (tối đa 100 app + 100 website,
+  payload 32 KB, catch-up 24 giờ/tối đa 50 phiên).
+- **Cloud API:** nhận hai loại event mới, upsert report theo `(familyId, desktopDeviceId, sessionId)`;
+  thêm `GET /v1/reports/sessions?from=&to=`, `GET|DELETE /v1/reports/sessions/{sessionId}`,
+  `GET /v1/notifications/{id}` và `referenceId` trong notification; preference mới `ActivityAlert`,
+  `SessionActivityReport` (mặc định bật); notification `activity_alert` dedupe tối đa 1/phút/gia đình,
+  `session_activity_report` 1/phiên và chỉ khi có mục; retention report 30 ngày.
+- **Mobile:** hai công tắc preference mới; chạm thông báo hoạt động/báo cáo phiên mở đúng luồng;
+  thêm màn hình `SessionReportPage` (route `session-report`) tải report theo 31 ngày, hiển thị
+  app/website + số giây và cho xóa từng report.
+- **Dữ liệu:** migration desktop `AddCloudActivitySharing`; migration cloud
+  `AddSessionActivityReports` (`SessionReports`, `SessionReportActivities`, cột preference/reference).
+- **Tài liệu:** ADR-21, privacy notice/DPIA bản 2.2, cloud-backend, schema, README và checklist E2E.
+
+### Tests
+
+- Thêm test desktop cho producer activity/report, consent và repository; test cloud cho validator,
+  ingest/upsert, read/delete report, planner/preference; test mobile cho payload/content/route, report
+  view model và preference. Cập nhật số migration và assertion schema.
+
+### Breaking changes
+
+- Không phá vỡ API cũ; thay đổi là bổ sung. Tuy nhiên cloud cũ cần chạy migration mới và app mobile
+  cũ vẫn hoạt động nhưng không thấy loại thông báo mới. Privacy notice/DPIA đổi mục đích và cần
+  consent cloud bản 2.2 trước khi bật chia sẻ hoạt động.
+
 ## [2.5.0] - 2026-12-03
 
 ### Changed (Thời gian học)

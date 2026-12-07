@@ -11,6 +11,8 @@ using EduFocus.Cloud.Data.Entities;
 using Microsoft.EntityFrameworkCore;
 using EntitySyncEventStatus = EduFocus.Cloud.Data.Entities.SyncEventStatus;
 using SyncEventType = EduFocus.Cloud.Contracts.Sync.SyncEventType;
+using EntityReportStatus = EduFocus.Cloud.Data.Entities.SessionReportStatus;
+using EntityReportTrigger = EduFocus.Cloud.Data.Entities.SessionReportTrigger;
 
 namespace EduFocus.Cloud.Tests;
 
@@ -329,6 +331,193 @@ public sealed class SyncIngestTests
         });
         Assert.Equal(2, notifications.Select(n => n.DedupeKey).Distinct().Count());
     }
+
+    [Fact]
+    public async Task Activity_events_coalesce_and_session_reports_upsert()
+    {
+        var connectionString = Environment.GetEnvironmentVariable(TestDbVariable);
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            return;
+        }
+
+        await ResetDatabaseAsync(connectionString);
+        await using var factory = new CloudApiFactory(connectionString);
+        using var anonymous = factory.CreateClient();
+        var desktopToken = await CreateDesktopTokenAsync(anonymous);
+        using var desktop = CreateAuthenticatedClient(factory, desktopToken);
+
+        var today = LocalToday();
+        var todayText = today.ToString("yyyy-MM-dd");
+        var now = DateTimeOffset.UtcNow;
+        var minute = new DateTimeOffset(
+            now.Year, now.Month, now.Day, now.Hour, now.Minute, 0, TimeSpan.Zero);
+        var sessionId = Guid.NewGuid();
+
+        var activities = await PostBatchAsync(
+            desktop,
+            new SyncEventDto(
+                "activity-1",
+                SyncEventType.ActivityEvent,
+                now,
+                JsonSerializer.SerializeToElement(new
+                {
+                    sessionId,
+                    localDate = todayText,
+                    kind = "website",
+                    name = "youtube.com",
+                    category = "distraction",
+                    observedAtUtc = minute,
+                })),
+            new SyncEventDto(
+                "activity-2",
+                SyncEventType.ActivityEvent,
+                now,
+                JsonSerializer.SerializeToElement(new
+                {
+                    sessionId,
+                    localDate = todayText,
+                    kind = "app",
+                    name = "Code.exe",
+                    category = "study",
+                    observedAtUtc = minute.AddSeconds(10),
+                })));
+
+        Assert.All(activities, result => Assert.Equal(SyncEventResultStatus.Applied, result.Status));
+
+        await using (var db = CreateContext(connectionString))
+        {
+            var notification = await db.Notifications.AsNoTracking().SingleAsync();
+            Assert.Equal(NotificationCategory.ActivityAlert, notification.Category);
+            Assert.Equal(NotificationStatus.Pending, notification.Status);
+            Assert.StartsWith("activity_alert:", notification.DedupeKey);
+        }
+
+        var startedAtUtc = now.AddMinutes(-10);
+        var endedAtUtc = now;
+        var report = await PostBatchAsync(desktop, new SyncEventDto(
+            "report-1",
+            SyncEventType.SessionActivityReport,
+            now,
+            ReportPayload(sessionId, todayText, startedAtUtc, endedAtUtc)));
+        Assert.Equal(SyncEventResultStatus.Applied, report[0].Status);
+
+        Guid reportId;
+        await using (var db = CreateContext(connectionString))
+        {
+            var stored = await db.SessionReports
+                .AsNoTracking()
+                .SingleAsync(r => r.SessionId == sessionId);
+            reportId = stored.Id;
+            Assert.Equal(EntityReportStatus.Completed, stored.Status);
+            Assert.Equal(EntityReportTrigger.Manual, stored.Trigger);
+            Assert.Equal(600, stored.TrackedSeconds);
+
+            var reportNotification = await db.Notifications.AsNoTracking()
+                .SingleAsync(n => n.Category == NotificationCategory.SessionActivityReport);
+            Assert.Equal(reportId, reportNotification.ReferenceId);
+            Assert.StartsWith($"session_report:{sessionId:N}", reportNotification.DedupeKey);
+
+            var items = await db.SessionReportActivities.AsNoTracking()
+                .Where(a => a.SessionReportId == reportId)
+                .OrderBy(a => a.Kind)
+                .ThenBy(a => a.Ordinal)
+                .ToListAsync();
+            Assert.Equal(2, items.Count);
+            Assert.Contains(items, item =>
+                item.Kind == SessionActivityKind.Website && item.Name == "youtube.com");
+            Assert.Contains(items, item =>
+                item.Kind == SessionActivityKind.App && item.Name == "Code.exe");
+        }
+
+        var emptySessionId = Guid.NewGuid();
+        var empty = await PostBatchAsync(desktop, new SyncEventDto(
+            "report-empty",
+            SyncEventType.SessionActivityReport,
+            now,
+            ReportPayload(
+                emptySessionId,
+                todayText,
+                startedAtUtc,
+                endedAtUtc,
+                apps: [],
+                websites: [])));
+        Assert.Equal(SyncEventResultStatus.Applied, empty[0].Status);
+
+        var updated = await PostBatchAsync(desktop, new SyncEventDto(
+            "report-1-updated",
+            SyncEventType.SessionActivityReport,
+            now,
+            ReportPayload(
+                sessionId,
+                todayText,
+                startedAtUtc,
+                endedAtUtc.AddMinutes(1),
+                apps: [new { name = "Code.exe", seconds = 500 }],
+                websites: [])));
+        Assert.Equal(SyncEventResultStatus.Applied, updated[0].Status);
+
+        await using (var db = CreateContext(connectionString))
+        {
+            Assert.Equal(2, await db.SessionReports.CountAsync());
+            Assert.Equal(1, await db.Notifications.CountAsync(
+                n => n.Category == NotificationCategory.SessionActivityReport));
+            var stored = await db.SessionReports
+                .AsNoTracking()
+                .SingleAsync(r => r.SessionId == sessionId);
+            Assert.Equal(reportId, stored.Id);
+            var items = await db.SessionReportActivities.AsNoTracking()
+                .Where(a => a.SessionReportId == reportId)
+                .ToListAsync();
+            var item = Assert.Single(items);
+            Assert.Equal(SessionActivityKind.App, item.Kind);
+            Assert.Equal(500, item.Seconds);
+        }
+
+        var unknownField = await PostBatchAsync(desktop, new SyncEventDto(
+            "report-unknown-field",
+            SyncEventType.SessionActivityReport,
+            now,
+            JsonSerializer.SerializeToElement(new
+            {
+                sessionId,
+                localDate = todayText,
+                startedAtUtc,
+                endedAtUtc,
+                status = "completed",
+                trigger = "manual",
+                trackedSeconds = 600,
+                apps = Array.Empty<object>(),
+                websites = Array.Empty<object>(),
+                appsTruncated = false,
+                websitesTruncated = false,
+                url = "https://secret.example.com",
+            })));
+        Assert.Equal(SyncEventResultStatus.Rejected, unknownField[0].Status);
+        Assert.Equal("unknown_field", unknownField[0].Code);
+    }
+
+    private static JsonElement ReportPayload(
+        Guid sessionId,
+        string localDate,
+        DateTimeOffset startedAtUtc,
+        DateTimeOffset endedAtUtc,
+        object[]? apps = null,
+        object[]? websites = null) =>
+        JsonSerializer.SerializeToElement(new
+        {
+            sessionId,
+            localDate,
+            startedAtUtc,
+            endedAtUtc,
+            status = "completed",
+            trigger = "manual",
+            trackedSeconds = 600,
+            apps = apps ?? [new { name = "Code.exe", seconds = 300 }],
+            websites = websites ?? [new { name = "youtube.com", seconds = 200 }],
+            appsTruncated = false,
+            websitesTruncated = false,
+        });
 
     private static async Task<IReadOnlyList<SyncEventResult>> PostBatchAsync(
         HttpClient client,

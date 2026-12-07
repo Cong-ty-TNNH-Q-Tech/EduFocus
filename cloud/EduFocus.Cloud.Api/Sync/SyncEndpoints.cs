@@ -13,6 +13,8 @@ using Microsoft.AspNetCore.Http.Features;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using ContractEventType = EduFocus.Cloud.Contracts.Sync.SyncEventType;
+using ContractReportStatus = EduFocus.Cloud.Contracts.Sync.SessionReportStatus;
+using ContractReportTrigger = EduFocus.Cloud.Contracts.Sync.SessionReportTrigger;
 using EntityEventType = EduFocus.Cloud.Data.Entities.SyncEventType;
 
 namespace EduFocus.Cloud.Api.Sync;
@@ -222,12 +224,9 @@ public static class SyncEndpoints
                 false);
         }
 
-        var notificationPlanned = false;
-        if (validation.Value!.Type != ContractEventType.DailySummary)
-        {
-            notificationPlanned = await PlanAlertNotificationAsync(
-                db, family.Id, clientEventId, validation.Value!, now, cancellationToken);
-        }
+        var planned = PlanNotification(validation.Value!, clientEventId, apply.ReferenceId);
+        var notificationPlanned = await PlanNotificationAsync(
+            db, family.Id, planned, now, cancellationToken);
 
         await CompleteEventAsync(db, entity, SyncEventStatus.Processed, now, cancellationToken);
         return (
@@ -235,15 +234,31 @@ public static class SyncEndpoints
             notificationPlanned);
     }
 
-    private static async Task<bool> PlanAlertNotificationAsync(
+    private static PlannedNotification? PlanNotification(
+        ValidatedSyncEvent validated,
+        string clientEventId,
+        Guid? reportReferenceId) =>
+        validated.Type switch
+        {
+            ContractEventType.DailySummary => null,
+            ContractEventType.SessionActivityReport when reportReferenceId is { } referenceId
+                && (validated.SessionActivityReport!.Apps.Count > 0
+                    || validated.SessionActivityReport.Websites.Count > 0) =>
+                NotificationPlanner.SessionReport(
+                    validated.SessionActivityReport.LocalDate,
+                    validated.SessionActivityReport.SessionId,
+                    referenceId),
+            ContractEventType.SessionActivityReport => null,
+            _ => NotificationPlanner.ForAlert(validated, clientEventId),
+        };
+
+    private static async Task<bool> PlanNotificationAsync(
         CloudDbContext db,
         Guid familyId,
-        string clientEventId,
-        ValidatedSyncEvent validated,
+        PlannedNotification? planned,
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        var planned = NotificationPlanner.ForAlert(validated, clientEventId);
         if (planned is null)
         {
             return false;
@@ -267,6 +282,7 @@ public static class SyncEndpoints
             FamilyId = familyId,
             Category = planned.Category,
             DedupeKey = planned.DedupeKey,
+            ReferenceId = planned.ReferenceId,
             LocalDate = planned.LocalDate,
             CreatedAtUtc = now,
             Status = NotificationStatus.Pending,
@@ -298,10 +314,14 @@ public static class SyncEndpoints
         DateTimeOffset now,
         SyncOptions options,
         CancellationToken cancellationToken) =>
-        validated.Type == ContractEventType.DailySummary
-            ? await ApplyDailySummaryAsync(
-                db, family, deviceId, validated.DailySummary!, now, options, cancellationToken)
-            : ApplyResult.Ok;
+        validated.Type switch
+        {
+            ContractEventType.DailySummary => await ApplyDailySummaryAsync(
+                db, family, deviceId, validated.DailySummary!, now, options, cancellationToken),
+            ContractEventType.SessionActivityReport => await ApplySessionReportAsync(
+                db, family, deviceId, validated.SessionActivityReport!, now, cancellationToken),
+            _ => ApplyResult.Ok,
+        };
 
     private static async Task<ApplyResult> ApplyDailySummaryAsync(
         CloudDbContext db,
@@ -392,6 +412,91 @@ public static class SyncEndpoints
         return ApplyResult.Ok;
     }
 
+    private static async Task<ApplyResult> ApplySessionReportAsync(
+        CloudDbContext db,
+        Family family,
+        Guid deviceId,
+        SessionActivityReportPayload payload,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var report = await db.SessionReports
+            .FirstOrDefaultAsync(
+                r => r.FamilyId == family.Id
+                    && r.DesktopDeviceId == deviceId
+                    && r.SessionId == payload.SessionId,
+                cancellationToken);
+
+        if (report is not null && report.UpdatedAtUtc >= payload.EndedAtUtc)
+            return ApplyResult.OkWithReference(report.Id);
+
+        if (report is null)
+        {
+            report = new SessionReport
+            {
+                Id = Guid.NewGuid(),
+                FamilyId = family.Id,
+                DesktopDeviceId = deviceId,
+                SessionId = payload.SessionId,
+                CreatedAtUtc = now,
+            };
+            db.SessionReports.Add(report);
+        }
+        else
+        {
+            var previous = await db.SessionReportActivities
+                .Where(a => a.SessionReportId == report.Id)
+                .ToListAsync(cancellationToken);
+            db.SessionReportActivities.RemoveRange(previous);
+        }
+
+        report.LocalDate = payload.LocalDate;
+        report.StartedAtUtc = payload.StartedAtUtc;
+        report.EndedAtUtc = payload.EndedAtUtc;
+        report.Status = payload.Status switch
+        {
+            ContractReportStatus.Completed => EduFocus.Cloud.Data.Entities.SessionReportStatus.Completed,
+            ContractReportStatus.Aborted => EduFocus.Cloud.Data.Entities.SessionReportStatus.Aborted,
+            _ => EduFocus.Cloud.Data.Entities.SessionReportStatus.Interrupted,
+        };
+        report.Trigger = payload.Trigger switch
+        {
+            ContractReportTrigger.Manual => EduFocus.Cloud.Data.Entities.SessionReportTrigger.Manual,
+            ContractReportTrigger.Schedule => EduFocus.Cloud.Data.Entities.SessionReportTrigger.Schedule,
+            _ => EduFocus.Cloud.Data.Entities.SessionReportTrigger.Recovery,
+        };
+        report.TrackedSeconds = payload.TrackedSeconds;
+        report.AppsTruncated = payload.AppsTruncated;
+        report.WebsitesTruncated = payload.WebsitesTruncated;
+        report.UpdatedAtUtc = payload.EndedAtUtc;
+
+        AddActivities(db, report.Id, SessionActivityKind.App, payload.Apps);
+        AddActivities(db, report.Id, SessionActivityKind.Website, payload.Websites);
+
+        return ApplyResult.OkWithReference(report.Id);
+    }
+
+    private static void AddActivities(
+        CloudDbContext db,
+        Guid reportId,
+        SessionActivityKind kind,
+        IReadOnlyList<SessionActivityItemDto> items)
+    {
+        for (var index = 0; index < items.Count; index++)
+        {
+            var item = items[index];
+            db.SessionReportActivities.Add(new SessionReportActivity
+            {
+                Id = Guid.NewGuid(),
+                SessionReportId = reportId,
+                Kind = kind,
+                Name = item.Name.Trim(),
+                Seconds = item.Seconds,
+                Ordinal = index,
+            });
+        }
+    }
+
     private static bool TryParseEventType(JsonElement element, out ContractEventType type)
     {
         type = default;
@@ -431,6 +536,12 @@ public static class SyncEndpoints
             case ContractEventType.BlockedAttempt:
                 mapped = EntityEventType.BlockedAttempt;
                 return true;
+            case ContractEventType.ActivityEvent:
+                mapped = EntityEventType.ActivityEvent;
+                return true;
+            case ContractEventType.SessionActivityReport:
+                mapped = EntityEventType.SessionActivityReport;
+                return true;
             default:
                 mapped = default;
                 return false;
@@ -449,11 +560,13 @@ public static class SyncEndpoints
             "store_unavailable",
             "Không lưu được sự kiện, vui lòng thử lại.");
 
-    private readonly record struct ApplyResult(string? Code, string? Message)
+    private readonly record struct ApplyResult(string? Code, string? Message, Guid? ReferenceId)
     {
-        public static ApplyResult Ok => new(null, null);
+        public static ApplyResult Ok => new(null, null, null);
 
-        public static ApplyResult Rejected(string code, string message) => new(code, message);
+        public static ApplyResult OkWithReference(Guid referenceId) => new(null, null, referenceId);
+
+        public static ApplyResult Rejected(string code, string message) => new(code, message, null);
     }
 }
 

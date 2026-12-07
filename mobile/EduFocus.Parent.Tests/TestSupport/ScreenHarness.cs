@@ -54,4 +54,7 @@ internal sealed class ScreenHarness
 
     public NotificationsViewModel Notifications() =>
         new(Api, Cache, State, Session);
+
+    public SessionReportViewModel SessionReport() =>
+        new(Api, State, Session, () => Now);
 }

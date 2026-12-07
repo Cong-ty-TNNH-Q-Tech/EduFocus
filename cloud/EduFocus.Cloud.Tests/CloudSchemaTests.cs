@@ -104,10 +104,27 @@ public sealed class CloudSchemaTests
             MetadataJson = "{}",
             CreatedAtUtc = now,
         });
+        var sessionId = Guid.NewGuid();
+        db.SessionReports.Add(new SessionReport
+        {
+            Id = Guid.NewGuid(),
+            FamilyId = family.Id,
+            DesktopDeviceId = desktop.Id,
+            SessionId = sessionId,
+            LocalDate = localDate,
+            StartedAtUtc = now.AddMinutes(-30),
+            EndedAtUtc = now,
+            Status = SessionReportStatus.Completed,
+            Trigger = SessionReportTrigger.Manual,
+            TrackedSeconds = 1800,
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now,
+        });
         await db.SaveChangesAsync();
 
         await Assert_sync_event_is_unique(connectionString, family.Id, now);
         await Assert_daily_summary_supports_upsert(connectionString, family.Id, desktop.Id, localDate, now);
+        await Assert_session_report_is_unique(connectionString, family.Id, desktop.Id, sessionId, localDate, now);
         await Assert_pairing_code_is_unique_only_while_unclaimed(
             connectionString, family.Id, desktop.Id, mobile.Id, now);
         await Assert_family_delete_cascades_and_audit_stays_anonymous(connectionString, family.Id);
@@ -173,6 +190,46 @@ public sealed class CloudSchemaTests
                 && x.LocalDate == localDate);
 
         Assert.Equal(1800, summary.StudySeconds);
+    }
+
+    private static async Task Assert_session_report_is_unique(
+        string connectionString,
+        Guid familyId,
+        Guid desktopDeviceId,
+        Guid sessionId,
+        DateOnly localDate,
+        DateTimeOffset now)
+    {
+        await using var db = CreateContext(connectionString);
+        var report = await db.SessionReports.SingleAsync(r => r.SessionId == sessionId);
+        db.SessionReportActivities.Add(new SessionReportActivity
+        {
+            Id = Guid.NewGuid(),
+            SessionReportId = report.Id,
+            Kind = SessionActivityKind.Website,
+            Name = "youtube.com",
+            Seconds = 120,
+            Ordinal = 0,
+        });
+        await db.SaveChangesAsync();
+
+        db.SessionReports.Add(new SessionReport
+        {
+            Id = Guid.NewGuid(),
+            FamilyId = familyId,
+            DesktopDeviceId = desktopDeviceId,
+            SessionId = sessionId,
+            LocalDate = localDate,
+            StartedAtUtc = now.AddMinutes(-30),
+            EndedAtUtc = now,
+            Status = SessionReportStatus.Completed,
+            Trigger = SessionReportTrigger.Manual,
+            TrackedSeconds = 1800,
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now,
+        });
+
+        await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
     }
 
     private static async Task Assert_pairing_code_is_unique_only_while_unclaimed(
@@ -243,6 +300,8 @@ public sealed class CloudSchemaTests
         Assert.False(await db.DailySummaries.AnyAsync(x => x.FamilyId == familyId));
         Assert.False(await db.SyncEvents.AnyAsync(x => x.FamilyId == familyId));
         Assert.False(await db.Notifications.AnyAsync(x => x.FamilyId == familyId));
+        Assert.False(await db.SessionReports.AnyAsync(x => x.FamilyId == familyId));
+        Assert.False(await db.SessionReportActivities.AnyAsync());
         Assert.False(await db.NotificationPreferences.AnyAsync(x => x.FamilyId == familyId));
         Assert.False(await db.PairingSessions.AnyAsync(x => x.FamilyId == familyId));
         Assert.False(await db.DeviceTokens.AnyAsync());
@@ -262,7 +321,11 @@ public sealed class CloudSchemaTests
             "WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%'").ToListAsync();
 
         Assert.NotEmpty(columns);
-        string[] forbidden = ["url", "windowtitle", "domain", "screenshot", "image", "blob", "pin", "recoverycode"];
+        string[] forbidden =
+        [
+            "url", "windowtitle", "domain", "processname", "screenshot", "image", "blob", "pin",
+            "recoverycode",
+        ];
         Assert.DoesNotContain(columns, column => forbidden.Any(
             token => column.Contains(token, StringComparison.OrdinalIgnoreCase)));
     }

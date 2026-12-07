@@ -83,6 +83,9 @@ public sealed class PushNotificationPresenter
                 date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         }
 
+        if (payload.NotificationId is { } payloadNotificationId)
+            intent.PutExtra(PushTapRouter.NotificationIdExtra, payloadNotificationId);
+
         var notificationId = PushNotificationId.FromKey(payload.DedupeKey);
         var pendingIntent = PendingIntent.GetActivity(
             context,
