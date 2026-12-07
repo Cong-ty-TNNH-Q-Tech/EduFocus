@@ -162,4 +162,21 @@ public sealed class OverviewViewModelTests
         Assert.True(viewModel.HasSummary);
         Assert.False(viewModel.IsRefreshing);
     }
+
+    [Fact]
+    public async Task Pull_to_refresh_runs_when_refresh_view_already_set_flag()
+    {
+        var harness = new ScreenHarness();
+        harness.Api.DailyResult = [TestSummaries.Daily(ScreenHarness.Today)];
+
+        var viewModel = harness.Overview();
+        // RefreshView flips IsRefreshing before executing the command; the
+        // command must still load and reset the spinner.
+        viewModel.IsRefreshing = true;
+        await viewModel.RefreshCommand.ExecuteAsync(null);
+
+        Assert.Single(harness.Api.DailyRequests);
+        Assert.True(viewModel.HasSummary);
+        Assert.False(viewModel.IsRefreshing);
+    }
 }

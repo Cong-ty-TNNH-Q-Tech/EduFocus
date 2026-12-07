@@ -264,4 +264,23 @@ public sealed class NotificationsViewModelTests
 
         Assert.Single(harness.Api.NotificationRequests);
     }
+
+    [Fact]
+    public async Task Pull_to_refresh_runs_when_refresh_view_already_set_flag()
+    {
+        var harness = new ScreenHarness();
+        harness.Api.NotificationPages.Add(new NotificationListResponse(
+            [TestNotifications.Notification()],
+            null));
+
+        var viewModel = harness.Notifications();
+        // RefreshView flips IsRefreshing before executing the command; the
+        // command must still load and reset the spinner.
+        viewModel.IsRefreshing = true;
+        await viewModel.RefreshCommand.ExecuteAsync(null);
+
+        Assert.Single(harness.Api.NotificationRequests);
+        Assert.False(viewModel.IsRefreshing);
+        Assert.False(viewModel.HasError);
+    }
 }

@@ -243,6 +243,26 @@ public sealed class ReportsViewModelTests
     }
 
     [Fact]
+    public async Task Pull_to_refresh_runs_when_refresh_view_already_set_flag()
+    {
+        var harness = new ScreenHarness();
+        harness.Api.DailyResult = [TestSummaries.Daily(ScreenHarness.Today)];
+        harness.Api.SessionReportSummaries = [TestSummaries.Session(ScreenHarness.Today)];
+
+        var viewModel = harness.Reports();
+        // RefreshView flips IsRefreshing before executing the command; the
+        // command must still load and reset the spinner.
+        viewModel.IsRefreshing = true;
+        await viewModel.RefreshCommand.ExecuteAsync(null);
+
+        Assert.Single(harness.Api.DailyRequests);
+        Assert.True(viewModel.HasDays);
+        Assert.True(viewModel.HasSessions);
+        Assert.False(viewModel.IsRefreshing);
+        Assert.False(viewModel.HasError);
+    }
+
+    [Fact]
     public async Task Unauthorized_clears_link()
     {
         var harness = new ScreenHarness();

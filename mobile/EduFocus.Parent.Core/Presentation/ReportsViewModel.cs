@@ -62,14 +62,14 @@ public sealed partial class ReportsViewModel(
     [RelayCommand]
     private async Task RefreshAsync()
     {
+        // RefreshView sets IsRefreshing before it invokes this command, so a
+        // guard on IsRefreshing would swallow every pull-to-refresh and leave
+        // the spinner stuck. Only an in-flight full load blocks a refresh.
         if (IsLoading)
         {
             IsRefreshing = false;
             return;
         }
-
-        if (IsRefreshing)
-            return;
 
         await LoadCoreAsync(refresh: true, _selectedDate);
     }
