@@ -7,6 +7,25 @@ và dự án tuân theo [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [2.6.3] - 2026-12-07
+
+### Fixed (Mobile)
+
+- **Mobile:** kéo để làm mới và nút **Thử lại** trên các tab **Tổng quan**, **Báo cáo** và
+  **Thông báo** hoạt động trở lại. `RefreshView` đặt cờ `IsRefreshing` trước khi gọi lệnh làm mới,
+  khiến guard cũ bỏ qua mọi lần làm mới và treo spinner vĩnh viễn.
+- **Mobile:** spinner không còn kẹt sau khi tải lỗi, nên ứng dụng tự phục hồi được sau sự cố mạng
+  tạm thời thay vì giữ nguyên màn hình lỗi kèm dữ liệu cache; danh sách phiên học hiển thị lại và
+  chạm vào một phiên mở được chi tiết báo cáo phiên.
+
+### Tests
+
+- Thêm test hồi quy mô phỏng việc `RefreshView` bật cờ trước khi chạy lệnh làm mới cho cả ba màn hình.
+
+### Breaking changes
+
+- Không có. Bản vá chỉ chỉnh luồng làm mới dữ liệu trên mobile; API và dữ liệu giữ nguyên.
+
 ## [2.6.2] - 2026-12-07
 
 ### Fixed (Mobile)
