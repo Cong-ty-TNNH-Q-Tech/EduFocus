@@ -1,3 +1,4 @@
+using System.Text.Json;
 using EduFocus.Domain.Entities;
 using EduFocus.Domain.Enums;
 using EduFocus.Domain.Scheduling;
@@ -93,14 +94,29 @@ public sealed class ProtectionService : IProtectionUseCase
     public async Task<ProtectionOperationResult> EnableAsync(CancellationToken cancellationToken = default)
     {
         _authorizer.EnsureAuthorized("enable protection");
+        var remote = _authorizer.CurrentRemoteCommand;
 
         return await RunSerializedAsync(
-            () => EnableCoreAsync(
-                ProtectionSource.Manual,
-                AuditActor.Parent,
-                "Parent enabled protection.",
-                allowTakingOwnership: true,
-                cancellationToken),
+            async () =>
+            {
+                var result = await EnableCoreAsync(
+                    remote is not null ? ProtectionSource.Remote : ProtectionSource.Manual,
+                    AuditActor.Parent,
+                    remote is not null ? "Parent enabled protection remotely." : "Parent enabled protection.",
+                    allowTakingOwnership: true,
+                    cancellationToken);
+
+                if (remote is not null)
+                {
+                    await WriteRemoteCommandAuditAsync(
+                        remote,
+                        "enable_protection",
+                        result.Changed,
+                        cancellationToken);
+                }
+
+                return result;
+            },
             cancellationToken);
     }
 
@@ -203,15 +219,30 @@ public sealed class ProtectionService : IProtectionUseCase
     public async Task<ProtectionOperationResult> DisableAsync(CancellationToken cancellationToken = default)
     {
         _authorizer.EnsureAuthorized("disable protection");
+        var remote = _authorizer.CurrentRemoteCommand;
 
         return await RunSerializedAsync(
-            () => DisableCoreAsync(
-                AuditActor.Parent,
-                "Parent disabled protection.",
-                createScheduleOverride: true,
-                scheduleOwnedOnly: false,
-                clearScheduleOverride: false,
-                cancellationToken),
+            async () =>
+            {
+                var result = await DisableCoreAsync(
+                    AuditActor.Parent,
+                    remote is not null ? "Parent disabled protection remotely." : "Parent disabled protection.",
+                    createScheduleOverride: true,
+                    scheduleOwnedOnly: false,
+                    clearScheduleOverride: false,
+                    cancellationToken);
+
+                if (remote is not null)
+                {
+                    await WriteRemoteCommandAuditAsync(
+                        remote,
+                        "disable_protection",
+                        result.Changed,
+                        cancellationToken);
+                }
+
+                return result;
+            },
             cancellationToken);
     }
 
@@ -799,12 +830,37 @@ public sealed class ProtectionService : IProtectionUseCase
         }
     }
 
+    private Task WriteRemoteCommandAuditAsync(
+        RemoteCommandAuthorization remote,
+        string action,
+        bool changed,
+        CancellationToken cancellationToken)
+    {
+        var metadata = JsonSerializer.Serialize(new
+        {
+            commandId = remote.CommandId,
+            requestedByDeviceId = remote.RequestedByDeviceId,
+            action,
+            changed,
+            source = "remote",
+        });
+
+        return WriteAuditAsync(
+            AuditActor.Parent,
+            AuditEventType.RemoteProtectionCommand,
+            $"Remote protection command '{action}' executed.",
+            UtcNow(),
+            cancellationToken,
+            metadata);
+    }
+
     private async Task WriteAuditAsync(
         AuditActor actor,
         AuditEventType eventType,
         string description,
         DateTime occurredAtUtc,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? metadataJson = null)
     {
         try
         {
@@ -813,7 +869,7 @@ public sealed class ProtectionService : IProtectionUseCase
                 eventType,
                 description,
                 occurredAtUtc,
-                metadataJson: null,
+                metadataJson: metadataJson,
                 _correlation.Current);
 
             await _auditLogs.AddAsync(auditLog, cancellationToken);

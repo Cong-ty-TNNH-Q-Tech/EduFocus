@@ -117,6 +117,7 @@ public partial class App : Application
             Services.GetRequiredService<TrayIconService>().Start();
             _trayStarted = true;
             Services.GetRequiredService<CloudSyncWorker>().Start();
+            Services.GetRequiredService<CloudCommandWorker>().Start();
             Services.GetRequiredService<CloudEventSchedulerService>().Start();
             await Services.GetRequiredService<CloudEventSchedulerService>().PublishStartupAsync();
 
@@ -278,11 +279,13 @@ public partial class App : Application
         services.AddSingleton<IPrivacyDataRepository, SqlitePrivacyDataRepository>();
         services.AddSingleton<ICloudLinkRepository, SqliteCloudLinkRepository>();
         services.AddSingleton<ICloudOutboxRepository, SqliteCloudOutboxRepository>();
+        services.AddSingleton<ICloudExecutedCommandRepository, SqliteCloudExecutedCommandRepository>();
         // The optional cloud relay stays inert until the parent enables it;
-        // resolving these singletons performs no network access.
+        // resolving these singletons performs no network access. Per-request
+        // timeouts are enforced inside CloudSyncClient (15s regular, 40s long-poll).
         services.AddSingleton(_ => new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false })
         {
-            Timeout = CloudSyncClient.RequestTimeout
+            Timeout = Timeout.InfiniteTimeSpan
         });
         services.AddSingleton<ICloudSyncPort>(provider => new CloudSyncClient(
             provider.GetRequiredService<HttpClient>(),
@@ -290,10 +293,21 @@ public partial class App : Application
         services.AddSingleton<CloudSyncWorker>();
         services.AddSingleton<ICloudOutboxNotifier>(provider =>
             provider.GetRequiredService<CloudSyncWorker>());
-        services.AddSingleton<ICloudLinkUseCase, CloudLinkService>();
+        services.AddSingleton<ICloudLinkUseCase>(provider => new CloudLinkService(
+            provider.GetRequiredService<ICloudLinkRepository>(),
+            provider.GetRequiredService<ICloudOutboxRepository>(),
+            provider.GetRequiredService<ICloudSyncPort>(),
+            provider.GetRequiredService<IParentAuthorizer>(),
+            provider.GetRequiredService<IAuditLogRepository>(),
+            provider.GetRequiredService<ICorrelationContext>(),
+            provider.GetRequiredService<IAppLogger>(),
+            provider.GetRequiredService<TimeProvider>(),
+            provider.GetRequiredService<ICloudExecutedCommandRepository>(),
+            () => provider.GetService<CloudCommandWorker>()?.NotifyLinkChanged()));
         services.AddSingleton<ICloudOutboxUseCase, CloudOutboxService>();
         services.AddSingleton<ICloudEventSink, CloudEventSink>();
         services.AddSingleton<CloudDailySummaryProducer>();
+        services.AddSingleton<CloudProtectionStateProducer>();
         services.AddSingleton<CloudActivityEventProducer>();
         services.AddSingleton<CloudSessionActivityReportProducer>();
         services.AddSingleton<CloudAttentionAlertProducer>();
@@ -301,6 +315,26 @@ public partial class App : Application
             provider.GetRequiredService<CloudAttentionAlertProducer>());
         services.AddSingleton<CloudSecurityAlertProducer>();
         services.AddSingleton<CloudBlockedAttemptProducer>();
+        services.AddSingleton(provider => new CloudCommandWorker(
+            provider.GetRequiredService<ICloudLinkRepository>(),
+            provider.GetRequiredService<ICloudExecutedCommandRepository>(),
+            provider.GetRequiredService<ICloudSyncPort>(),
+            provider.GetRequiredService<IProtectionUseCase>(),
+            provider.GetRequiredService<IParentAuthorizer>(),
+            provider.GetRequiredService<IMonotonicClockPort>(),
+            provider.GetRequiredService<IAuditLogRepository>(),
+            provider.GetRequiredService<ICorrelationContext>(),
+            provider.GetRequiredService<IAppLogger>(),
+            provider.GetRequiredService<TimeProvider>(),
+            onRemoteCommandApplied: (result, enabled) =>
+            {
+                Current?.Dispatcher.InvokeAsync(() =>
+                {
+                    provider.GetService<ProtectionStatusViewModel>()?.NotifyRemoteCommandApplied(result, enabled);
+                    provider.GetService<TrayIconService>()?.NotifyRemoteProtectionChanged(enabled);
+                    _ = provider.GetService<DashboardViewModel>()?.RefreshAsync();
+                });
+            }));
         services.AddSingleton<ISystemPowerEventPort, WindowsSystemPowerEventPort>();
         services.AddSingleton(new StudySessionHeartbeatOptions());
         services.AddSingleton<IStudySessionHeartbeatUseCase, StudySessionHeartbeatService>();
@@ -370,7 +404,9 @@ public partial class App : Application
                     provider.GetRequiredService<IAppLogger>(),
                     provider.GetRequiredService<TimeProvider>(),
                     provider.GetRequiredService<CloudSessionActivityReportProducer>(),
-                    provider.GetRequiredService<IStudySessionRepository>()));
+                    provider.GetRequiredService<IStudySessionRepository>(),
+                    provider.GetRequiredService<CloudProtectionStateProducer>(),
+                    provider.GetRequiredService<IParentAuthorizer>()));
         }
         else
         {
@@ -385,7 +421,9 @@ public partial class App : Application
                     provider.GetRequiredService<IAppLogger>(),
                     provider.GetRequiredService<TimeProvider>(),
                     provider.GetRequiredService<CloudSessionActivityReportProducer>(),
-                    provider.GetRequiredService<IStudySessionRepository>()));
+                    provider.GetRequiredService<IStudySessionRepository>(),
+                    provider.GetRequiredService<CloudProtectionStateProducer>(),
+                    provider.GetRequiredService<IParentAuthorizer>()));
         }
         services.AddSingleton<IDashboardUseCase, DashboardService>();
         services.AddSingleton<IReportUseCase, ReportService>();

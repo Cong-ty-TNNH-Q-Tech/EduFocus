@@ -19,6 +19,7 @@ public sealed class CloudEventProtectionDecorator : IProtectionUseCase
 {
     private const string ParentSource = "parent";
     private const string ExitSource = "exit";
+    private const string RemoteSource = "remote";
 
     private readonly IProtectionUseCase _inner;
     private readonly CloudDailySummaryProducer _summaries;
@@ -27,6 +28,8 @@ public sealed class CloudEventProtectionDecorator : IProtectionUseCase
     private readonly TimeProvider _timeProvider;
     private readonly CloudSessionActivityReportProducer? _reports;
     private readonly IStudySessionRepository? _sessions;
+    private readonly CloudProtectionStateProducer? _protectionStates;
+    private readonly IParentAuthorizer? _authorizer;
 
     public CloudEventProtectionDecorator(
         IProtectionUseCase inner,
@@ -35,7 +38,9 @@ public sealed class CloudEventProtectionDecorator : IProtectionUseCase
         IAppLogger logger,
         TimeProvider timeProvider,
         CloudSessionActivityReportProducer? reports = null,
-        IStudySessionRepository? sessions = null)
+        IStudySessionRepository? sessions = null,
+        CloudProtectionStateProducer? protectionStates = null,
+        IParentAuthorizer? authorizer = null)
     {
         _inner = inner ?? throw new ArgumentNullException(nameof(inner));
         _summaries = summaries ?? throw new ArgumentNullException(nameof(summaries));
@@ -44,44 +49,85 @@ public sealed class CloudEventProtectionDecorator : IProtectionUseCase
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
         _reports = reports;
         _sessions = sessions;
+        _protectionStates = protectionStates;
+        _authorizer = authorizer;
     }
 
     public Task<ProtectionStatus> GetStatusAsync(CancellationToken cancellationToken = default) =>
         _inner.GetStatusAsync(cancellationToken);
 
-    public Task<ProtectionOperationResult> EnableAsync(CancellationToken cancellationToken = default) =>
-        _inner.EnableAsync(cancellationToken);
+    public Task<ProtectionOperationResult> EnableAsync(CancellationToken cancellationToken = default)
+    {
+        var isRemote = _authorizer?.CurrentRemoteCommand is not null;
+        return EnableOrReconcileCoreAsync(
+            () => _inner.EnableAsync(cancellationToken),
+            overrideStateSource: isRemote ? RemoteSource : "manual",
+            forceStatePublish: isRemote);
+    }
 
     public Task<ProtectionOperationResult> EnableForScheduleAsync(CancellationToken cancellationToken = default) =>
-        _inner.EnableForScheduleAsync(cancellationToken);
+        EnableOrReconcileCoreAsync(
+            () => _inner.EnableForScheduleAsync(cancellationToken),
+            overrideStateSource: "schedule",
+            forceStatePublish: false);
 
     public Task<ProtectionOperationResult> ReconcileAsync(CancellationToken cancellationToken = default) =>
-        _inner.ReconcileAsync(cancellationToken);
+        EnableOrReconcileCoreAsync(
+            () => _inner.ReconcileAsync(cancellationToken),
+            overrideStateSource: null,
+            forceStatePublish: false);
 
     public Task<ProtectionOperationResult> ReloadRulesAsync(CancellationToken cancellationToken = default) =>
         _inner.ReloadRulesAsync(cancellationToken);
 
-    public Task<ProtectionOperationResult> DisableAsync(CancellationToken cancellationToken = default) =>
-        DisableCoreAsync(
+    public Task<ProtectionOperationResult> DisableAsync(CancellationToken cancellationToken = default)
+    {
+        var isRemote = _authorizer?.CurrentRemoteCommand is not null;
+        return DisableCoreAsync(
             () => _inner.DisableAsync(cancellationToken),
-            ParentSource,
+            protectionOffSource: isRemote ? RemoteSource : ParentSource,
+            stateSource: isRemote ? RemoteSource : "manual",
+            forceStatePublish: isRemote,
             cancellationToken);
+    }
 
     public Task<ProtectionOperationResult> DisableForExitAsync(CancellationToken cancellationToken = default) =>
         DisableCoreAsync(
             () => _inner.DisableForExitAsync(cancellationToken),
-            ExitSource,
+            protectionOffSource: ExitSource,
+            stateSource: "manual",
+            forceStatePublish: false,
             cancellationToken);
 
     public Task<ProtectionOperationResult> DisableForScheduleAsync(CancellationToken cancellationToken = default) =>
         DisableCoreAsync(
             () => _inner.DisableForScheduleAsync(cancellationToken),
-            source: null,
+            protectionOffSource: null,
+            stateSource: "schedule",
+            forceStatePublish: false,
             cancellationToken);
+
+    private async Task<ProtectionOperationResult> EnableOrReconcileCoreAsync(
+        Func<Task<ProtectionOperationResult>> operation,
+        string? overrideStateSource,
+        bool forceStatePublish)
+    {
+        var result = await operation().ConfigureAwait(false);
+        if ((result.Changed || forceStatePublish) && _protectionStates is not null)
+        {
+            await _protectionStates
+                .TryPublishAsync(result.Changed ? overrideStateSource : null, CancellationToken.None)
+                .ConfigureAwait(false);
+        }
+
+        return result;
+    }
 
     private async Task<ProtectionOperationResult> DisableCoreAsync(
         Func<Task<ProtectionOperationResult>> operation,
-        string? source,
+        string? protectionOffSource,
+        string stateSource,
+        bool forceStatePublish,
         CancellationToken cancellationToken)
     {
         var wasEnabled = await ReadEnabledAsync(cancellationToken).ConfigureAwait(false);
@@ -89,10 +135,26 @@ public sealed class CloudEventProtectionDecorator : IProtectionUseCase
         var result = await operation().ConfigureAwait(false);
 
         if (!result.Changed)
-            return result;
+        {
+            if (forceStatePublish && _protectionStates is not null)
+            {
+                await _protectionStates
+                    .TryPublishAsync(stateSource, CancellationToken.None)
+                    .ConfigureAwait(false);
+            }
 
-        if (wasEnabled && source is not null)
-            await TryReportProtectionOffAsync(source).ConfigureAwait(false);
+            return result;
+        }
+
+        if (wasEnabled && protectionOffSource is not null)
+            await TryReportProtectionOffAsync(protectionOffSource).ConfigureAwait(false);
+
+        if (_protectionStates is not null)
+        {
+            await _protectionStates
+                .TryPublishAsync(stateSource, CancellationToken.None)
+                .ConfigureAwait(false);
+        }
 
         if (wasEnabled && activeSessionId is { } sessionId && _reports is not null)
         {

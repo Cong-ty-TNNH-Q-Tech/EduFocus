@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Text.Json;
+using EduFocus.Cloud.Contracts.Commands;
 using EduFocus.Cloud.Contracts.Common;
 using EduFocus.Cloud.Contracts.Family;
 using EduFocus.Cloud.Contracts.Json;
@@ -242,12 +243,101 @@ public sealed class CloudSyncClient : ICloudSyncPort
             .ConfigureAwait(false);
     }
 
+    public async Task<CloudRemoteCommand?> PollPendingCommandAsync(
+        Uri cloudBaseUrl,
+        string desktopToken,
+        int waitSeconds,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(cloudBaseUrl);
+        ArgumentException.ThrowIfNullOrWhiteSpace(desktopToken);
+
+        var clampedWait = Math.Clamp(waitSeconds, 0, 25);
+        var timeout = TimeSpan.FromSeconds(Math.Max(15, clampedWait + 15));
+        var dto = await SendAndReadOptionalAsync<CommandDto>(
+                HttpMethod.Get,
+                BuildUri(cloudBaseUrl, $"v1/commands/pending?wait={clampedWait}"),
+                body: null,
+                desktopToken,
+                timeout,
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        if (dto is null)
+            return null;
+
+        var kind = dto.Kind switch
+        {
+            RemoteCommandKind.EnableProtection => CloudRemoteCommandKind.EnableProtection,
+            RemoteCommandKind.DisableProtection => CloudRemoteCommandKind.DisableProtection,
+            _ => throw InvalidResponse(),
+        };
+
+        return new CloudRemoteCommand(
+            dto.Id,
+            dto.TargetDeviceId,
+            dto.RequestedByDeviceId,
+            kind,
+            dto.CreatedAtUtc,
+            dto.ExpiresAtUtc,
+            dto.ServerTimeUtc);
+    }
+
+    public async Task ReportCommandResultAsync(
+        Uri cloudBaseUrl,
+        string desktopToken,
+        Guid commandId,
+        CloudRemoteCommandResult result,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(cloudBaseUrl);
+        ArgumentException.ThrowIfNullOrWhiteSpace(desktopToken);
+        ArgumentNullException.ThrowIfNull(result);
+        if (commandId == Guid.Empty)
+            throw new ArgumentException("CommandId is required.", nameof(commandId));
+
+        var outcome = result.Status switch
+        {
+            CloudRemoteCommandOutcome.Succeeded => RemoteCommandOutcome.Succeeded,
+            CloudRemoteCommandOutcome.Expired => RemoteCommandOutcome.Expired,
+            _ => RemoteCommandOutcome.Failed,
+        };
+
+        var payload = new ReportCommandResultRequest(outcome, result.Code, result.Message);
+        _ = await SendAndReadAsync<CommandDto>(
+                HttpMethod.Post,
+                BuildUri(cloudBaseUrl, $"v1/commands/{commandId:D}/result"),
+                payload,
+                desktopToken,
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
+
     private async Task<T> SendAndReadAsync<T>(
         HttpMethod method,
         Uri uri,
         object? body,
         string? desktopToken,
         CancellationToken cancellationToken)
+        where T : class =>
+        (await SendAndReadOptionalAsync<T>(
+                method,
+                uri,
+                body,
+                desktopToken,
+                RequestTimeout,
+                cancellationToken)
+            .ConfigureAwait(false))
+        ?? throw InvalidResponse();
+
+    private async Task<T?> SendAndReadOptionalAsync<T>(
+        HttpMethod method,
+        Uri uri,
+        object? body,
+        string? desktopToken,
+        TimeSpan timeout,
+        CancellationToken cancellationToken)
+        where T : class
     {
         using var request = new HttpRequestMessage(method, uri);
 
@@ -259,13 +349,16 @@ public sealed class CloudSyncClient : ICloudSyncPort
             request.Content = JsonContent.Create(body, options: ApiJson.Options);
 
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeoutCts.CancelAfter(RequestTimeout);
+        timeoutCts.CancelAfter(timeout);
 
         try
         {
             using var response = await _httpClient
                 .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token)
                 .ConfigureAwait(false);
+
+            if (response.StatusCode == HttpStatusCode.NoContent)
+                return null;
 
             return await ReadAsync<T>(response, timeoutCts.Token, cancellationToken).ConfigureAwait(false);
         }
@@ -397,6 +490,7 @@ public sealed class CloudSyncClient : ICloudSyncPort
         CloudEventTypes.BlockedAttempt => SyncEventType.BlockedAttempt,
         CloudEventTypes.ActivityEvent => SyncEventType.ActivityEvent,
         CloudEventTypes.SessionActivityReport => SyncEventType.SessionActivityReport,
+        CloudEventTypes.ProtectionState => SyncEventType.ProtectionState,
         _ => throw new ArgumentException("Unsupported cloud event type.", nameof(type)),
     };
 

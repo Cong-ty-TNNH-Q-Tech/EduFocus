@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using EduFocus.Ports.DTOs;
 using EduFocus.Ports.Inbound;
 using EduFocus.Ports.Outbound.Services;
@@ -22,6 +23,8 @@ public sealed partial class ProtectionStatusViewModel : ObservableObject
     [ObservableProperty] private string _statusText = "Đang đọc trạng thái bảo vệ...";
     [ObservableProperty] private string _warningText = string.Empty;
     [ObservableProperty] private bool _hasWarning;
+    [ObservableProperty] private string _remoteNoticeText = string.Empty;
+    [ObservableProperty] private bool _hasRemoteNotice;
     [ObservableProperty] private bool _isBusy;
 
     public string ToggleButtonText => IsEnabled ? "Tắt bảo vệ" : "Bật bảo vệ";
@@ -52,6 +55,22 @@ public sealed partial class ProtectionStatusViewModel : ObservableObject
     partial void OnIsBusyChanged(bool value) => OnPropertyChanged(nameof(IsNotBusy));
 
     public void Apply(ProtectionOperationResult result) => Apply(result.Status, result.Warnings);
+
+    public void NotifyRemoteCommandApplied(ProtectionOperationResult result, bool enabled)
+    {
+        Apply(result);
+        RemoteNoticeText = enabled
+            ? "Phụ huynh đã bật bảo vệ từ xa."
+            : "Phụ huynh đã tắt bảo vệ từ xa.";
+        HasRemoteNotice = true;
+    }
+
+    [RelayCommand]
+    private void DismissRemoteNotice()
+    {
+        HasRemoteNotice = false;
+        RemoteNoticeText = string.Empty;
+    }
 
     public void Apply(ProtectionStatus status, IReadOnlyList<string> warnings)
     {

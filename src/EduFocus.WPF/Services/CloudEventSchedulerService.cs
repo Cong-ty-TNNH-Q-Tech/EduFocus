@@ -21,6 +21,7 @@ public sealed class CloudEventSchedulerService : IDisposable
     private readonly CloudSecurityAlertProducer _security;
     private readonly CloudBlockedAttemptProducer _blockedAttempts;
     private readonly CloudSessionActivityReportProducer _sessionReports;
+    private readonly CloudProtectionStateProducer? _protectionStates;
     private readonly IProtectionUseCase _protection;
     private readonly IAppLogger _logger;
     private readonly DispatcherTimer _timer;
@@ -35,7 +36,8 @@ public sealed class CloudEventSchedulerService : IDisposable
         CloudBlockedAttemptProducer blockedAttempts,
         CloudSessionActivityReportProducer sessionReports,
         IProtectionUseCase protection,
-        IAppLogger logger)
+        IAppLogger logger,
+        CloudProtectionStateProducer? protectionStates = null)
     {
         _summaries = summaries ?? throw new ArgumentNullException(nameof(summaries));
         _security = security ?? throw new ArgumentNullException(nameof(security));
@@ -43,6 +45,7 @@ public sealed class CloudEventSchedulerService : IDisposable
         _sessionReports = sessionReports ?? throw new ArgumentNullException(nameof(sessionReports));
         _protection = protection ?? throw new ArgumentNullException(nameof(protection));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _protectionStates = protectionStates;
 
         _timer = new DispatcherTimer(DispatcherPriority.Background)
         {
@@ -117,6 +120,9 @@ public sealed class CloudEventSchedulerService : IDisposable
             {
                 if (!requireProtectionOn || await IsProtectionOnAsync())
                     await _summaries.TryPublishAsync();
+
+                if (_protectionStates is not null)
+                    await _protectionStates.TryPublishAsync();
 
                 await _security.TryScanAsync();
             });

@@ -53,6 +53,18 @@ public sealed class ServiceControlClient : IProtectionUseCase, IServiceControlCl
     public async Task<ProtectionOperationResult> EnableAsync(CancellationToken cancellationToken = default)
     {
         _authorizer?.EnsureAuthorized("enable protection");
+        if (_authorizer?.CurrentRemoteCommand is { } remote)
+        {
+            return await SendOperationAsync(
+                    new ServiceControlRequest(
+                        ServiceControlProtocol.Version,
+                        ServiceControlCommand.RemoteEnable,
+                        remote.CommandId,
+                        remote.RequestedByDeviceId),
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+
         return await SendOperationAsync(ServiceControlCommand.Enable, cancellationToken)
             .ConfigureAwait(false);
     }
@@ -60,6 +72,18 @@ public sealed class ServiceControlClient : IProtectionUseCase, IServiceControlCl
     public async Task<ProtectionOperationResult> DisableAsync(CancellationToken cancellationToken = default)
     {
         _authorizer?.EnsureAuthorized("disable protection");
+        if (_authorizer?.CurrentRemoteCommand is { } remote)
+        {
+            return await SendOperationAsync(
+                    new ServiceControlRequest(
+                        ServiceControlProtocol.Version,
+                        ServiceControlCommand.RemoteDisable,
+                        remote.CommandId,
+                        remote.RequestedByDeviceId),
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+
         return await SendOperationAsync(ServiceControlCommand.Disable, cancellationToken)
             .ConfigureAwait(false);
     }
@@ -87,17 +111,31 @@ public sealed class ServiceControlClient : IProtectionUseCase, IServiceControlCl
             .ConfigureAwait(false);
     }
 
-    private async Task<ProtectionOperationResult> SendOperationAsync(
+    private Task<ProtectionOperationResult> SendOperationAsync(
         string command,
+        CancellationToken cancellationToken) =>
+        SendOperationAsync(
+            new ServiceControlRequest(ServiceControlProtocol.Version, command),
+            cancellationToken);
+
+    private async Task<ProtectionOperationResult> SendOperationAsync(
+        ServiceControlRequest request,
         CancellationToken cancellationToken)
     {
-        var response = await SendAsync(command, cancellationToken).ConfigureAwait(false);
+        var response = await SendAsync(request, cancellationToken).ConfigureAwait(false);
         return response.Operation
             ?? throw ProtocolError("Dịch vụ bảo vệ không trả về kết quả thao tác.");
     }
 
-    private async Task<ServiceControlResponse> SendAsync(
+    private Task<ServiceControlResponse> SendAsync(
         string command,
+        CancellationToken cancellationToken) =>
+        SendAsync(
+            new ServiceControlRequest(ServiceControlProtocol.Version, command),
+            cancellationToken);
+
+    private async Task<ServiceControlResponse> SendAsync(
+        ServiceControlRequest request,
         CancellationToken cancellationToken)
     {
         using var pipe = new NamedPipeClientStream(
@@ -138,7 +176,6 @@ public sealed class ServiceControlClient : IProtectionUseCase, IServiceControlCl
 
         try
         {
-            var request = new ServiceControlRequest(ServiceControlProtocol.Version, command);
             var payload = JsonSerializer.SerializeToUtf8Bytes(request, ServiceControlFraming.JsonOptions);
             await ServiceControlFraming.WriteAsync(pipe, payload, requestTimeout.Token).ConfigureAwait(false);
 
@@ -160,7 +197,7 @@ public sealed class ServiceControlClient : IProtectionUseCase, IServiceControlCl
                     "Phiên bản giao thức của dịch vụ bảo vệ không tương thích.");
 
             if (!response.Ok)
-                throw MapFailure(response, command);
+                throw MapFailure(response, request.Command);
 
             return response;
         }
@@ -216,6 +253,7 @@ public sealed class ServiceControlClient : IProtectionUseCase, IServiceControlCl
                 command is ServiceControlCommand.Disable
                     or ServiceControlCommand.DisableForExit
                     or ServiceControlCommand.DisableForSchedule
+                    or ServiceControlCommand.RemoteDisable
                     ? "remove"
                     : "apply",
                 message),

@@ -208,6 +208,35 @@
                               Padding="4,0,4,4">
                     <StackPanel MaxWidth="1060">
 
+                        <!-- Student transparency banner for remote parent commands (#148) -->
+                        <Border Background="{StaticResource TealSoftBrush}"
+                                BorderBrush="{StaticResource TealBrush}"
+                                BorderThickness="1"
+                                CornerRadius="14"
+                                Padding="16,12"
+                                Margin="0,0,0,14"
+                                Visibility="{Binding Protection.HasRemoteNotice, Converter={StaticResource BoolToVisibility}}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0"
+                                           Text="{Binding Protection.RemoteNoticeText}"
+                                           FontSize="13.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{StaticResource TextPrimaryBrush}"
+                                           VerticalAlignment="Center"
+                                           TextWrapping="Wrap" />
+                                <Button Grid.Column="1"
+                                        Content="Đã hiểu"
+                                        Style="{StaticResource SecondaryButton}"
+                                        Padding="12,5"
+                                        Margin="12,0,0,0"
+                                        Command="{Binding Protection.DismissRemoteNoticeCommand}" />
+                            </Grid>
+                        </Border>
+
                         <!-- Hero: protection status -->
                         <Border CornerRadius="24" Padding="32,28" Margin="0,0,0,18" ClipToBounds="True">
                             <Border.Style>

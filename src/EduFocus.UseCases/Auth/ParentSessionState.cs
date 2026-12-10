@@ -13,6 +13,7 @@ public sealed class ParentSessionState : IParentAuthorizer
 
     private readonly TimeProvider _timeProvider;
     private readonly object _gate = new();
+    private readonly AsyncLocal<RemoteCommandAuthorization?> _remoteCommand = new();
     private bool _isAuthenticated;
     private long? _lastActivityTimestamp;
     private int _activeScopeCount;
@@ -37,6 +38,8 @@ public sealed class ParentSessionState : IParentAuthorizer
         }
     }
 
+    public RemoteCommandAuthorization? CurrentRemoteCommand => _remoteCommand.Value;
+
     public void Authenticate()
     {
         lock (_gate)
@@ -49,6 +52,9 @@ public sealed class ParentSessionState : IParentAuthorizer
 
     public void EnsureAuthorized(string operation)
     {
+        if (_remoteCommand.Value is not null)
+            return;
+
         lock (_gate)
         {
             var now = NowTimestamp();
@@ -87,6 +93,16 @@ public sealed class ParentSessionState : IParentAuthorizer
             _activeScopeCount++;
             return new ActiveScope(this, _generation);
         }
+    }
+
+    public IDisposable BeginRemoteCommand(Guid commandId, Guid requestedByDeviceId)
+    {
+        if (commandId == Guid.Empty)
+            throw new ArgumentException("CommandId cannot be empty.", nameof(commandId));
+        if (requestedByDeviceId == Guid.Empty)
+            throw new ArgumentException("RequestedByDeviceId cannot be empty.", nameof(requestedByDeviceId));
+
+        return new RemoteScope(this, new RemoteCommandAuthorization(commandId, requestedByDeviceId));
     }
 
     public void Lock()
@@ -152,6 +168,28 @@ public sealed class ParentSessionState : IParentAuthorizer
             if (Interlocked.Exchange(ref _disposed, 1) == 0)
             {
                 _parent.EndScope(_generation);
+            }
+        }
+    }
+
+    private sealed class RemoteScope : IDisposable
+    {
+        private readonly ParentSessionState _owner;
+        private readonly RemoteCommandAuthorization? _previous;
+        private int _disposed;
+
+        public RemoteScope(ParentSessionState owner, RemoteCommandAuthorization authorization)
+        {
+            _owner = owner;
+            _previous = _owner._remoteCommand.Value;
+            _owner._remoteCommand.Value = authorization;
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+            {
+                _owner._remoteCommand.Value = _previous;
             }
         }
     }

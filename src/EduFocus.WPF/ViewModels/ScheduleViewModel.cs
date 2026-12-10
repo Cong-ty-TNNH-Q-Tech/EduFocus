@@ -346,9 +346,12 @@ public sealed partial class ScheduleViewModel : ObservableObject
         }
 
         ScheduleStatusText = overview.ProtectionEnabled
-            ? overview.ProtectionSource == ProtectionSource.Manual
-                ? "Ngoài khung giờ. Bảo vệ đang bật thủ công."
-                : "Ngoài khung giờ. Bảo vệ đang bật."
+            ? overview.ProtectionSource switch
+            {
+                ProtectionSource.Manual => "Ngoài khung giờ. Bảo vệ đang bật thủ công.",
+                ProtectionSource.Remote => "Ngoài khung giờ. Bảo vệ đang bật từ xa.",
+                _ => "Ngoài khung giờ. Bảo vệ đang bật.",
+            }
             : "Ngoài khung giờ. Bảo vệ sẽ tự bật khi đến khung giờ tiếp theo.";
     }
 

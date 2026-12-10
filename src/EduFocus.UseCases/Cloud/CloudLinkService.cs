@@ -30,6 +30,8 @@ public sealed class CloudLinkService : ICloudLinkUseCase
     private readonly ICorrelationContext _correlation;
     private readonly IAppLogger _logger;
     private readonly TimeProvider _timeProvider;
+    private readonly ICloudExecutedCommandRepository? _executedCommands;
+    private readonly Action? _onLinkChanged;
 
     // LAN demos use http://<lan-ip>:8080; release builds must stay on TLS.
     private static bool AllowInsecureDevelopmentEndpoints =>
@@ -47,7 +49,9 @@ public sealed class CloudLinkService : ICloudLinkUseCase
         IAuditLogRepository auditLogs,
         ICorrelationContext correlation,
         IAppLogger logger,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        ICloudExecutedCommandRepository? executedCommands = null,
+        Action? onLinkChanged = null)
     {
         _links = links ?? throw new ArgumentNullException(nameof(links));
         _outbox = outbox ?? throw new ArgumentNullException(nameof(outbox));
@@ -57,6 +61,8 @@ public sealed class CloudLinkService : ICloudLinkUseCase
         _correlation = correlation ?? throw new ArgumentNullException(nameof(correlation));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
+        _executedCommands = executedCommands;
+        _onLinkChanged = onLinkChanged;
     }
 
     public async Task<CloudLinkStatusSnapshot> GetStatusAsync(CancellationToken cancellationToken = default)
@@ -430,6 +436,7 @@ public sealed class CloudLinkService : ICloudLinkUseCase
                         link.RecordSync(firstSync, now);
 
                     await _links.UpdateAsync(link, cancellationToken).ConfigureAwait(false);
+                    _onLinkChanged?.Invoke();
                     await WriteAuditAsync(
                             AuditActor.Parent,
                             AuditEventType.CloudLinkEnabled,
@@ -610,6 +617,11 @@ public sealed class CloudLinkService : ICloudLinkUseCase
         if (removed > 0)
         {
             _logger.Info(LogCategories.Cloud, $"Cloud outbox cleared with {removed} event(s).");
+        }
+
+        if (_executedCommands is not null)
+        {
+            await _executedCommands.ClearAsync(cancellationToken).ConfigureAwait(false);
         }
     }
 

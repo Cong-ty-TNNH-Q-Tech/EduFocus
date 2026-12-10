@@ -93,6 +93,34 @@ public sealed class TrayIconService : IDisposable
         }
     }
 
+    public void NotifyRemoteProtectionChanged(bool enabled)
+    {
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher is not null && !dispatcher.CheckAccess())
+        {
+            _ = dispatcher.InvokeAsync(() => NotifyRemoteProtectionChanged(enabled));
+            return;
+        }
+
+        if (_icon is null)
+            return;
+
+        try
+        {
+            _icon.ShowBalloonTip(
+                5000,
+                "EduFocus — Điều khiển từ xa",
+                enabled
+                    ? "Phụ huynh đã bật bảo vệ từ xa."
+                    : "Phụ huynh đã tắt bảo vệ từ xa.",
+                ToolTipIcon.Info);
+        }
+        catch (Exception ex)
+        {
+            _logger.Error(LogCategories.UI, "Could not show the remote protection tray notification.", ex);
+        }
+    }
+
     public void Dispose()
     {
         _protection.TrayStateChanged -= OnTrayStateChanged;

@@ -12,8 +12,11 @@ namespace EduFocus.Service.Control;
 public sealed class ServiceRequestAuthorizer : IParentAuthorizer
 {
     private readonly AsyncLocal<int> _scopeDepth = new();
+    private readonly AsyncLocal<RemoteCommandAuthorization?> _remoteCommand = new();
 
     public bool IsAuthenticated => _scopeDepth.Value > 0;
+
+    public RemoteCommandAuthorization? CurrentRemoteCommand => _remoteCommand.Value;
 
     public void EnsureAuthorized(string operation)
     {
@@ -29,17 +32,30 @@ public sealed class ServiceRequestAuthorizer : IParentAuthorizer
     {
     }
 
-    public IDisposable BeginAuthorizedCommand() => new Scope(this);
+    public IDisposable BeginAuthorizedCommand() => new Scope(this, remote: null);
+
+    public IDisposable BeginRemoteCommand(Guid commandId, Guid requestedByDeviceId)
+    {
+        if (commandId == Guid.Empty)
+            throw new ArgumentException("CommandId cannot be empty.", nameof(commandId));
+        if (requestedByDeviceId == Guid.Empty)
+            throw new ArgumentException("RequestedByDeviceId cannot be empty.", nameof(requestedByDeviceId));
+
+        return new Scope(this, new RemoteCommandAuthorization(commandId, requestedByDeviceId));
+    }
 
     private sealed class Scope : IDisposable
     {
         private readonly ServiceRequestAuthorizer _owner;
+        private readonly RemoteCommandAuthorization? _previousRemote;
         private bool _disposed;
 
-        public Scope(ServiceRequestAuthorizer owner)
+        public Scope(ServiceRequestAuthorizer owner, RemoteCommandAuthorization? remote)
         {
             _owner = owner;
+            _previousRemote = _owner._remoteCommand.Value;
             _owner._scopeDepth.Value++;
+            _owner._remoteCommand.Value = remote ?? _previousRemote;
         }
 
         public void Dispose()
@@ -48,6 +64,7 @@ public sealed class ServiceRequestAuthorizer : IParentAuthorizer
                 return;
 
             _disposed = true;
+            _owner._remoteCommand.Value = _previousRemote;
             _owner._scopeDepth.Value--;
         }
     }

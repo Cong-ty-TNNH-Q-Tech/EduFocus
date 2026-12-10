@@ -103,6 +103,16 @@ public sealed class ServiceCommandHandler : IServiceControlHandler
                     return Success(await RunAuthorizedAsync(
                         () => _protection.ReloadRulesAsync(cancellationToken)));
 
+                case ServiceControlCommand.RemoteEnable:
+                    return await HandleRemoteAsync(
+                        request,
+                        () => _protection.EnableAsync(cancellationToken));
+
+                case ServiceControlCommand.RemoteDisable:
+                    return await HandleRemoteAsync(
+                        request,
+                        () => _protection.DisableAsync(cancellationToken));
+
                 default:
                     return ServiceControlResponse.Failure(
                         ServiceControlErrorCode.UnknownCommand,
@@ -146,6 +156,24 @@ public sealed class ServiceCommandHandler : IServiceControlHandler
     {
         using var scope = _authorizer.BeginAuthorizedCommand();
         return await operation().ConfigureAwait(false);
+    }
+
+    private async Task<ServiceControlResponse> HandleRemoteAsync(
+        ServiceControlRequest request,
+        Func<Task<ProtectionOperationResult>> operation)
+    {
+        if (request.CommandId is not { } commandId
+            || commandId == Guid.Empty
+            || request.RequestedByDeviceId is not { } requestedByDeviceId
+            || requestedByDeviceId == Guid.Empty)
+        {
+            return ServiceControlResponse.Failure(
+                ServiceControlErrorCode.Unauthorized,
+                UnauthorizedMessage);
+        }
+
+        using var scope = _authorizer.BeginRemoteCommand(commandId, requestedByDeviceId);
+        return Success(await operation().ConfigureAwait(false));
     }
 
     private async Task<ProtectionServiceInfo> BuildServiceInfoAsync(CancellationToken cancellationToken)
