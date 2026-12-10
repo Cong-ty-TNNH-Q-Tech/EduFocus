@@ -37,7 +37,7 @@
                                FontSize="17"
                                FontAttributes="Bold"
                                TextColor="White" />
-                        <Label Text="Ứng dụng chỉ nhận thông báo đẩy và báo cáo tổng hợp từ máy tính đã được phụ huynh ghép nối. Không điều khiển từ xa việc bảo vệ của máy học sinh."
+                        <Label Text="Ứng dụng nhận thông báo đẩy, báo cáo tổng hợp và cho phép phụ huynh bật/tắt bảo vệ từ xa trên máy tính đã ghép nối (yêu cầu xác thực sinh trắc học hoặc khóa màn hình khi tắt; không gửi hay lưu mã PIN trên cloud)."
                                FontSize="13"
                                LineHeight="1.4"
                                TextColor="#D9FFFFFF" />

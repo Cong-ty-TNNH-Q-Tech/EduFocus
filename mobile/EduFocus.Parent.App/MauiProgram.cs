@@ -47,11 +47,13 @@ public static class MauiProgram
         builder.Services.AddSingleton<SessionExpiryService>();
         builder.Services.AddSingleton<IParentDataService, ParentDataService>();
         builder.Services.AddSingleton<IFamilyAdminService, FamilyAdminService>();
+        builder.Services.AddSingleton<IRemoteProtectionAuthService, AndroidRemoteProtectionAuthService>();
         builder.Services.AddSingleton(sp => new OverviewViewModel(
             sp.GetRequiredService<IParentDataService>(),
             sp.GetRequiredService<ParentDataCache>(),
             sp.GetRequiredService<AppState>(),
-            sp.GetRequiredService<SessionExpiryService>()));
+            sp.GetRequiredService<SessionExpiryService>(),
+            protectionAuth: sp.GetRequiredService<IRemoteProtectionAuthService>()));
         builder.Services.AddSingleton(sp => new ReportsViewModel(
             sp.GetRequiredService<IParentDataService>(),
             sp.GetRequiredService<ParentDataCache>(),

@@ -89,6 +89,176 @@
                                    HorizontalOptions="Center"
                                    Margin="0,8" />
 
+                <Border IsVisible="{Binding HasProtectionCard}"
+                        Style="{StaticResource CardBorder}"
+                        AutomationId="ProtectionControlCard"
+                        SemanticProperties.Description="{Binding ProtectionAccessibilityDescription}">
+                    <VerticalStackLayout Spacing="14">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                            <Border Style="{StaticResource IconBadge}"
+                                    WidthRequest="40"
+                                    HeightRequest="40"
+                                    StrokeShape="RoundRectangle 13"
+                                    BackgroundColor="{AppThemeBinding Light={StaticResource PrimarySoft}, Dark={StaticResource PrimarySoftDark}}">
+                                <Image Source="icon_shield.png" WidthRequest="20" HeightRequest="20"
+                                       Aspect="AspectFit" HorizontalOptions="Center" VerticalOptions="Center">
+                                    <Image.Behaviors>
+                                        <toolkit:IconTintColorBehavior TintColor="{AppThemeBinding Light={StaticResource Primary}, Dark=#5EEAD4}" />
+                                    </Image.Behaviors>
+                                </Image>
+                            </Border>
+
+                            <VerticalStackLayout Grid.Column="1" Spacing="2" VerticalOptions="Center">
+                                <Label Text="BẢO VỆ MÁY TÍNH"
+                                       Style="{StaticResource EyebrowLabel}"
+                                       SemanticProperties.HeadingLevel="Level2" />
+                                <Label Text="{Binding DesktopDisplayName}"
+                                       Style="{StaticResource CardTitleLabel}"
+                                       LineBreakMode="TailTruncation" />
+                            </VerticalStackLayout>
+
+                            <Border Grid.Column="2"
+                                    Style="{StaticResource PillBorder}"
+                                    VerticalOptions="Start"
+                                    Padding="11,6"
+                                    BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceAltLight}, Dark={StaticResource SurfaceAltDark}}">
+                                <Border.Triggers>
+                                    <DataTrigger TargetType="Border" Binding="{Binding IsProtectionActive}" Value="True">
+                                        <Setter Property="BackgroundColor"
+                                                Value="{AppThemeBinding Light={StaticResource SuccessSoft}, Dark={StaticResource SuccessSoftDark}}" />
+                                    </DataTrigger>
+                                    <DataTrigger TargetType="Border" Binding="{Binding IsProtectionOff}" Value="True">
+                                        <Setter Property="BackgroundColor"
+                                                Value="{AppThemeBinding Light={StaticResource AmberSoft}, Dark={StaticResource AmberSoftDark}}" />
+                                    </DataTrigger>
+                                </Border.Triggers>
+                                <Label Text="{Binding ProtectionStatusText}"
+                                       Style="{StaticResource PillLabel}"
+                                       AutomationId="ProtectionStatusBadge"
+                                       SemanticProperties.Description="{Binding ProtectionStatusText}"
+                                       TextColor="{AppThemeBinding Light={StaticResource TextSecondaryLight}, Dark={StaticResource TextSecondaryDark}}">
+                                    <Label.Triggers>
+                                        <DataTrigger TargetType="Label" Binding="{Binding IsProtectionActive}" Value="True">
+                                            <Setter Property="TextColor"
+                                                    Value="{AppThemeBinding Light={StaticResource Success}, Dark=#6EE7B7}" />
+                                        </DataTrigger>
+                                        <DataTrigger TargetType="Label" Binding="{Binding IsProtectionOff}" Value="True">
+                                            <Setter Property="TextColor"
+                                                    Value="{AppThemeBinding Light={StaticResource Amber}, Dark=#FCD34D}" />
+                                        </DataTrigger>
+                                    </Label.Triggers>
+                                </Label>
+                            </Border>
+                        </Grid>
+
+                        <Border Style="{StaticResource SoftCardBorder}" Padding="13,11">
+                            <VerticalStackLayout Spacing="6">
+                                <Label Text="{Binding ProtectionSourceText}"
+                                       Style="{StaticResource BodyLabel}"
+                                       FontAttributes="Bold"
+                                       TextColor="{AppThemeBinding Light={StaticResource TextLight}, Dark={StaticResource TextDark}}" />
+                                <HorizontalStackLayout Spacing="7">
+                                    <BoxView WidthRequest="8"
+                                             HeightRequest="8"
+                                             CornerRadius="4"
+                                             VerticalOptions="Center"
+                                             Color="{AppThemeBinding Light={StaticResource Amber}, Dark=#FCD34D}">
+                                        <BoxView.Triggers>
+                                            <DataTrigger TargetType="BoxView" Binding="{Binding IsDesktopOnline}" Value="True">
+                                                <Setter Property="Color"
+                                                        Value="{AppThemeBinding Light={StaticResource Success}, Dark=#34D399}" />
+                                            </DataTrigger>
+                                        </BoxView.Triggers>
+                                    </BoxView>
+                                    <Label Text="{Binding DesktopPresenceText}"
+                                           Style="{StaticResource CaptionLabel}"
+                                           AutomationId="DesktopPresenceLabel"
+                                           SemanticProperties.Description="{Binding DesktopPresenceText}" />
+                                </HorizontalStackLayout>
+                                <Label Text="{Binding ProtectionUpdatedText}"
+                                       Style="{StaticResource CaptionLabel}" />
+                            </VerticalStackLayout>
+                        </Border>
+
+                        <HorizontalStackLayout Spacing="10"
+                                               IsVisible="{Binding HasCommandStatus}">
+                            <ActivityIndicator IsRunning="{Binding IsCommandInFlight}"
+                                               WidthRequest="18"
+                                               HeightRequest="18"
+                                               VerticalOptions="Center" />
+                            <Label Text="{Binding CommandStatusMessage}"
+                                   Style="{StaticResource BodyLabel}"
+                                   VerticalOptions="Center" />
+                        </HorizontalStackLayout>
+
+                        <Border IsVisible="{Binding HasCommandSuccess}"
+                                StrokeThickness="0"
+                                StrokeShape="RoundRectangle 14"
+                                Padding="12,10"
+                                BackgroundColor="{AppThemeBinding Light={StaticResource SuccessSoft}, Dark={StaticResource SuccessSoftDark}}">
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                <Image Source="icon_check_circle.png" WidthRequest="16" HeightRequest="16"
+                                       Aspect="AspectFit" VerticalOptions="Center">
+                                    <Image.Behaviors>
+                                        <toolkit:IconTintColorBehavior TintColor="{AppThemeBinding Light={StaticResource Success}, Dark=#6EE7B7}" />
+                                    </Image.Behaviors>
+                                </Image>
+                                <Label Grid.Column="1"
+                                       Text="{Binding CommandSuccessMessage}"
+                                       FontSize="12.5"
+                                       FontAttributes="Bold"
+                                       TextColor="{AppThemeBinding Light=#065F46, Dark=#A7F3D0}"
+                                       VerticalOptions="Center" />
+                            </Grid>
+                        </Border>
+
+                        <Border IsVisible="{Binding HasCommandError}"
+                                StrokeThickness="0"
+                                StrokeShape="RoundRectangle 14"
+                                Padding="12,10"
+                                BackgroundColor="{AppThemeBinding Light={StaticResource DangerSoft}, Dark={StaticResource DangerSoftDark}}">
+                            <VerticalStackLayout Spacing="10">
+                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                    <Image Source="icon_alert.png" WidthRequest="16" HeightRequest="16"
+                                           Aspect="AspectFit" VerticalOptions="Start" Margin="0,2,0,0">
+                                        <Image.Behaviors>
+                                            <toolkit:IconTintColorBehavior TintColor="{AppThemeBinding Light={StaticResource Danger}, Dark=#FCA5A5}" />
+                                        </Image.Behaviors>
+                                    </Image>
+                                    <Label Grid.Column="1"
+                                           Text="{Binding CommandErrorMessage}"
+                                           FontSize="12.5"
+                                           LineHeight="1.35"
+                                           TextColor="{AppThemeBinding Light=#991B1B, Dark=#FECACA}" />
+                                </Grid>
+                                <Button Text="Thử lại"
+                                        IsVisible="{Binding CanRetryCommand}"
+                                        Command="{Binding RetryProtectionCommand}"
+                                        Style="{StaticResource SecondaryButton}"
+                                        AutomationId="RetryProtectionCommandButton"
+                                        SemanticProperties.Description="Thử gửi lại lệnh bảo vệ từ xa"
+                                        HeightRequest="38"
+                                        HorizontalOptions="Start"
+                                        Padding="14,0" />
+                            </VerticalStackLayout>
+                        </Border>
+
+                        <Button Text="{Binding ToggleButtonText}"
+                                Command="{Binding ToggleProtectionCommand}"
+                                IsEnabled="{Binding CanSendProtectionCommand}"
+                                Style="{StaticResource PrimaryButton}"
+                                AutomationId="ToggleProtectionButton"
+                                SemanticProperties.Description="{Binding ToggleButtonAccessibilityDescription}">
+                            <Button.Triggers>
+                                <DataTrigger TargetType="Button" Binding="{Binding IsToggleTargetDisable}" Value="True">
+                                    <Setter Property="BackgroundColor"
+                                            Value="{AppThemeBinding Light={StaticResource Danger}, Dark=#B91C1C}" />
+                                </DataTrigger>
+                            </Button.Triggers>
+                        </Button>
+                    </VerticalStackLayout>
+                </Border>
+
                 <Border Style="{StaticResource HeroBorder}">
                     <VerticalStackLayout Spacing="16">
                         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
