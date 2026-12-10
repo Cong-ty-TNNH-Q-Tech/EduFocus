@@ -157,6 +157,15 @@ public static class DeviceEndpoints
                 .ExecuteUpdateAsync(
                     setters => setters.SetProperty(s => s.ExpiresAtUtc, now),
                     cancellationToken);
+            await db.Commands
+                .Where(c => c.DesktopDeviceId == target.Id
+                    && (c.Status == RemoteCommandStatus.Pending || c.Status == RemoteCommandStatus.Delivered))
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(c => c.Status, RemoteCommandStatus.Cancelled)
+                        .SetProperty(c => c.CompletedAtUtc, now)
+                        .SetProperty(c => c.ResultCode, "device_revoked"),
+                    cancellationToken);
 
             db.CloudAuditLogs.Add(CloudAudit.Create(
                 familyId,

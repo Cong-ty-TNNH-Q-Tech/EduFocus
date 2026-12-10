@@ -1,0 +1,554 @@
+using System.Text.Json;
+using EduFocus.Cloud.Api.Auth;
+using EduFocus.Cloud.Api.Common;
+using EduFocus.Cloud.Api.RateLimiting;
+using EduFocus.Cloud.Contracts.Commands;
+using EduFocus.Cloud.Contracts.Json;
+using EduFocus.Cloud.Data;
+using EduFocus.Cloud.Data.Entities;
+using Microsoft.EntityFrameworkCore;
+using ContractCommandKind = EduFocus.Cloud.Contracts.Commands.RemoteCommandKind;
+using ContractCommandOutcome = EduFocus.Cloud.Contracts.Commands.RemoteCommandOutcome;
+using ContractCommandStatus = EduFocus.Cloud.Contracts.Commands.RemoteCommandStatus;
+using EntityCommandKind = EduFocus.Cloud.Data.Entities.RemoteCommandKind;
+using EntityCommandStatus = EduFocus.Cloud.Data.Entities.RemoteCommandStatus;
+
+namespace EduFocus.Cloud.Api.Commands;
+
+public static class CommandEndpoints
+{
+    public const int CommandTtlMinutes = 5;
+    public const int MaxWaitSeconds = 25;
+    public const int MaxResultCodeLength = 64;
+    public const int MaxResultMessageLength = 256;
+
+    public static IEndpointRouteBuilder MapCommandEndpoints(this IEndpointRouteBuilder endpoints)
+    {
+        var group = endpoints.MapGroup("/commands");
+
+        group.MapPost("/", CreateCommandAsync)
+            .RequireAuthorization(AuthorizationPolicies.Control)
+            .RequireRateLimiting(RateLimitPolicies.Token);
+
+        group.MapGet("/pending", GetPendingAsync)
+            .RequireAuthorization(AuthorizationPolicies.Control)
+            .RequireRateLimiting(RateLimitPolicies.Token);
+
+        group.MapPost("/{commandId:guid}/result", ReportResultAsync)
+            .RequireAuthorization(AuthorizationPolicies.Control)
+            .RequireRateLimiting(RateLimitPolicies.Token);
+
+        group.MapGet("/{commandId:guid}", GetCommandAsync)
+            .RequireAuthorization(AuthorizationPolicies.Read)
+            .RequireRateLimiting(RateLimitPolicies.Token);
+
+        return endpoints;
+    }
+
+    private static async Task<IResult> CreateCommandAsync(
+        HttpContext httpContext,
+        CloudDbContext db,
+        CommandCreateRateLimiter commandRateLimiter,
+        CommandWaitRegistry waitRegistry,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        if (httpContext.User.DeviceKind() != DeviceKind.Mobile)
+        {
+            return ApiResults.Forbidden("Chỉ thiết bị phụ huynh mới được gửi lệnh điều khiển từ xa.");
+        }
+
+        if (commandRateLimiter.TryAcquireOrReject(httpContext) is { } rejected)
+        {
+            return rejected;
+        }
+
+        if (!httpContext.Request.HasJsonContentType())
+        {
+            return ApiResults.Error(
+                StatusCodes.Status415UnsupportedMediaType,
+                "unsupported_media_type",
+                "Định dạng nội dung không được hỗ trợ.");
+        }
+
+        CreateCommandRequest? request;
+        try
+        {
+            request = await httpContext.Request.ReadFromJsonAsync<CreateCommandRequest>(
+                ApiJson.Options, cancellationToken);
+        }
+        catch (Exception exception) when (exception is JsonException or BadHttpRequestException)
+        {
+            return ApiResults.InvalidRequest("Body không đúng định dạng JSON.");
+        }
+
+        if (request is null
+            || !Enum.IsDefined(request.Kind)
+            || request.TargetDeviceId == Guid.Empty)
+        {
+            return ApiResults.InvalidRequest("Lệnh điều khiển không hợp lệ.");
+        }
+
+        var familyId = httpContext.User.FamilyId();
+        var mobileDeviceId = httpContext.User.DeviceId();
+
+        var family = await db.Families
+            .AsNoTracking()
+            .FirstOrDefaultAsync(f => f.Id == familyId, cancellationToken);
+        if (family is null || family.DeletedAtUtc is not null)
+        {
+            return ApiResults.NotFound();
+        }
+
+        var desktop = await db.Devices
+            .AsNoTracking()
+            .FirstOrDefaultAsync(
+                d => d.Id == request.TargetDeviceId
+                    && d.FamilyId == familyId
+                    && d.Kind == DeviceKind.Desktop
+                    && d.RevokedAtUtc == null,
+                cancellationToken);
+        if (desktop is null)
+        {
+            return ApiResults.NotFound();
+        }
+
+        var now = timeProvider.GetUtcNow();
+        RemoteCommand command;
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        try
+        {
+            var active = await db.Commands
+                .Where(c => c.DesktopDeviceId == desktop.Id
+                    && (c.Status == EntityCommandStatus.Pending
+                        || c.Status == EntityCommandStatus.Delivered))
+                .ToListAsync(cancellationToken);
+
+            foreach (var existing in active)
+            {
+                if (existing.ExpiresAtUtc <= now)
+                {
+                    MarkExpired(db, existing, now);
+                }
+                else if (existing.Status == EntityCommandStatus.Delivered || !request.ReplacePending)
+                {
+                    await transaction.RollbackAsync(cancellationToken);
+                    return CommandPendingConflict();
+                }
+                else
+                {
+                    existing.Status = EntityCommandStatus.Cancelled;
+                    existing.CompletedAtUtc = now;
+                    existing.ResultCode = "superseded";
+                    db.CloudAuditLogs.Add(CloudAudit.Create(
+                        familyId,
+                        mobileDeviceId,
+                        "CommandExpired",
+                        now,
+                        new
+                        {
+                            commandId = existing.Id,
+                            desktopDeviceId = desktop.Id,
+                            kind = WireName(existing.Kind),
+                            reason = "superseded",
+                        }));
+                }
+            }
+
+            if (active.Count > 0)
+            {
+                await db.SaveChangesAsync(cancellationToken);
+            }
+
+            command = new RemoteCommand
+            {
+                Id = Guid.NewGuid(),
+                FamilyId = familyId,
+                DesktopDeviceId = desktop.Id,
+                RequestedByDeviceId = mobileDeviceId,
+                Kind = MapKind(request.Kind),
+                Status = EntityCommandStatus.Pending,
+                CreatedAtUtc = now,
+                ExpiresAtUtc = now.AddMinutes(CommandTtlMinutes),
+            };
+            db.Commands.Add(command);
+            db.CloudAuditLogs.Add(CloudAudit.Create(
+                familyId,
+                mobileDeviceId,
+                "CommandCreated",
+                now,
+                new
+                {
+                    commandId = command.Id,
+                    desktopDeviceId = desktop.Id,
+                    kind = WireName(command.Kind),
+                    expiresAtUtc = command.ExpiresAtUtc,
+                }));
+
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return CommandPendingConflict();
+        }
+
+        waitRegistry.Notify(desktop.Id);
+        return Results.Created($"/v1/commands/{command.Id}", ToDto(command, now));
+    }
+
+    private static async Task<IResult> GetPendingAsync(
+        int? wait,
+        HttpContext httpContext,
+        CloudDbContext db,
+        CommandWaitRegistry waitRegistry,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        if (httpContext.User.DeviceKind() != DeviceKind.Desktop)
+        {
+            return ApiResults.Forbidden("Chỉ máy tính đã ghép nối mới được nhận lệnh điều khiển.");
+        }
+
+        var waitSeconds = wait ?? 0;
+        if (waitSeconds is < 0 or > MaxWaitSeconds)
+        {
+            return ApiResults.InvalidRequest($"Tham số wait phải nằm trong khoảng 0–{MaxWaitSeconds} giây.");
+        }
+
+        var familyId = httpContext.User.FamilyId();
+        var desktopDeviceId = httpContext.User.DeviceId();
+
+        var family = await db.Families
+            .AsNoTracking()
+            .FirstOrDefaultAsync(f => f.Id == familyId, cancellationToken);
+        if (family is null || family.DeletedAtUtc is not null)
+        {
+            return ApiResults.NotFound();
+        }
+
+        var delivered = await TryDeliverNextAsync(
+            db, familyId, desktopDeviceId, timeProvider.GetUtcNow(), cancellationToken);
+        if (delivered is not null)
+        {
+            return Results.Ok(delivered);
+        }
+
+        if (waitSeconds > 0)
+        {
+            var signaled = await waitRegistry.WaitAsync(
+                desktopDeviceId,
+                TimeSpan.FromSeconds(waitSeconds),
+                cancellationToken);
+            if (signaled)
+            {
+                db.ChangeTracker.Clear();
+                delivered = await TryDeliverNextAsync(
+                    db, familyId, desktopDeviceId, timeProvider.GetUtcNow(), cancellationToken);
+                if (delivered is not null)
+                {
+                    return Results.Ok(delivered);
+                }
+            }
+        }
+
+        return Results.NoContent();
+    }
+
+    private static async Task<CommandDto?> TryDeliverNextAsync(
+        CloudDbContext db,
+        Guid familyId,
+        Guid desktopDeviceId,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+        var active = await db.Commands
+            .Where(c => c.FamilyId == familyId
+                && c.DesktopDeviceId == desktopDeviceId
+                && (c.Status == EntityCommandStatus.Pending
+                    || c.Status == EntityCommandStatus.Delivered))
+            .OrderBy(c => c.CreatedAtUtc)
+            .ToListAsync(cancellationToken);
+
+        if (active.Count == 0)
+        {
+            await transaction.CommitAsync(cancellationToken);
+            return null;
+        }
+
+        RemoteCommand? chosen = null;
+        var mutated = false;
+
+        foreach (var candidate in active)
+        {
+            if (candidate.ExpiresAtUtc <= now)
+            {
+                MarkExpired(db, candidate, now);
+                mutated = true;
+                continue;
+            }
+
+            chosen ??= candidate;
+        }
+
+        if (chosen is not null && chosen.Status == EntityCommandStatus.Pending)
+        {
+            chosen.Status = EntityCommandStatus.Delivered;
+            chosen.DeliveredAtUtc = now;
+            db.CloudAuditLogs.Add(CloudAudit.Create(
+                familyId,
+                desktopDeviceId,
+                "CommandDelivered",
+                now,
+                new
+                {
+                    commandId = chosen.Id,
+                    desktopDeviceId,
+                    kind = WireName(chosen.Kind),
+                }));
+            mutated = true;
+        }
+
+        if (mutated)
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        return chosen is null ? null : ToDto(chosen, now);
+    }
+
+    private static async Task<IResult> ReportResultAsync(
+        Guid commandId,
+        HttpContext httpContext,
+        CloudDbContext db,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        if (httpContext.User.DeviceKind() != DeviceKind.Desktop)
+        {
+            return ApiResults.Forbidden("Chỉ máy tính đã ghép nối mới được báo cáo kết quả lệnh.");
+        }
+
+        if (!httpContext.Request.HasJsonContentType())
+        {
+            return ApiResults.Error(
+                StatusCodes.Status415UnsupportedMediaType,
+                "unsupported_media_type",
+                "Định dạng nội dung không được hỗ trợ.");
+        }
+
+        ReportCommandResultRequest? request;
+        try
+        {
+            request = await httpContext.Request.ReadFromJsonAsync<ReportCommandResultRequest>(
+                ApiJson.Options, cancellationToken);
+        }
+        catch (Exception exception) when (exception is JsonException or BadHttpRequestException)
+        {
+            return ApiResults.InvalidRequest("Body không đúng định dạng JSON.");
+        }
+
+        if (request is null || !Enum.IsDefined(request.Status))
+        {
+            return ApiResults.InvalidRequest("Kết quả lệnh không hợp lệ.");
+        }
+
+        var code = string.IsNullOrWhiteSpace(request.Code) ? null : request.Code.Trim();
+        if (code is not null && (code.Length > MaxResultCodeLength || code.Any(char.IsControl)))
+        {
+            return ApiResults.InvalidRequest("Mã kết quả lệnh không hợp lệ.");
+        }
+
+        var message = string.IsNullOrWhiteSpace(request.Message) ? null : request.Message.Trim();
+        if (message is not null && (message.Length > MaxResultMessageLength || message.Any(char.IsControl)))
+        {
+            return ApiResults.InvalidRequest("Thông báo kết quả lệnh không hợp lệ.");
+        }
+
+        var familyId = httpContext.User.FamilyId();
+        var desktopDeviceId = httpContext.User.DeviceId();
+        var now = timeProvider.GetUtcNow();
+
+        var command = await db.Commands
+            .FirstOrDefaultAsync(
+                c => c.Id == commandId
+                    && c.FamilyId == familyId
+                    && c.DesktopDeviceId == desktopDeviceId,
+                cancellationToken);
+        if (command is null)
+        {
+            return ApiResults.NotFound();
+        }
+
+        if (IsTerminal(command.Status))
+        {
+            return Results.Ok(ToDto(command, now));
+        }
+
+        command.Status = request.Status switch
+        {
+            ContractCommandOutcome.Succeeded => EntityCommandStatus.Succeeded,
+            ContractCommandOutcome.Failed => EntityCommandStatus.Failed,
+            _ => EntityCommandStatus.Expired,
+        };
+        command.DeliveredAtUtc ??= now;
+        command.CompletedAtUtc = now;
+        command.ResultCode = code ?? DefaultCode(request.Status);
+        command.ResultMessage = message;
+
+        var auditAction = request.Status == ContractCommandOutcome.Expired
+            ? "CommandExpired"
+            : "CommandCompleted";
+        db.CloudAuditLogs.Add(CloudAudit.Create(
+            familyId,
+            desktopDeviceId,
+            auditAction,
+            now,
+            new
+            {
+                commandId = command.Id,
+                desktopDeviceId,
+                kind = WireName(command.Kind),
+                status = WireStatus(command.Status),
+                code = command.ResultCode,
+            }));
+
+        await db.SaveChangesAsync(cancellationToken);
+        return Results.Ok(ToDto(command, now));
+    }
+
+    private static async Task<IResult> GetCommandAsync(
+        Guid commandId,
+        HttpContext httpContext,
+        CloudDbContext db,
+        TimeProvider timeProvider,
+        CancellationToken cancellationToken)
+    {
+        if (httpContext.User.DeviceKind() != DeviceKind.Mobile)
+        {
+            return ApiResults.Forbidden("Chỉ thiết bị phụ huynh mới được xem trạng thái lệnh.");
+        }
+
+        var familyId = httpContext.User.FamilyId();
+        var family = await db.Families
+            .AsNoTracking()
+            .FirstOrDefaultAsync(f => f.Id == familyId, cancellationToken);
+        if (family is null || family.DeletedAtUtc is not null)
+        {
+            return ApiResults.NotFound();
+        }
+
+        var command = await db.Commands
+            .FirstOrDefaultAsync(
+                c => c.Id == commandId && c.FamilyId == familyId,
+                cancellationToken);
+        if (command is null)
+        {
+            return ApiResults.NotFound();
+        }
+
+        var now = timeProvider.GetUtcNow();
+        if (!IsTerminal(command.Status) && command.ExpiresAtUtc <= now)
+        {
+            MarkExpired(db, command, now);
+            await db.SaveChangesAsync(cancellationToken);
+        }
+
+        return Results.Ok(ToDto(command, now));
+    }
+
+    internal static void MarkExpired(CloudDbContext db, RemoteCommand command, DateTimeOffset now)
+    {
+        command.Status = EntityCommandStatus.Expired;
+        command.CompletedAtUtc = now;
+        command.ResultCode ??= "expired";
+        db.CloudAuditLogs.Add(CloudAudit.Create(
+            command.FamilyId,
+            null,
+            "CommandExpired",
+            now,
+            new
+            {
+                commandId = command.Id,
+                desktopDeviceId = command.DesktopDeviceId,
+                kind = WireName(command.Kind),
+            }));
+    }
+
+    private static bool IsTerminal(EntityCommandStatus status) =>
+        status is EntityCommandStatus.Succeeded
+            or EntityCommandStatus.Failed
+            or EntityCommandStatus.Expired
+            or EntityCommandStatus.Cancelled;
+
+    private static IResult CommandPendingConflict() =>
+        ApiResults.Error(
+            StatusCodes.Status409Conflict,
+            "command_pending",
+            "Đang có lệnh chờ trên máy tính.");
+
+    private static EntityCommandKind MapKind(ContractCommandKind kind) => kind switch
+    {
+        ContractCommandKind.EnableProtection => EntityCommandKind.EnableProtection,
+        _ => EntityCommandKind.DisableProtection,
+    };
+
+    private static ContractCommandKind MapKind(EntityCommandKind kind) => kind switch
+    {
+        EntityCommandKind.EnableProtection => ContractCommandKind.EnableProtection,
+        _ => ContractCommandKind.DisableProtection,
+    };
+
+    private static ContractCommandStatus MapStatus(EntityCommandStatus status) => status switch
+    {
+        EntityCommandStatus.Pending => ContractCommandStatus.Pending,
+        EntityCommandStatus.Delivered => ContractCommandStatus.Delivered,
+        EntityCommandStatus.Succeeded => ContractCommandStatus.Succeeded,
+        EntityCommandStatus.Failed => ContractCommandStatus.Failed,
+        EntityCommandStatus.Expired => ContractCommandStatus.Expired,
+        _ => ContractCommandStatus.Cancelled,
+    };
+
+    private static string DefaultCode(ContractCommandOutcome outcome) => outcome switch
+    {
+        ContractCommandOutcome.Succeeded => "ok",
+        ContractCommandOutcome.Expired => "expired",
+        _ => "failed",
+    };
+
+    private static string WireName(EntityCommandKind kind) => kind switch
+    {
+        EntityCommandKind.EnableProtection => "enable_protection",
+        _ => "disable_protection",
+    };
+
+    private static string WireStatus(EntityCommandStatus status) => status switch
+    {
+        EntityCommandStatus.Pending => "pending",
+        EntityCommandStatus.Delivered => "delivered",
+        EntityCommandStatus.Succeeded => "succeeded",
+        EntityCommandStatus.Failed => "failed",
+        EntityCommandStatus.Expired => "expired",
+        _ => "cancelled",
+    };
+
+    private static CommandDto ToDto(RemoteCommand command, DateTimeOffset serverTimeUtc) =>
+        new(
+            command.Id,
+            command.DesktopDeviceId,
+            command.RequestedByDeviceId,
+            MapKind(command.Kind),
+            MapStatus(command.Status),
+            command.CreatedAtUtc,
+            command.ExpiresAtUtc,
+            command.DeliveredAtUtc,
+            command.CompletedAtUtc,
+            command.ResultCode,
+            command.ResultMessage,
+            serverTimeUtc);
+}

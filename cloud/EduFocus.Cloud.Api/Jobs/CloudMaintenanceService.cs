@@ -1,3 +1,4 @@
+using EduFocus.Cloud.Api.Commands;
 using EduFocus.Cloud.Api.Options;
 using EduFocus.Cloud.Api.Push;
 using EduFocus.Cloud.Data;
@@ -17,7 +18,8 @@ public sealed record RetentionCounts(
     int RevokedTokens = 0,
     int InvalidatedPushRegistrations = 0,
     int OrphanFamilies = 0,
-    int SessionReports = 0)
+    int SessionReports = 0,
+    int Commands = 0)
 {
     public int Total =>
         PairingSessions
@@ -29,7 +31,8 @@ public sealed record RetentionCounts(
         + RevokedTokens
         + InvalidatedPushRegistrations
         + OrphanFamilies
-        + SessionReports;
+        + SessionReports
+        + Commands;
 }
 
 public sealed record MaintenanceResult(
@@ -51,6 +54,7 @@ public sealed class CloudMaintenanceService(
     public async Task<MaintenanceResult> RunAsync(CancellationToken cancellationToken)
     {
         var now = timeProvider.GetUtcNow();
+        await ExpireOverdueCommandsAsync(now, cancellationToken);
         var summaryNotifications = await CreateDailySummaryNotificationsAsync(now, cancellationToken);
         var deleted = await ApplyRetentionAsync(now, cancellationToken);
 
@@ -191,6 +195,8 @@ public sealed class CloudMaintenanceService(
                 && !db.Devices.Any(d => d.FamilyId == f.Id && d.Kind == DeviceKind.Mobile)
                 && !db.SyncEvents.Any(e => e.FamilyId == f.Id)
                 && !db.DailySummaries.Any(s => s.FamilyId == f.Id)
+                && !db.Commands.Any(c => c.FamilyId == f.Id)
+                && !db.DeviceProtectionStates.Any(s => s.FamilyId == f.Id)
                 && db.PairingSessions.Any(s => s.FamilyId == f.Id && s.ClaimedAtUtc == null && s.ExpiresAtUtc < pairingCutoff)
                 && !db.PairingSessions.Any(s => s.FamilyId == f.Id && (s.ClaimedAtUtc != null || s.ExpiresAtUtc >= pairingCutoff)))
             .ExecuteDeleteAsync(cancellationToken);
@@ -206,6 +212,9 @@ public sealed class CloudMaintenanceService(
             .ExecuteDeleteAsync(cancellationToken);
         var sessionReports = await db.SessionReports
             .Where(r => r.CreatedAtUtc < now.AddDays(-settings.SessionReportDays))
+            .ExecuteDeleteAsync(cancellationToken);
+        var commands = await db.Commands
+            .Where(c => c.CreatedAtUtc < now.AddDays(-settings.CommandDays))
             .ExecuteDeleteAsync(cancellationToken);
         var dailySummaries = await db.DailySummaries
             .Where(s => s.UpdatedAtUtc < now.AddDays(-settings.DailySummaryDays))
@@ -234,6 +243,29 @@ public sealed class CloudMaintenanceService(
             revokedTokens,
             invalidatedPushRegistrations,
             orphanFamilies,
-            sessionReports);
+            sessionReports,
+            commands);
+    }
+
+    private async Task ExpireOverdueCommandsAsync(
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var overdue = await db.Commands
+            .Where(c => (c.Status == RemoteCommandStatus.Pending
+                    || c.Status == RemoteCommandStatus.Delivered)
+                && c.ExpiresAtUtc <= now)
+            .ToListAsync(cancellationToken);
+        if (overdue.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var command in overdue)
+        {
+            CommandEndpoints.MarkExpired(db, command, now);
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
     }
 }

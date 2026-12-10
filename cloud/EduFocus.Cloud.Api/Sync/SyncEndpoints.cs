@@ -15,7 +15,9 @@ using Microsoft.Extensions.Options;
 using ContractEventType = EduFocus.Cloud.Contracts.Sync.SyncEventType;
 using ContractReportStatus = EduFocus.Cloud.Contracts.Sync.SessionReportStatus;
 using ContractReportTrigger = EduFocus.Cloud.Contracts.Sync.SessionReportTrigger;
+using ContractStateSource = EduFocus.Cloud.Contracts.Sync.ProtectionStateSource;
 using EntityEventType = EduFocus.Cloud.Data.Entities.SyncEventType;
+using EntityStateSource = EduFocus.Cloud.Data.Entities.ProtectionStateSource;
 
 namespace EduFocus.Cloud.Api.Sync;
 
@@ -241,6 +243,7 @@ public static class SyncEndpoints
         validated.Type switch
         {
             ContractEventType.DailySummary => null,
+            ContractEventType.ProtectionState => null,
             ContractEventType.SessionActivityReport when reportReferenceId is { } referenceId
                 && (validated.SessionActivityReport!.Apps.Count > 0
                     || validated.SessionActivityReport.Websites.Count > 0) =>
@@ -320,6 +323,8 @@ public static class SyncEndpoints
                 db, family, deviceId, validated.DailySummary!, now, options, cancellationToken),
             ContractEventType.SessionActivityReport => await ApplySessionReportAsync(
                 db, family, deviceId, validated.SessionActivityReport!, now, cancellationToken),
+            ContractEventType.ProtectionState => await ApplyProtectionStateAsync(
+                db, family, deviceId, validated.ProtectionState!, now, cancellationToken),
             _ => ApplyResult.Ok,
         };
 
@@ -478,6 +483,49 @@ public static class SyncEndpoints
         return ApplyResult.OkWithReference(report.Id);
     }
 
+    private static async Task<ApplyResult> ApplyProtectionStateAsync(
+        CloudDbContext db,
+        Family family,
+        Guid deviceId,
+        ProtectionStatePayload payload,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var state = await db.DeviceProtectionStates
+            .FirstOrDefaultAsync(
+                s => s.FamilyId == family.Id && s.DeviceId == deviceId,
+                cancellationToken);
+
+        if (state is not null && state.ChangedAtUtc > payload.ChangedAtUtc)
+        {
+            return ApplyResult.Ok;
+        }
+
+        if (state is null)
+        {
+            state = new DeviceProtectionState
+            {
+                FamilyId = family.Id,
+                DeviceId = deviceId,
+            };
+            db.DeviceProtectionStates.Add(state);
+        }
+
+        state.Enabled = payload.Enabled;
+        state.Source = payload.Source switch
+        {
+            ContractStateSource.Manual => EntityStateSource.Manual,
+            ContractStateSource.Schedule => EntityStateSource.Schedule,
+            ContractStateSource.Remote => EntityStateSource.Remote,
+            _ => EntityStateSource.None,
+        };
+        state.ScheduleOverrideUntilUtc = payload.ScheduleOverrideUntilUtc;
+        state.ChangedAtUtc = payload.ChangedAtUtc;
+        state.UpdatedAtUtc = now;
+
+        return ApplyResult.Ok;
+    }
+
     private static void AddActivities(
         CloudDbContext db,
         Guid reportId,
@@ -543,6 +591,9 @@ public static class SyncEndpoints
                 return true;
             case ContractEventType.SessionActivityReport:
                 mapped = EntityEventType.SessionActivityReport;
+                return true;
+            case ContractEventType.ProtectionState:
+                mapped = EntityEventType.ProtectionState;
                 return true;
             default:
                 mapped = default;

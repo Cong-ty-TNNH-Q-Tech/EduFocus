@@ -6,4 +6,5 @@ public static class AuthorizationPolicies
     public const string Read = "read";
     public const string Preferences = "prefs";
     public const string FamilyAdmin = "family-admin";
+    public const string Control = "control";
 }

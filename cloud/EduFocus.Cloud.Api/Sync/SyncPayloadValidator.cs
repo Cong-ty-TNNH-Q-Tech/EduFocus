@@ -13,7 +13,8 @@ public sealed record ValidatedSyncEvent(
     SecurityAlertPayload? SecurityAlert = null,
     BlockedAttemptPayload? BlockedAttempt = null,
     ActivityEventPayload? ActivityEvent = null,
-    SessionActivityReportPayload? SessionActivityReport = null);
+    SessionActivityReportPayload? SessionActivityReport = null,
+    ProtectionStatePayload? ProtectionState = null);
 
 public readonly record struct SyncValidationResult(
     ValidatedSyncEvent? Value,
@@ -64,6 +65,10 @@ public static class SyncPayloadValidator
             "sessionId", "localDate", "startedAtUtc", "endedAtUtc", "status", "trigger",
             "trackedSeconds", "apps", "websites", "appsTruncated", "websitesTruncated",
         ],
+        [SyncEventType.ProtectionState] =
+        [
+            "enabled", "source", "scheduleOverrideUntilUtc", "changedAtUtc", "localDate",
+        ],
     };
 
     private static readonly Dictionary<SyncEventType, string[]> RequiredFields = new()
@@ -79,6 +84,10 @@ public static class SyncPayloadValidator
         [
             "sessionId", "localDate", "startedAtUtc", "endedAtUtc", "status", "trigger",
             "trackedSeconds", "apps", "websites",
+        ],
+        [SyncEventType.ProtectionState] =
+        [
+            "enabled", "source", "changedAtUtc", "localDate",
         ],
     };
 
@@ -151,6 +160,7 @@ public static class SyncPayloadValidator
                 SyncEventType.BlockedAttempt => ValidateBlockedAttempt(dto.Payload, now),
                 SyncEventType.ActivityEvent => ValidateActivityEvent(dto.Payload, now),
                 SyncEventType.SessionActivityReport => ValidateSessionActivityReport(dto.Payload, now),
+                SyncEventType.ProtectionState => ValidateProtectionState(dto.Payload, now),
                 _ => SyncValidationResult.Invalid("invalid_event", "Loại sự kiện không hợp lệ."),
             };
         }
@@ -379,6 +389,42 @@ public static class SyncPayloadValidator
         return SyncValidationResult.Valid(new ValidatedSyncEvent(
             SyncEventType.SessionActivityReport,
             SessionActivityReport: value));
+    }
+
+    private static SyncValidationResult ValidateProtectionState(
+        JsonElement payload,
+        DateTimeOffset now)
+    {
+        var value = payload.Deserialize<ProtectionStatePayload>(StrictOptions);
+        if (value is null || !Enum.IsDefined(value.Source))
+        {
+            return SyncValidationResult.Invalid("invalid_payload", "Trạng thái bảo vệ không hợp lệ.");
+        }
+
+        if (value.Enabled && value.Source == ProtectionStateSource.None)
+        {
+            return SyncValidationResult.Invalid("invalid_payload", "Nguồn bật bảo vệ không hợp lệ.");
+        }
+
+        if (!IsLocalDateInRange(value.LocalDate, now))
+        {
+            return SyncValidationResult.Invalid("invalid_payload", "localDate nằm ngoài khoảng hợp lệ.");
+        }
+
+        if (value.ChangedAtUtc.Year < 2020 || value.ChangedAtUtc > now + MaxFutureSkew)
+        {
+            return SyncValidationResult.Invalid("invalid_payload", "changedAtUtc không hợp lệ.");
+        }
+
+        if (value.ScheduleOverrideUntilUtc is { } overrideUntil
+            && (overrideUntil.Year < 2020 || overrideUntil > now.AddDays(2)))
+        {
+            return SyncValidationResult.Invalid("invalid_payload", "scheduleOverrideUntilUtc không hợp lệ.");
+        }
+
+        return SyncValidationResult.Valid(new ValidatedSyncEvent(
+            SyncEventType.ProtectionState,
+            ProtectionState: value));
     }
 
     private static bool IsValidActivityItems(IReadOnlyList<SessionActivityItemDto>? items)

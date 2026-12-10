@@ -11,4 +11,6 @@ public sealed class RateLimitOptions
     public int RequestsPerMinute { get; set; } = 120;
 
     public int SyncRequestsPerMinute { get; set; } = 60;
+
+    public int CommandCreatePerHour { get; set; } = 10;
 }

@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using EduFocus.Cloud.Api.Auth;
+using EduFocus.Cloud.Api.Commands;
 using EduFocus.Cloud.Api.Common;
 using EduFocus.Cloud.Api.Devices;
 using EduFocus.Cloud.Api.Families;
@@ -13,6 +14,7 @@ using EduFocus.Cloud.Api.Notifications;
 using EduFocus.Cloud.Api.Options;
 using EduFocus.Cloud.Api.Pairing;
 using EduFocus.Cloud.Api.Preferences;
+using EduFocus.Cloud.Api.Protection;
 using EduFocus.Cloud.Api.Push;
 using EduFocus.Cloud.Api.RateLimiting;
 using EduFocus.Cloud.Api.Reports;
@@ -82,6 +84,9 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy(AuthorizationPolicies.FamilyAdmin, policy => policy
         .RequireAuthenticatedUser()
         .RequireClaim(DeviceScopes.ClaimType, DeviceScopes.FamilyAdmin));
+    options.AddPolicy(AuthorizationPolicies.Control, policy => policy
+        .RequireAuthenticatedUser()
+        .RequireClaim(DeviceScopes.ClaimType, DeviceScopes.Control));
 });
 
 var rateLimits = builder.Configuration
@@ -137,6 +142,7 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<IPushSender, WebPushSender>();
 builder.Services.AddSingleton<PushStreamRegistry>();
 builder.Services.AddSingleton<PushDispatchSignal>();
+builder.Services.AddSingleton<CommandWaitRegistry>();
 builder.Services.AddScoped<PushDispatchService>();
 builder.Services.AddHostedService<PushWorker>();
 builder.Services.AddOptions<JobOptions>()
@@ -156,6 +162,9 @@ builder.Services.AddOptions<JobOptions>()
     .Validate(
         options => options.SessionReportDays is >= 1 and <= 365,
         "Jobs:SessionReportDays must be between 1 and 365")
+    .Validate(
+        options => options.CommandDays is >= 1 and <= 365,
+        "Jobs:CommandDays must be between 1 and 365")
     .Validate(
         options => options.DailySummaryDays is >= 1 and <= 365,
         "Jobs:DailySummaryDays must be between 1 and 365")
@@ -315,6 +324,8 @@ v1.MapPushEndpoints();
 v1.MapPreferenceEndpoints();
 v1.MapReportEndpoints();
 v1.MapNotificationEndpoints();
+v1.MapCommandEndpoints();
+v1.MapProtectionEndpoints();
 v1.MapFamilyEndpoints();
 
 static bool IsValidVapidSubject(string? subject) =>

@@ -91,6 +91,7 @@ public static class NotificationPlanner
         ProtectionOffSource.Parent => "parent",
         ProtectionOffSource.Schedule => "schedule",
         ProtectionOffSource.Exit => "exit",
+        ProtectionOffSource.Remote => "remote",
         _ => throw new ArgumentOutOfRangeException(nameof(source)),
     };
 
