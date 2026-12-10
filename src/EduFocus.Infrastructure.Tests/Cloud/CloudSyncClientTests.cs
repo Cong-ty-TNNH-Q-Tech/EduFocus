@@ -398,6 +398,86 @@ public sealed class CloudSyncClientTests
         handler.Requests.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Poll_pending_command_maps_200_response_and_wait_query()
+    {
+        var commandId = Guid.Parse("55555555-6666-7777-8888-999999999999");
+        var handler = new StubHandler(_ => JsonResponse(
+            HttpStatusCode.OK,
+            new
+            {
+                id = commandId,
+                targetDeviceId = DeviceId,
+                requestedByDeviceId = MobileDeviceId,
+                kind = "disable_protection",
+                status = "delivered",
+                resultCode = (string?)null,
+                createdAtUtc = "2026-11-17T09:00:00Z",
+                expiresAtUtc = "2026-11-17T09:05:00Z",
+                deliveredAtUtc = "2026-11-17T09:00:02Z",
+                completedAtUtc = (string?)null,
+                serverTimeUtc = "2026-11-17T09:00:02Z",
+            }));
+
+        var client = new CloudSyncClient(new HttpClient(handler));
+
+        var command = await client.PollPendingCommandAsync(new Uri(CloudBaseUrl), Token, waitSeconds: 25);
+
+        command.Should().NotBeNull();
+        command!.Id.Should().Be(commandId);
+        command.TargetDeviceId.Should().Be(DeviceId);
+        command.RequestedByDeviceId.Should().Be(MobileDeviceId);
+        command.Kind.Should().Be(CloudRemoteCommandKind.DisableProtection);
+        command.ExpiresAtUtc.Should().Be(new DateTimeOffset(2026, 11, 17, 9, 5, 0, TimeSpan.Zero));
+        command.ServerTimeUtc.Should().Be(new DateTimeOffset(2026, 11, 17, 9, 0, 2, TimeSpan.Zero));
+
+        var request = handler.Requests.Should().ContainSingle().Subject;
+        request.Method.Should().Be("GET");
+        request.Uri!.PathAndQuery.Should().Be("/v1/commands/pending?wait=25");
+        request.Authorization.Should().Be($"Bearer {Token}");
+    }
+
+    [Fact]
+    public async Task Poll_pending_command_returns_null_on_204_no_content()
+    {
+        var handler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.NoContent));
+        var client = new CloudSyncClient(new HttpClient(handler));
+
+        var command = await client.PollPendingCommandAsync(new Uri(CloudBaseUrl), Token, waitSeconds: 0);
+
+        command.Should().BeNull();
+        handler.Requests.Should().ContainSingle().Which.Uri!.PathAndQuery.Should().Be("/v1/commands/pending?wait=0");
+    }
+
+    [Fact]
+    public async Task Report_command_result_posts_status_and_code()
+    {
+        var commandId = Guid.Parse("12345678-1234-1234-1234-1234567890ab");
+        var handler = new StubHandler(_ => JsonResponse(
+            HttpStatusCode.OK,
+            new
+            {
+                id = commandId,
+                status = "succeeded",
+                resultCode = "ok",
+            }));
+
+        var client = new CloudSyncClient(new HttpClient(handler));
+
+        await client.ReportCommandResultAsync(
+            new Uri(CloudBaseUrl),
+            Token,
+            commandId,
+            new CloudRemoteCommandResult(CloudRemoteCommandOutcome.Succeeded, "ok"));
+
+        var request = handler.Requests.Should().ContainSingle().Subject;
+        request.Method.Should().Be("POST");
+        request.Uri!.AbsolutePath.Should().Be($"/v1/commands/{commandId:D}/result");
+        request.Authorization.Should().Be($"Bearer {Token}");
+        JsonProperty(request.Body, "status").Should().Be("succeeded");
+        JsonProperty(request.Body, "code").Should().Be("ok");
+    }
+
     private sealed class ThrowingReadContent : HttpContent
     {
         protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>

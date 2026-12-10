@@ -18,7 +18,7 @@ public sealed class InitializationTests
         var result = await db.CreateInitializer().InitializeAsync();
 
         result.WasCreated.Should().BeTrue();
-        result.AppliedMigrations.Should().HaveCount(8)
+        result.AppliedMigrations.Should().HaveCount(9)
             .And.Contain(migration => migration.EndsWith("_InitialEduFocusSchema"))
             .And.Contain(migration => migration.EndsWith("_AddOnboardingConsent"))
             .And.Contain(migration => migration.EndsWith("_AddProtectionSource"))
@@ -26,7 +26,8 @@ public sealed class InitializationTests
             .And.Contain(migration => migration.EndsWith("_AddCloudLink"))
             .And.Contain(migration => migration.EndsWith("_AddCloudOutbox"))
             .And.Contain(migration => migration.EndsWith("_CloudOutboxTextClientEventId"))
-            .And.Contain(migration => migration.EndsWith("_AddCloudActivitySharing"));
+            .And.Contain(migration => migration.EndsWith("_AddCloudActivitySharing"))
+            .And.Contain(migration => migration.EndsWith("_AddCloudExecutedCommands"));
         result.BackupPath.Should().BeNull();
         File.Exists(db.DatabasePath).Should().BeTrue();
         db.Logger.Errors.Should().BeEmpty();
@@ -201,8 +202,8 @@ public sealed class InitializationTests
 
         var result = await db.CreateInitializer().InitializeAsync();
 
-        result.AppliedMigrations.Should().HaveCount(7);
-        result.AppliedMigrations.Last().Should().EndWith("_AddCloudActivitySharing");
+        result.AppliedMigrations.Should().HaveCount(8);
+        result.AppliedMigrations.Last().Should().EndWith("_AddCloudExecutedCommands");
         result.BackupPath.Should().NotBeNullOrEmpty();
         File.Exists(result.BackupPath!).Should().BeTrue();
 

@@ -59,7 +59,7 @@ public sealed class PerformanceBudgetTests
         existing.Stop();
 
         created.WasCreated.Should().BeTrue();
-        created.AppliedMigrations.Should().HaveCount(8);
+        created.AppliedMigrations.Should().HaveCount(9);
         reopened.WasCreated.Should().BeFalse();
         reopened.AppliedMigrations.Should().BeEmpty();
 

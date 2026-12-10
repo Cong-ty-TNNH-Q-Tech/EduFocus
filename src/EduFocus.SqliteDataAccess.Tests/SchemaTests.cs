@@ -16,6 +16,7 @@ public sealed class SchemaTests
         "AuditLogs",
         "BlockedAttempts",
         "BlockRules",
+        "CloudExecutedCommands",
         "CloudLink",
         "CloudOutbox",
         "ParentCredentials",
@@ -38,6 +39,7 @@ public sealed class SchemaTests
         "IX_BlockRules_Category",
         "IX_BlockRules_Effect_IsEnabled",
         "IX_BlockRules_ExpiresAtUtc",
+        "IX_CloudExecutedCommands_AppliedAtUtc",
         "IX_CloudOutbox_CreatedAtUtc",
         "IX_CloudOutbox_Due",
         "IX_ScheduleWindows_IsEnabled",
@@ -101,7 +103,7 @@ public sealed class SchemaTests
             connection,
             "SELECT MigrationId FROM __EFMigrationsHistory ORDER BY MigrationId;");
 
-        migrations.Should().HaveCount(8)
+        migrations.Should().HaveCount(9)
             .And.Contain(migration => migration.EndsWith("_InitialEduFocusSchema"))
             .And.Contain(migration => migration.EndsWith("_AddOnboardingConsent"))
             .And.Contain(migration => migration.EndsWith("_AddProtectionSource"))
@@ -109,7 +111,8 @@ public sealed class SchemaTests
             .And.Contain(migration => migration.EndsWith("_AddCloudLink"))
             .And.Contain(migration => migration.EndsWith("_AddCloudOutbox"))
             .And.Contain(migration => migration.EndsWith("_CloudOutboxTextClientEventId"))
-            .And.Contain(migration => migration.EndsWith("_AddCloudActivitySharing"));
+            .And.Contain(migration => migration.EndsWith("_AddCloudActivitySharing"))
+            .And.Contain(migration => migration.EndsWith("_AddCloudExecutedCommands"));
     }
 
     [Fact]
