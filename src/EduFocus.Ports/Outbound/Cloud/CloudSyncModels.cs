@@ -73,3 +73,30 @@ public sealed record CloudRemoteLinkStatus(
     DateTime? LastSyncAtUtc,
     int PendingSyncEvents,
     IReadOnlyList<CloudRemoteDevice> Devices);
+
+public enum CloudRemoteCommandKind
+{
+    EnableProtection,
+    DisableProtection,
+}
+
+public enum CloudRemoteCommandOutcome
+{
+    Succeeded,
+    Failed,
+    Expired,
+}
+
+public sealed record CloudRemoteCommand(
+    Guid Id,
+    Guid TargetDeviceId,
+    Guid RequestedByDeviceId,
+    CloudRemoteCommandKind Kind,
+    DateTimeOffset CreatedAtUtc,
+    DateTimeOffset ExpiresAtUtc,
+    DateTimeOffset? ServerTimeUtc);
+
+public sealed record CloudRemoteCommandResult(
+    CloudRemoteCommandOutcome Status,
+    string Code,
+    string? Message = null);

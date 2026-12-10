@@ -33,6 +33,8 @@ public static class ServiceControlCommand
     public const string EnableForSchedule = "enable-for-schedule";
     public const string DisableForSchedule = "disable-for-schedule";
     public const string ReloadRules = "reload-rules";
+    public const string RemoteEnable = "remote-enable";
+    public const string RemoteDisable = "remote-disable";
 }
 
 public static class ServiceControlErrorCode

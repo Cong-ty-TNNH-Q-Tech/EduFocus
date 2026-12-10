@@ -476,12 +476,44 @@ namespace EduFocus.SqliteDataAccess.Migrations
                     b.HasIndex("SessionId")
                         .HasDatabaseName("IX_BlockedAttempts_SessionId");
 
-                    b.ToTable("BlockedAttempts", null, t =>
+                        b.ToTable("BlockedAttempts", null, t =>
                         {
                             t.HasCheckConstraint("CK_BlockedAttempts_ObservedVia", "\"ObservedVia\" IN ('BlockPage', 'ProcessWatcher', 'Extension')");
 
                             t.HasCheckConstraint("CK_BlockedAttempts_TargetType", "\"TargetType\" IN ('Domain', 'App', 'Url')");
                         });
+                });
+
+            modelBuilder.Entity("EduFocus.Domain.Entities.CloudExecutedCommand", b =>
+                {
+                    b.Property<Guid>("CommandId")
+                        .HasColumnType("TEXT(36)");
+
+                    b.Property<string>("AppliedAtUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT(28)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT(32)");
+
+                    b.Property<string>("ResultCode")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT(64)");
+
+                    b.Property<string>("ResultStatus")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT(16)");
+
+                    b.HasKey("CommandId");
+
+                    b.HasIndex("AppliedAtUtc")
+                        .HasDatabaseName("IX_CloudExecutedCommands_AppliedAtUtc");
+
+                    b.ToTable("CloudExecutedCommands", (string)null);
                 });
 
             modelBuilder.Entity("EduFocus.Domain.Entities.CloudLink", b =>

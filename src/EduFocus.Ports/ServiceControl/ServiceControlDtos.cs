@@ -7,7 +7,11 @@ namespace EduFocus.Ports.ServiceControl;
 /// the command is dispatched so an incompatible client cannot half-apply an
 /// operation.
 /// </summary>
-public sealed record ServiceControlRequest(int Protocol, string Command);
+public sealed record ServiceControlRequest(
+    int Protocol,
+    string Command,
+    Guid? CommandId = null,
+    Guid? RequestedByDeviceId = null);
 
 /// <summary>
 /// Non-secret identity of the running protection service, used for the UI

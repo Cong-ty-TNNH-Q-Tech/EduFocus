@@ -5,5 +5,6 @@ public enum ProtectionSource
 {
     None,
     Manual,
-    Schedule
+    Schedule,
+    Remote
 }

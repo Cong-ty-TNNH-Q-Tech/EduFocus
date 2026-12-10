@@ -40,4 +40,19 @@ public interface ICloudSyncPort
         Uri cloudBaseUrl,
         string desktopToken,
         CancellationToken cancellationToken = default);
+
+    Task<CloudRemoteCommand?> PollPendingCommandAsync(
+        Uri cloudBaseUrl,
+        string desktopToken,
+        int waitSeconds,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<CloudRemoteCommand?>(null);
+
+    Task ReportCommandResultAsync(
+        Uri cloudBaseUrl,
+        string desktopToken,
+        Guid commandId,
+        CloudRemoteCommandResult result,
+        CancellationToken cancellationToken = default) =>
+        Task.CompletedTask;
 }

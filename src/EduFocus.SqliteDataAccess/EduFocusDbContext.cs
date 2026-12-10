@@ -39,6 +39,8 @@ public sealed class EduFocusDbContext : DbContext
 
     public DbSet<CloudOutboxEvent> CloudOutbox => Set<CloudOutboxEvent>();
 
+    public DbSet<CloudExecutedCommand> CloudExecutedCommands => Set<CloudExecutedCommand>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(EduFocusDbContext).Assembly);

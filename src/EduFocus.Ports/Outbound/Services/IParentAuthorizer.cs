@@ -4,9 +4,15 @@ namespace EduFocus.Ports.Outbound.Services;
 /// Parent Mode gate for sensitive use cases (system architecture §9.2).
 /// Implementations must reject expired sessions and refresh activity time.
 /// </summary>
+public sealed record RemoteCommandAuthorization(
+    Guid CommandId,
+    Guid RequestedByDeviceId);
+
 public interface IParentAuthorizer
 {
     bool IsAuthenticated { get; }
+
+    RemoteCommandAuthorization? CurrentRemoteCommand => null;
 
     void EnsureAuthorized(string operation);
 
@@ -20,4 +26,11 @@ public interface IParentAuthorizer
     /// Returns null if the session is not currently authenticated.
     /// </summary>
     IDisposable? BeginActiveScope() => null;
+
+    /// <summary>
+    /// Opens an async-local authorization scope strictly for executing a single
+    /// cloud-verified remote protection command without unlocking local Parent Mode.
+    /// </summary>
+    IDisposable BeginRemoteCommand(Guid commandId, Guid requestedByDeviceId) =>
+        throw new NotSupportedException("Remote command authorization is not supported by this authorizer.");
 }
