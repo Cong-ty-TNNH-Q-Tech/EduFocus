@@ -14,7 +14,7 @@ Cloud relay là thành phần **tùy chọn** giúp phụ huynh nhận thông b�
 
 - **Opt-in rõ ràng:** cloud mặc định tắt; chỉ bật sau khi phụ huynh xác thực PIN, đọc thông báo cập
   nhật và ghép nối điện thoại thành công.
-- **Least data:** chỉ rời máy bảy loại sự kiện tổng hợp (xem §3); tên ứng dụng/website được gửi mặc
+- **Least data:** chỉ rời máy tám loại sự kiện tổng hợp (xem §3); tên ứng dụng/website được gửi mặc
   định khi đã ghép nối, phụ huynh có thể tắt **Chia sẻ hoạt động theo phiên**. Không gửi URL đầy đủ, query/fragment,
   tiêu đề cửa sổ, nội dung trang, tên tiến trình, mẫu hoạt động thô, dữ liệu camera, PIN hay mã khôi
   phục.
@@ -123,7 +123,7 @@ Mỗi sự kiện có `clientEventId` (UUID do desktop sinh) để ingest idempo
 }
 ```
 
-- `source`: `parent` (tắt qua PIN) | `exit` (thoát bằng PIN). Desktop **không** phát khi lịch tự tắt;
+- `source`: `parent` (tắt qua PIN) | `exit` (thoát bằng PIN) | `remote` (tắt từ xa từ app phụ huynh). Desktop **không** phát khi lịch tự tắt;
   giá trị `schedule` vẫn được schema chấp nhận để tương thích nhưng không dùng trong bản này.
 
 ### 3.4. `security_alert`
@@ -214,6 +214,27 @@ Mỗi sự kiện có `clientEventId` (UUID do desktop sinh) để ingest idempo
 - Notification `session_activity_report` có `dedupeKey = session_report:{sessionId:N}` và
   `referenceId` = Id của report (không phải sessionId).
 
+### 3.8. `protection_state`
+
+```json
+{
+  "clientEventId": "state-...",
+  "type": "protection_state",
+  "occurredAtUtc": "2026-12-10T10:05:00Z",
+  "payload": {
+    "enabled": false,
+    "source": "remote",
+    "scheduleOverrideUntilUtc": "2026-12-10T11:00:00Z",
+    "changedAtUtc": "2026-12-10T10:04:58Z",
+    "localDate": "2026-12-10"
+  }
+}
+```
+
+- Đồng bộ trạng thái bảo vệ hiện tại của máy tính để app phụ huynh hiển thị; **không** tạo push notification.
+- `source`: `none` (chỉ khi `enabled=false`) | `manual` | `schedule` | `remote`.
+- Server upsert vào `DeviceProtectionStates` theo `(familyId, deviceId)` theo nguyên tắc **latest-wins** dựa trên `changedAtUtc`.
+
 ## 4. API v1
 
 Base path: `/v1`. Response lỗi dùng JSON `{"error":{"code","message","traceId?"}}` (401/403/404/429 có
@@ -239,11 +260,16 @@ Base path: `/v1`. Response lỗi dùng JSON `{"error":{"code","message","traceId
 | `DELETE` | `/v1/reports/sessions/{sessionId}` | `efm_`+`prefs` | Xóa một báo cáo hoạt động phiên |
 | `GET` | `/v1/notifications?before=&limit=` | `efm_`+`read` | Danh sách thông báo đã phát |
 | `GET` | `/v1/notifications/{id}` | `efm_`+`read` | Chi tiết metadata thông báo, gồm `referenceId` |
+| `POST` | `/v1/commands` | `efm_`+`control` | Tạo lệnh `enable_protection`/`disable_protection`; tối đa 1 pending/desktop; lệnh mới hủy lệnh pending cũ |
+| `GET` | `/v1/commands/pending?wait=0..25` | `efd_`+`control` | Long-poll nhận lệnh cho desktop; trả `CommandDto` (đánh dấu `Delivered`) hoặc `204` |
+| `POST` | `/v1/commands/{id}/result` | `efd_`+`control` | Desktop báo kết quả `succeeded`/`failed`/`expired` kèm `code`; idempotent |
+| `GET` | `/v1/commands/{id}` | `efm_`+`read` | Đọc trạng thái/kết quả lệnh từ app phụ huynh |
+| `GET` | `/v1/protection/state` | `efm_`+`read` | Trạng thái bảo vệ mới nhất của máy tính + `lastSeenAtUtc` + `lastChangedAtUtc` |
 | `GET` | `/v1/devices` | `efm_`+`read` | Thiết bị trong gia đình |
 | `DELETE` | `/v1/family` | `efm_`+`family:admin` | Xóa toàn bộ dữ liệu cloud (body `{"confirmation":"XÓA"}`) |
 | `GET` | `/healthz` | không | Health check cho container/orchestrator |
 
-Rate limit fixed-window: tạo phiên **10/giờ/IP**, claim **20/giờ/IP**, chung **120/phút/token**;
+Rate limit fixed-window: tạo phiên **10/giờ/IP**, claim **20/giờ/IP**, tạo lệnh điều khiển **10/giờ/thiết bị mobile** (dùng chung hạn mức **120/phút/token**), sync **60/phút/token**, chung **120/phút/token**;
 vượt → `429` kèm `Retry-After` và `code: rate_limited`.
 
 ### 4.1. Ghép nối
@@ -351,8 +377,17 @@ tồn tại.
   bị đang gọi (token bị thu hồi có hiệu lực ngay ở request kế tiếp).
 - `DELETE /v1/family` (`family:admin`): body `{ "confirmation": "XÓA" }` (so khớp chính xác, sai →
   `400 confirmation_required`). Xóa cứng ngay trong một transaction theo cascade (thiết bị, token,
-  push registration, preference, summary, sync event, notification, pairing session) và ghi audit ẩn
+  push registration, preference, summary, sync event, notification, pairing session, command, trạng thái bảo vệ) và ghi audit ẩn
   danh `FamilyDeleted` với `FamilyId`/`ActorDeviceId` = NULL.
+
+### 4.5. Điều khiển bảo vệ từ xa và trạng thái bảo vệ
+
+- `POST /v1/commands` (`efm_` + `control`): body `{ "kind": "enable_protection" | "disable_protection", "targetDeviceId": "uuid", "replacePending": true }`. Trả `201 Created` kèm `CommandDto` (TTL **5 phút** tại `expiresAtUtc`). Nếu desktop đang có lệnh ở trạng thái `Delivered` (đang thực thi) hoặc `replacePending=false`, trả `409 command_pending`; nếu đang có lệnh `Pending` chưa giao và `replacePending=true`, lệnh cũ chuyển `Cancelled` (`superseded`) và lệnh mới được tạo. Thiết bị không thuộc gia đình hoặc đã thu hồi trả `404`.
+- `GET /v1/commands/pending?wait=0..25` (`efd_` + `control`): long-poll tối đa 25 giây cho desktop; khi có lệnh hợp lệ chưa quá hạn sẽ đánh dấu `Delivered` (`deliveredAtUtc`) và trả `200 CommandDto` (kèm `serverTimeUtc`), hết thời gian chờ trả `204 No Content`. Lệnh quá hạn 5 phút tự chuyển `Expired` và không bao giờ giao cho desktop.
+- `POST /v1/commands/{id}/result` (`efd_` + `control`): desktop báo `{ "status": "succeeded" | "failed" | "expired", "code": "...", "message": "..." }`; idempotent theo `(familyId, id)` — báo lặp không đổi trạng thái lần hai.
+- `GET /v1/commands/{id}` (`efm_` + `read`): mobile theo dõi tiến trình lệnh; nếu đã quá `expiresAtUtc` mà chưa kết thúc thì server tự chuyển `Expired`.
+- `GET /v1/protection/state?deviceId=` (`efm_` + `read`): trả trạng thái bảo vệ mới nhất của desktop trong gia đình (`enabled`, `source`, `scheduleOverrideUntilUtc`, `lastChangedAtUtc`, `updatedAtUtc`, `lastSeenAtUtc`, `serverTimeUtc`).
+- Audit cloud: `CommandCreated`, `CommandDelivered`, `CommandCompleted`, `CommandExpired` (không chứa token hay PIN).
 
 ## 5. Mô hình dữ liệu SQLite
 
@@ -369,6 +404,8 @@ tồn tại.
 | `Notifications` | `Id`, `FamilyId`, `Category`, `DedupeKey`, `ReferenceId?`, `LocalDate?`, `CreatedAtUtc`, `SentAtUtc`, `Status`, `FailureCode`, `AttemptCount`, `LastAttemptAtUtc?` | unique `(FamilyId, DedupeKey)`; retry state cho push worker; `ReferenceId` trỏ report cho `session_activity_report` |
 | `SessionReports` | `Id`, `FamilyId`, `DesktopDeviceId`, `SessionId`, `LocalDate`, `StartedAtUtc`, `EndedAtUtc`, `Status`, `Trigger`, `TrackedSeconds`, `AppsTruncated`, `WebsitesTruncated`, `CreatedAtUtc`, `UpdatedAtUtc` | unique `(FamilyId, DesktopDeviceId, SessionId)` cho upsert; cascade theo family/device |
 | `SessionReportActivities` | `Id`, `SessionReportId`, `Kind` (`App`/`Website`), `Name` (≤128), `Seconds`, `Ordinal` | unique `(SessionReportId, Kind, Name)`; cascade khi xóa report |
+| `Commands` | `Id`, `FamilyId`, `DesktopDeviceId`, `RequestedByDeviceId`, `Kind`, `Status`, `CreatedAtUtc`, `DeliveredAtUtc`, `CompletedAtUtc`, `ExpiresAtUtc`, `ResultCode`, `ResultMessage` | unique partial `(DesktopDeviceId)` khi `Status IN ('Pending','Delivered')`; TTL 5 phút; cascade theo family/device |
+| `DeviceProtectionStates` | `FamilyId`, `DeviceId`, `Enabled`, `Source`, `ScheduleOverrideUntilUtc`, `ChangedAtUtc`, `UpdatedAtUtc` | PK `(FamilyId, DeviceId)`; upsert latest-wins theo `ChangedAtUtc`; cascade theo family/device |
 | `CloudAuditLogs` | `Id`, `FamilyId?`, `ActorDeviceId?`, `Action`, `MetadataJson` (TEXT), `CreatedAtUtc` | FK `SET NULL` để giữ bản ghi ẩn danh sau khi xóa |
 
 Quan hệ cascade từ `Families` xuống các bảng con; riêng `CloudAuditLogs` dùng `ON DELETE SET NULL` để
@@ -390,6 +427,7 @@ hoặc `dotnet ef database update`).
 | `PairingSessions` | 24 giờ sau khi hết hạn | job retention |
 | `SyncEvents` | 7 ngày | job retention |
 | `Notifications` | 30 ngày | job retention |
+| `Commands` | 30 ngày (theo `CreatedAtUtc`) | job retention (`Jobs:CommandDays`) |
 | `SessionReports` + `SessionReportActivities` | 30 ngày (theo `UpdatedAtUtc`) | job retention; xóa riêng qua API |
 | `DailySummaries` | 180 ngày (theo `UpdatedAtUtc`) | job retention |
 | `CloudAuditLogs` | 365 ngày | job retention (trừ khi pháp luật yêu cầu khác) |

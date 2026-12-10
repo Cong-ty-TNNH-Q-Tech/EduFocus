@@ -122,6 +122,56 @@ public sealed class SyncPayloadValidatorTests
     }
 
     [Theory]
+    [InlineData("""{"enabled":true,"source":"manual","changedAtUtc":"2026-11-17T13:00:00Z","localDate":"2026-11-17"}""")]
+    [InlineData("""{"enabled":true,"source":"remote","changedAtUtc":"2026-11-01T08:00:00Z","localDate":"2026-11-17"}""")]
+    [InlineData("""{"enabled":false,"source":"remote","scheduleOverrideUntilUtc":"2026-11-17T15:00:00Z","changedAtUtc":"2026-11-17T13:25:00Z","localDate":"2026-11-17"}""")]
+    [InlineData("""{"enabled":false,"source":"none","changedAtUtc":"2026-11-17T13:00:00Z","localDate":"2026-11-17"}""")]
+    public void Valid_protection_state_is_accepted(string payload)
+    {
+        var result = Validate(SyncEventType.ProtectionState, payload);
+
+        Assert.True(result.IsValid);
+        Assert.NotNull(result.Value!.ProtectionState);
+    }
+
+    [Fact]
+    public void Protection_state_rejects_unknown_field()
+    {
+        var result = Validate(
+            SyncEventType.ProtectionState,
+            """
+            {"enabled":true,"source":"manual","changedAtUtc":"2026-11-17T13:00:00Z",
+             "localDate":"2026-11-17","pin":"123456"}
+            """);
+
+        Assert.False(result.IsValid);
+        Assert.Equal("unknown_field", result.Code);
+    }
+
+    [Theory]
+    [InlineData("""{"enabled":true,"source":"none","changedAtUtc":"2026-11-17T13:00:00Z","localDate":"2026-11-17"}""")]
+    [InlineData("""{"enabled":true,"changedAtUtc":"2026-11-17T13:00:00Z","localDate":"2026-11-17"}""")]
+    [InlineData("""{"enabled":true,"source":"manual","changedAtUtc":"2026-11-17T14:00:00Z","localDate":"2026-11-17"}""")]
+    public void Invalid_protection_state_is_rejected(string payload)
+    {
+        var result = Validate(SyncEventType.ProtectionState, payload);
+
+        Assert.False(result.IsValid);
+        Assert.Equal("invalid_payload", result.Code);
+    }
+
+    [Fact]
+    public void Protection_off_accepts_remote_source()
+    {
+        var result = Validate(
+            SyncEventType.ProtectionOff,
+            """{"source":"remote","localDate":"2026-11-17"}""");
+
+        Assert.True(result.IsValid);
+        Assert.Equal(ProtectionOffSource.Remote, result.Value!.ProtectionOff!.Source);
+    }
+
+    [Theory]
     [InlineData(
         SyncEventType.AttentionAlert,
         """{"kind":99,"localDate":"2026-11-17","startedAtUtc":"2026-11-17T09:05:00Z","durationSeconds":300}""")]
