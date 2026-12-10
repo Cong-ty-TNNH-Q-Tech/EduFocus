@@ -1,4 +1,6 @@
 using EduFocus.Cloud.Contracts.Notifications;
+using EduFocus.Cloud.Contracts.Protection;
+using EduFocus.Cloud.Contracts.Sync;
 using EduFocus.Parent.Core.Presentation;
 using EduFocus.Parent.Tests.TestSupport;
 
@@ -65,16 +67,55 @@ public sealed class ParentDataCacheTests
     }
 
     [Fact]
-    public void Clear_removes_both_entries()
+    public void Clear_removes_all_entries_including_protection_state()
     {
+        var now = new DateTimeOffset(2026, 11, 17, 3, 0, 0, TimeSpan.Zero);
         var keyValue = new FakeKeyValueStore();
-        var cache = new ParentDataCache(keyValue);
+        var cache = new ParentDataCache(keyValue, () => now);
         cache.SaveDaily([TestSummaries.Daily(Today)]);
         cache.SaveNotifications(new NotificationListResponse([], null));
+        cache.SaveProtectionState(new ProtectionStateDto(
+            Guid.NewGuid(),
+            "Student PC",
+            true,
+            true,
+            ProtectionStateSource.Schedule,
+            null,
+            now,
+            now,
+            now,
+            now));
+
+        Assert.True(cache.TryGetProtectionState(out var cachedProtection, out _));
+        Assert.True(cachedProtection!.Enabled);
 
         cache.Clear();
 
         Assert.False(cache.TryGetDaily(out _, out _));
         Assert.False(cache.TryGetNotifications(out _, out _));
+        Assert.False(cache.TryGetProtectionState(out _, out _));
+    }
+
+    [Fact]
+    public void Protection_state_cache_expires_after_24_hours()
+    {
+        var now = new DateTimeOffset(2026, 11, 17, 3, 0, 0, TimeSpan.Zero);
+        var keyValue = new FakeKeyValueStore();
+        var cache = new ParentDataCache(keyValue, () => now);
+        cache.SaveProtectionState(new ProtectionStateDto(
+            Guid.NewGuid(),
+            "Student PC",
+            true,
+            false,
+            ProtectionStateSource.Remote,
+            null,
+            now,
+            now,
+            now,
+            now));
+
+        now = now.AddHours(25);
+
+        Assert.False(cache.TryGetProtectionState(out _, out _));
     }
 }

@@ -1,5 +1,7 @@
+using EduFocus.Cloud.Contracts.Commands;
 using EduFocus.Cloud.Contracts.Notifications;
 using EduFocus.Cloud.Contracts.Preferences;
+using EduFocus.Cloud.Contracts.Protection;
 using EduFocus.Cloud.Contracts.Reports;
 using EduFocus.Cloud.Contracts.Sync;
 using EduFocus.Parent.Core.Presentation;
@@ -22,7 +24,19 @@ internal sealed class FakeParentDataService : IParentDataService
 
     public List<UpdateNotificationPreferencesRequest> PreferenceUpdates { get; } = [];
 
+    public List<Guid?> ProtectionStateRequests { get; } = [];
+
+    public List<CreateCommandRequest> CreatedCommands { get; } = [];
+
+    public List<Guid> PolledCommands { get; } = [];
+
     public Exception? DailyError { get; set; }
+
+    public Exception? ProtectionStateError { get; set; }
+
+    public Exception? CreateCommandError { get; set; }
+
+    public Exception? GetCommandError { get; set; }
 
     public Exception? NotificationsError { get; set; }
 
@@ -53,6 +67,18 @@ internal sealed class FakeParentDataService : IParentDataService
     public NotificationPreferencesDto PreferencesResult { get; set; } = DefaultPreferences();
 
     public NotificationPreferencesDto? UpdatePreferencesResult { get; set; }
+
+    public ProtectionStateDto? ProtectionStateResult { get; set; }
+
+    public Func<Guid?, Task<ProtectionStateDto?>>? ProtectionStateHandler { get; set; }
+
+    public CommandDto? CreateCommandResult { get; set; }
+
+    public Func<CreateCommandRequest, Task<CommandDto>>? CreateCommandHandler { get; set; }
+
+    public Queue<CommandDto> PollCommandSequence { get; } = [];
+
+    public Func<Guid, Task<CommandDto>>? GetCommandHandler { get; set; }
 
     public Task<IReadOnlyList<DailySummaryDto>> GetDailyAsync(
         DateOnly from,
@@ -154,6 +180,54 @@ internal sealed class FakeParentDataService : IParentDataService
             request.BlockedAttempt,
             request.ActivityAlert,
             request.SessionActivityReport));
+    }
+
+    public Task<ProtectionStateDto?> GetProtectionStateAsync(
+        Guid? deviceId = null,
+        CancellationToken cancellationToken = default)
+    {
+        ProtectionStateRequests.Add(deviceId);
+        if (ProtectionStateError is not null)
+            return Task.FromException<ProtectionStateDto?>(ProtectionStateError);
+        if (ProtectionStateHandler is not null)
+            return ProtectionStateHandler(deviceId);
+
+        return Task.FromResult(ProtectionStateResult);
+    }
+
+    public Task<CommandDto> CreateCommandAsync(
+        CreateCommandRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        CreatedCommands.Add(request);
+        if (CreateCommandError is not null)
+            return Task.FromException<CommandDto>(CreateCommandError);
+        if (CreateCommandHandler is not null)
+            return CreateCommandHandler(request);
+
+        return Task.FromResult(CreateCommandResult ?? new CommandDto(
+            Guid.NewGuid(),
+            request.TargetDeviceId,
+            Guid.NewGuid(),
+            request.Kind,
+            RemoteCommandStatus.Pending,
+            ScreenHarness.Now,
+            ScreenHarness.Now.AddMinutes(5)));
+    }
+
+    public Task<CommandDto> GetCommandAsync(
+        Guid commandId,
+        CancellationToken cancellationToken = default)
+    {
+        PolledCommands.Add(commandId);
+        if (GetCommandError is not null)
+            return Task.FromException<CommandDto>(GetCommandError);
+        if (GetCommandHandler is not null)
+            return GetCommandHandler(commandId);
+        if (PollCommandSequence.Count > 0)
+            return Task.FromResult(PollCommandSequence.Dequeue());
+
+        throw new InvalidOperationException("No PollCommandSequence or GetCommandHandler configured.");
     }
 
     public static NotificationPreferencesDto DefaultPreferences() =>

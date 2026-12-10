@@ -46,8 +46,23 @@ internal sealed class ScreenHarness
 
     public FakeParentDataService Api { get; } = new();
 
-    public OverviewViewModel Overview() =>
-        new(Api, Cache, State, Session, () => Now);
+    public FakeRemoteProtectionAuthService ProtectionAuth { get; } = new();
+
+    public List<TimeSpan> Delays { get; } = [];
+
+    public OverviewViewModel Overview(bool withProtectionAuth = true) =>
+        new(
+            Api,
+            Cache,
+            State,
+            Session,
+            () => Now,
+            withProtectionAuth ? ProtectionAuth : null,
+            (span, _) =>
+            {
+                Delays.Add(span);
+                return Task.CompletedTask;
+            });
 
     public ReportsViewModel Reports() =>
         new(Api, Cache, State, Session, () => Now);
@@ -57,4 +72,41 @@ internal sealed class ScreenHarness
 
     public SessionReportViewModel SessionReport() =>
         new(Api, State, Session, () => Now);
+}
+
+internal sealed class FakeRemoteProtectionAuthService : IRemoteProtectionAuthService
+{
+    public bool ConfirmEnableResult { get; set; } = true;
+
+    public bool AuthorizeDisableResult { get; set; } = true;
+
+    public int ConfirmEnableCalls { get; private set; }
+
+    public int AuthorizeDisableCalls { get; private set; }
+
+    public List<string> SuccessNotifications { get; } = [];
+
+    public Task<bool> ConfirmEnableAsync(
+        string desktopName,
+        CancellationToken cancellationToken = default)
+    {
+        ConfirmEnableCalls++;
+        return Task.FromResult(ConfirmEnableResult);
+    }
+
+    public Task<bool> AuthorizeDisableAsync(
+        string desktopName,
+        CancellationToken cancellationToken = default)
+    {
+        AuthorizeDisableCalls++;
+        return Task.FromResult(AuthorizeDisableResult);
+    }
+
+    public Task NotifySuccessAsync(
+        string message,
+        CancellationToken cancellationToken = default)
+    {
+        SuccessNotifications.Add(message);
+        return Task.CompletedTask;
+    }
 }

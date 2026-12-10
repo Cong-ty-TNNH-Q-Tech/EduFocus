@@ -1,6 +1,8 @@
 using System.Net;
 using System.Text.Json;
+using EduFocus.Cloud.Contracts.Commands;
 using EduFocus.Cloud.Contracts.Preferences;
+using EduFocus.Cloud.Contracts.Sync;
 using EduFocus.Parent.Core;
 using EduFocus.Parent.Core.Presentation;
 using EduFocus.Parent.Core.Services;
@@ -90,6 +92,71 @@ public sealed class ParentDataServiceTests
         Assert.Equal("/v1/preferences", handler.Requests[0].RequestUri?.AbsolutePath);
         Assert.Equal(1320, preferences.QuietStartMinutes);
         Assert.Equal("Asia/Ho_Chi_Minh", preferences.TimeZoneId);
+    }
+
+    [Fact]
+    public async Task Protection_state_and_commands_round_trip_contract_dtos()
+    {
+        var desktopId = Guid.Parse("11111111-2222-3333-4444-555555555555");
+        var commandId = Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
+        var mobileId = Guid.Parse("99999999-8888-7777-6666-555555555555");
+
+        var (service, handler) = Create(req =>
+        {
+            if (req.RequestUri!.AbsolutePath == "/v1/protection/state")
+            {
+                return HttpStubs.Json(
+                    HttpStatusCode.OK,
+                    $$"""
+                    {"deviceId":"{{desktopId}}","deviceName":"PC Học tập",
+                     "hasState":true,"enabled":true,"source":"schedule",
+                     "scheduleOverrideUntilUtc":null,
+                     "lastChangedAtUtc":"2026-11-17T02:30:00Z",
+                     "updatedAtUtc":"2026-11-17T02:59:00Z",
+                     "lastSeenAtUtc":"2026-11-17T02:59:30Z",
+                     "serverTimeUtc":"2026-11-17T03:00:00Z"}
+                    """);
+            }
+
+            if (req.Method == HttpMethod.Post && req.RequestUri.AbsolutePath == "/v1/commands")
+            {
+                return HttpStubs.Json(
+                    HttpStatusCode.Created,
+                    $$"""
+                    {"id":"{{commandId}}","targetDeviceId":"{{desktopId}}",
+                     "requestedByDeviceId":"{{mobileId}}","kind":"disable_protection",
+                     "status":"pending","createdAtUtc":"2026-11-17T03:00:00Z",
+                     "expiresAtUtc":"2026-11-17T03:05:00Z"}
+                    """);
+            }
+
+            return HttpStubs.Json(
+                HttpStatusCode.OK,
+                $$"""
+                {"id":"{{commandId}}","targetDeviceId":"{{desktopId}}",
+                 "requestedByDeviceId":"{{mobileId}}","kind":"disable_protection",
+                 "status":"succeeded","resultCode":"ok",
+                 "createdAtUtc":"2026-11-17T03:00:00Z",
+                 "expiresAtUtc":"2026-11-17T03:05:00Z",
+                 "completedAtUtc":"2026-11-17T03:00:02Z"}
+                """);
+        });
+
+        var state = await service.GetProtectionStateAsync();
+        Assert.NotNull(state);
+        Assert.Equal(desktopId, state!.DeviceId);
+        Assert.True(state.Enabled);
+        Assert.Equal(ProtectionStateSource.Schedule, state.Source);
+
+        var created = await service.CreateCommandAsync(
+            new CreateCommandRequest(RemoteCommandKind.DisableProtection, desktopId));
+        Assert.Equal(commandId, created.Id);
+        Assert.Equal(RemoteCommandStatus.Pending, created.Status);
+        Assert.Contains("\"kind\":\"disable_protection\"", handler.RequestBodies[1]);
+
+        var polled = await service.GetCommandAsync(commandId);
+        Assert.Equal(RemoteCommandStatus.Succeeded, polled.Status);
+        Assert.Equal("ok", polled.ResultCode);
     }
 
     private static (ParentDataService Service, RecordingHttpMessageHandler Handler) Create(
