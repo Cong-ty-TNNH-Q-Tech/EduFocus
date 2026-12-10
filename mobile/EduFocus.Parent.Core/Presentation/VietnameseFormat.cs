@@ -47,4 +47,10 @@ public static class VietnameseFormat
         var local = TimeZoneInfo.ConvertTime(utc, timeZone);
         return $"{local.Hour:00}:{local.Minute:00} {local.Day:00}/{local.Month:00}/{local.Year}";
     }
+
+    public static string TimeLocal(DateTimeOffset utc, TimeZoneInfo timeZone)
+    {
+        var local = TimeZoneInfo.ConvertTime(utc, timeZone);
+        return $"{local.Hour:00}:{local.Minute:00}";
+    }
 }

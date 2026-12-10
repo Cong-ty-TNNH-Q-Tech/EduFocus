@@ -2,8 +2,10 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using EduFocus.Cloud.Contracts.Commands;
 using EduFocus.Cloud.Contracts.Common;
 using EduFocus.Cloud.Contracts.Json;
+using EduFocus.Cloud.Contracts.Protection;
 
 namespace EduFocus.Parent.Core.Services;
 
@@ -60,6 +62,30 @@ public interface ICloudApiClient
         TBody body,
         bool authenticated = true,
         CancellationToken cancellationToken = default);
+
+    Task<ProtectionStateDto> GetProtectionStateAsync(
+        Guid? deviceId = null,
+        CancellationToken cancellationToken = default) =>
+        GetAsync<ProtectionStateDto>(
+            deviceId is { } id && id != Guid.Empty
+                ? $"/v1/protection/state?deviceId={id:D}"
+                : "/v1/protection/state",
+            cancellationToken: cancellationToken);
+
+    Task<CommandDto> CreateCommandAsync(
+        CreateCommandRequest request,
+        CancellationToken cancellationToken = default) =>
+        PostAsync<CreateCommandRequest, CommandDto>(
+            "/v1/commands",
+            request,
+            cancellationToken: cancellationToken);
+
+    Task<CommandDto> GetCommandAsync(
+        Guid commandId,
+        CancellationToken cancellationToken = default) =>
+        GetAsync<CommandDto>(
+            $"/v1/commands/{commandId:D}",
+            cancellationToken: cancellationToken);
 }
 
 public sealed class CloudApiClient(
@@ -136,6 +162,42 @@ public sealed class CloudApiClient(
         CancellationToken cancellationToken = default)
     {
         await SendAsync<object>(HttpMethod.Delete, relativePath, body, authenticated, cancellationToken);
+    }
+
+    public Task<ProtectionStateDto> GetProtectionStateAsync(
+        Guid? deviceId = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (deviceId == Guid.Empty)
+            throw new ArgumentException("DeviceId must not be empty when specified.", nameof(deviceId));
+
+        var path = deviceId is { } id
+            ? $"/v1/protection/state?deviceId={id:D}"
+            : "/v1/protection/state";
+        return GetAsync<ProtectionStateDto>(path, cancellationToken: cancellationToken);
+    }
+
+    public Task<CommandDto> CreateCommandAsync(
+        CreateCommandRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return PostAsync<CreateCommandRequest, CommandDto>(
+            "/v1/commands",
+            request,
+            cancellationToken: cancellationToken);
+    }
+
+    public Task<CommandDto> GetCommandAsync(
+        Guid commandId,
+        CancellationToken cancellationToken = default)
+    {
+        if (commandId == Guid.Empty)
+            throw new ArgumentException("CommandId is required.", nameof(commandId));
+
+        return GetAsync<CommandDto>(
+            $"/v1/commands/{commandId:D}",
+            cancellationToken: cancellationToken);
     }
 
     private async Task<TResponse> SendAsync<TResponse>(

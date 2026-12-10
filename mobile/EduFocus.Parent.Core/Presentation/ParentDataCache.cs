@@ -1,6 +1,7 @@
 using System.Text.Json;
 using EduFocus.Cloud.Contracts.Json;
 using EduFocus.Cloud.Contracts.Notifications;
+using EduFocus.Cloud.Contracts.Protection;
 using EduFocus.Cloud.Contracts.Reports;
 using EduFocus.Parent.Core.Settings;
 
@@ -13,6 +14,10 @@ public sealed record NotificationsCacheEntry(
     List<NotificationDto> Items,
     string? NextBefore);
 
+public sealed record ProtectionCacheEntry(
+    DateTimeOffset SavedAtUtc,
+    ProtectionStateDto State);
+
 /// <summary>
 /// Small non-secret cache of aggregated data so the screens can open with the
 /// last known values while offline. Never stores tokens or raw activity.
@@ -24,8 +29,13 @@ public sealed class ParentDataCache(
 {
     public const string DailyKey = "edufocus.parent.cache.daily";
     public const string NotificationsKey = "edufocus.parent.cache.notifications";
+    public const string ProtectionKey = "edufocus.parent.cache.protection";
 
+    private static readonly TimeSpan DefaultProtectionMaxAge = TimeSpan.FromHours(24);
     private readonly TimeSpan _maxAge = maxAge ?? TimeSpan.FromDays(7);
+    private readonly TimeSpan _protectionMaxAge = maxAge is { } custom && custom < DefaultProtectionMaxAge
+        ? custom
+        : DefaultProtectionMaxAge;
 
     public void SaveDaily(IReadOnlyList<DailySummaryDto> days) =>
         Save(DailyKey, new DailyCacheEntry(Now(), days.ToList()));
@@ -80,10 +90,30 @@ public sealed class ParentDataCache(
         return true;
     }
 
+    public void SaveProtectionState(ProtectionStateDto state)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        Save(ProtectionKey, new ProtectionCacheEntry(Now(), state));
+    }
+
+    public bool TryGetProtectionState(out ProtectionStateDto? state, out DateTimeOffset savedAt)
+    {
+        state = null;
+        savedAt = default;
+        var entry = Read<ProtectionCacheEntry>(ProtectionKey);
+        if (entry?.State is null || Now() - entry.SavedAtUtc > _protectionMaxAge)
+            return false;
+
+        state = entry.State;
+        savedAt = entry.SavedAtUtc;
+        return true;
+    }
+
     public void Clear()
     {
         store.Remove(DailyKey);
         store.Remove(NotificationsKey);
+        store.Remove(ProtectionKey);
     }
 
     private DateTimeOffset Now() => clock?.Invoke() ?? DateTimeOffset.UtcNow;

@@ -1,6 +1,8 @@
 using System.Globalization;
+using EduFocus.Cloud.Contracts.Commands;
 using EduFocus.Cloud.Contracts.Notifications;
 using EduFocus.Cloud.Contracts.Preferences;
+using EduFocus.Cloud.Contracts.Protection;
 using EduFocus.Cloud.Contracts.Reports;
 using EduFocus.Parent.Core.Services;
 
@@ -41,6 +43,21 @@ public interface IParentDataService
     Task<NotificationPreferencesDto> UpdatePreferencesAsync(
         UpdateNotificationPreferencesRequest request,
         CancellationToken cancellationToken = default);
+
+    Task<ProtectionStateDto?> GetProtectionStateAsync(
+        Guid? deviceId = null,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<ProtectionStateDto?>(null);
+
+    Task<CommandDto> CreateCommandAsync(
+        CreateCommandRequest request,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
+
+    Task<CommandDto> GetCommandAsync(
+        Guid commandId,
+        CancellationToken cancellationToken = default) =>
+        throw new NotSupportedException();
 }
 
 public sealed class ParentDataService(ICloudApiClient api) : IParentDataService
@@ -115,4 +132,19 @@ public sealed class ParentDataService(ICloudApiClient api) : IParentDataService
             "/v1/preferences",
             request,
             cancellationToken: cancellationToken);
+
+    public async Task<ProtectionStateDto?> GetProtectionStateAsync(
+        Guid? deviceId = null,
+        CancellationToken cancellationToken = default) =>
+        await api.GetProtectionStateAsync(deviceId, cancellationToken);
+
+    public Task<CommandDto> CreateCommandAsync(
+        CreateCommandRequest request,
+        CancellationToken cancellationToken = default) =>
+        api.CreateCommandAsync(request, cancellationToken);
+
+    public Task<CommandDto> GetCommandAsync(
+        Guid commandId,
+        CancellationToken cancellationToken = default) =>
+        api.GetCommandAsync(commandId, cancellationToken);
 }
