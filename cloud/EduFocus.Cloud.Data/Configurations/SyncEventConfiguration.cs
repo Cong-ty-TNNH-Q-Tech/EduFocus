@@ -12,7 +12,7 @@ internal sealed class SyncEventConfiguration : IEntityTypeConfiguration<SyncEven
         {
             table.HasCheckConstraint(
                 "CK_SyncEvents_Type",
-                "\"Type\" IN ('DailySummary', 'AttentionAlert', 'ProtectionOff', 'SecurityAlert', 'BlockedAttempt', 'ActivityEvent', 'SessionActivityReport')");
+                "\"Type\" IN ('DailySummary', 'AttentionAlert', 'ProtectionOff', 'SecurityAlert', 'BlockedAttempt', 'ActivityEvent', 'SessionActivityReport', 'ProtectionState')");
             table.HasCheckConstraint(
                 "CK_SyncEvents_Status",
                 "\"Status\" IN ('Pending', 'Processed', 'Rejected')");

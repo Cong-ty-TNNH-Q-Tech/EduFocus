@@ -26,6 +26,9 @@ public enum SyncEventType
 
     [JsonStringEnumMemberName("session_activity_report")]
     SessionActivityReport,
+
+    [JsonStringEnumMemberName("protection_state")]
+    ProtectionState,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<ActivityEventKind>))]
@@ -101,6 +104,25 @@ public enum ProtectionOffSource
 
     [JsonStringEnumMemberName("exit")]
     Exit,
+
+    [JsonStringEnumMemberName("remote")]
+    Remote,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<ProtectionStateSource>))]
+public enum ProtectionStateSource
+{
+    [JsonStringEnumMemberName("none")]
+    None,
+
+    [JsonStringEnumMemberName("manual")]
+    Manual,
+
+    [JsonStringEnumMemberName("schedule")]
+    Schedule,
+
+    [JsonStringEnumMemberName("remote")]
+    Remote,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<SecurityAlertKind>))]
@@ -194,3 +216,10 @@ public sealed record SessionActivityReportPayload(
     IReadOnlyList<SessionActivityItemDto> Websites,
     bool AppsTruncated,
     bool WebsitesTruncated);
+
+public sealed record ProtectionStatePayload(
+    bool Enabled,
+    ProtectionStateSource Source,
+    DateTimeOffset ChangedAtUtc,
+    DateOnly LocalDate,
+    DateTimeOffset? ScheduleOverrideUntilUtc = null);

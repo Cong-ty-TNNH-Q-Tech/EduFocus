@@ -180,6 +180,42 @@ namespace EduFocus.Cloud.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EduFocus.Cloud.Data.Entities.DeviceProtectionState", b =>
+                {
+                    b.Property<Guid>("FamilyId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("ChangedAtUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("ScheduleOverrideUntilUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("UpdatedAtUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("FamilyId", "DeviceId");
+
+                    b.HasIndex("DeviceId")
+                        .HasDatabaseName("IX_DeviceProtectionStates_DeviceId");
+
+                    b.ToTable("DeviceProtectionStates", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_DeviceProtectionStates_Source", "\"Source\" IN ('None', 'Manual', 'Schedule', 'Remote')");
+                        });
+                });
+
             modelBuilder.Entity("EduFocus.Cloud.Data.Entities.DeviceToken", b =>
                 {
                     b.Property<Guid>("Id")
@@ -455,6 +491,74 @@ namespace EduFocus.Cloud.Data.Migrations
                     b.ToTable("PushRegistrations", (string)null);
                 });
 
+            modelBuilder.Entity("EduFocus.Cloud.Data.Entities.RemoteCommand", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("CompletedAtUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("CreatedAtUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("DeliveredAtUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("DesktopDeviceId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("ExpiresAtUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("FamilyId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("RequestedByDeviceId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ResultCode")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ResultMessage")
+                        .HasMaxLength(256)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAtUtc")
+                        .HasDatabaseName("IX_Commands_CreatedAtUtc");
+
+                    b.HasIndex("DesktopDeviceId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Commands_DesktopDeviceId_Active")
+                        .HasFilter("\"Status\" IN ('Pending', 'Delivered')");
+
+                    b.HasIndex("RequestedByDeviceId")
+                        .HasDatabaseName("IX_Commands_RequestedByDeviceId");
+
+                    b.HasIndex("FamilyId", "CreatedAtUtc")
+                        .HasDatabaseName("IX_Commands_FamilyId_CreatedAtUtc");
+
+                    b.ToTable("Commands", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_Commands_Kind", "\"Kind\" IN ('EnableProtection', 'DisableProtection')");
+
+                            t.HasCheckConstraint("CK_Commands_Status", "\"Status\" IN ('Pending', 'Delivered', 'Succeeded', 'Failed', 'Expired', 'Cancelled')");
+                        });
+                });
+
             modelBuilder.Entity("EduFocus.Cloud.Data.Entities.SessionReport", b =>
                 {
                     b.Property<Guid>("Id")
@@ -604,7 +708,7 @@ namespace EduFocus.Cloud.Data.Migrations
                         {
                             t.HasCheckConstraint("CK_SyncEvents_Status", "\"Status\" IN ('Pending', 'Processed', 'Rejected')");
 
-                            t.HasCheckConstraint("CK_SyncEvents_Type", "\"Type\" IN ('DailySummary', 'AttentionAlert', 'ProtectionOff', 'SecurityAlert', 'BlockedAttempt', 'ActivityEvent', 'SessionActivityReport')");
+                            t.HasCheckConstraint("CK_SyncEvents_Type", "\"Type\" IN ('DailySummary', 'AttentionAlert', 'ProtectionOff', 'SecurityAlert', 'BlockedAttempt', 'ActivityEvent', 'SessionActivityReport', 'ProtectionState')");
                         });
                 });
 
@@ -638,6 +742,21 @@ namespace EduFocus.Cloud.Data.Migrations
 
             modelBuilder.Entity("EduFocus.Cloud.Data.Entities.Device", b =>
                 {
+                    b.HasOne("EduFocus.Cloud.Data.Entities.Family", null)
+                        .WithMany()
+                        .HasForeignKey("FamilyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EduFocus.Cloud.Data.Entities.DeviceProtectionState", b =>
+                {
+                    b.HasOne("EduFocus.Cloud.Data.Entities.Device", null)
+                        .WithMany()
+                        .HasForeignKey("DeviceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
                     b.HasOne("EduFocus.Cloud.Data.Entities.Family", null)
                         .WithMany()
                         .HasForeignKey("FamilyId")
@@ -697,6 +816,27 @@ namespace EduFocus.Cloud.Data.Migrations
                     b.HasOne("EduFocus.Cloud.Data.Entities.Device", null)
                         .WithMany()
                         .HasForeignKey("DeviceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EduFocus.Cloud.Data.Entities.RemoteCommand", b =>
+                {
+                    b.HasOne("EduFocus.Cloud.Data.Entities.Device", null)
+                        .WithMany()
+                        .HasForeignKey("DesktopDeviceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("EduFocus.Cloud.Data.Entities.Family", null)
+                        .WithMany()
+                        .HasForeignKey("FamilyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("EduFocus.Cloud.Data.Entities.Device", null)
+                        .WithMany()
+                        .HasForeignKey("RequestedByDeviceId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

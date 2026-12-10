@@ -9,6 +9,7 @@ public enum SyncEventType
     BlockedAttempt,
     ActivityEvent,
     SessionActivityReport,
+    ProtectionState,
 }
 
 public enum SyncEventStatus
