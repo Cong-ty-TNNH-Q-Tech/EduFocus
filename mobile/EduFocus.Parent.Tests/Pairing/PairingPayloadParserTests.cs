@@ -112,6 +112,18 @@ public sealed class PairingPayloadParserTests
         Assert.Equal("ABCD2345", payload!.Code);
     }
 
+    [Fact]
+    public void Preserves_reverse_proxy_subpath_in_qr_and_deep_link_payloads()
+    {
+        var raw = PairingUri.Build("https://cloud.example.com/edufocus/", Guid.Parse(SessionId), "ABCD2345");
+
+        var parsed = PairingPayloadParser.TryParse(raw, allowInsecureEndpoints: false, out var payload, out var error);
+
+        Assert.True(parsed, error);
+        Assert.NotNull(payload);
+        Assert.Equal("https://cloud.example.com/edufocus", payload!.CloudBaseUrl);
+    }
+
     private static string Encode(string value) =>
         Convert.ToBase64String(Encoding.UTF8.GetBytes(value))
             .TrimEnd('=')

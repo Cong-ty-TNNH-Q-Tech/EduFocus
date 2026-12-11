@@ -86,11 +86,30 @@ public sealed class PairingService(
     private const string LinkedElsewhereMessage =
         "Ứng dụng đã ghép nối với một máy tính khác. Hãy xác nhận thay thế trước khi ghép nối lại.";
 
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
     public async Task<ClaimPairingResponse> ClaimAsync(
         PairingClaim claim,
         MobileDeviceIdentity identity,
         bool replaceExisting,
         CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            return await ClaimCoreAsync(claim, identity, replaceExisting, cancellationToken);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private async Task<ClaimPairingResponse> ClaimCoreAsync(
+        PairingClaim claim,
+        MobileDeviceIdentity identity,
+        bool replaceExisting,
+        CancellationToken cancellationToken)
     {
         if (!PairingCodeInput.TryNormalize(claim.Code, out var code))
             throw new PairingException(PairingCodeInput.Hint, PairingFailure.InvalidCode);
@@ -118,7 +137,7 @@ public sealed class PairingService(
             throw new PairingException(LinkedElsewhereMessage, PairingFailure.Configuration);
 
         if (settings.HasPendingRevoke)
-            await RetryPendingRevokeAsync(cancellationToken);
+            await RetryPendingRevokeCoreAsync(cancellationToken);
 
         var wasLinked = appState.IsLinked;
         var previousBaseUrl = appState.CloudBaseUrl ?? settings.CloudBaseUrl;
@@ -221,32 +240,53 @@ public sealed class PairingService(
 
     public async Task<UnlinkOutcome> UnlinkWithStatusAsync(CancellationToken cancellationToken = default)
     {
-        var deviceId = appState.DeviceId ?? settings.DeviceId;
-        var baseUrl = appState.CloudBaseUrl ?? settings.CloudBaseUrl;
-        var token = deviceId is not null
-            ? await TryReadTokenAsync(cancellationToken)
-            : null;
-
-        // Immediately sever the active local session, push configuration and
-        // cached family data regardless of network reachability.
-        await ClearLocalLinkAsync(cancellationToken);
-
-        if (deviceId is not { } id
-            || string.IsNullOrWhiteSpace(token)
-            || !TryParseBaseUrl(baseUrl, out var baseUri))
+        await _gate.WaitAsync(cancellationToken);
+        try
         {
-            return settings.HasPendingRevoke ? UnlinkOutcome.PendingRevoke : UnlinkOutcome.Revoked;
+            var deviceId = appState.DeviceId ?? settings.DeviceId;
+            var baseUrl = appState.CloudBaseUrl ?? settings.CloudBaseUrl;
+            var token = deviceId is not null
+                ? await TryReadTokenAsync(cancellationToken)
+                : null;
+
+            // Immediately sever the active local session, push configuration and
+            // cached family data regardless of network reachability.
+            await ClearLocalLinkAsync(cancellationToken);
+
+            if (deviceId is not { } id
+                || string.IsNullOrWhiteSpace(token)
+                || !TryParseBaseUrl(baseUrl, out var baseUri))
+            {
+                return settings.HasPendingRevoke ? UnlinkOutcome.PendingRevoke : UnlinkOutcome.Revoked;
+            }
+
+            // Persist PendingRevoke before calling the network so an app termination
+            // or offline error never loses the ability to revoke the token later.
+            await StagePendingRevokeAsync(id, baseUri, token, cancellationToken);
+
+            var completed = await RetryPendingRevokeCoreAsync(cancellationToken);
+            return completed ? UnlinkOutcome.Revoked : UnlinkOutcome.PendingRevoke;
         }
-
-        // Persist PendingRevoke before calling the network so an app termination
-        // or offline error never loses the ability to revoke the token later.
-        await StagePendingRevokeAsync(id, baseUri, token, cancellationToken);
-
-        var completed = await RetryPendingRevokeAsync(cancellationToken);
-        return completed ? UnlinkOutcome.Revoked : UnlinkOutcome.PendingRevoke;
+        finally
+        {
+            _gate.Release();
+        }
     }
 
     public async Task<bool> RetryPendingRevokeAsync(CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            return await RetryPendingRevokeCoreAsync(cancellationToken);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private async Task<bool> RetryPendingRevokeCoreAsync(CancellationToken cancellationToken)
     {
         var deviceId = settings.PendingRevokeDeviceId;
         var baseUrl = settings.PendingRevokeCloudBaseUrl;
@@ -266,7 +306,11 @@ public sealed class PairingService(
         var revoked = await TryRevokeDeviceCoreAsync(baseUri, token, id, cancellationToken);
         if (revoked)
         {
-            await ClearPendingRevokeAsync(cancellationToken);
+            if (settings.PendingRevokeDeviceId == id)
+            {
+                await ClearPendingRevokeAsync(cancellationToken);
+            }
+
             return true;
         }
 

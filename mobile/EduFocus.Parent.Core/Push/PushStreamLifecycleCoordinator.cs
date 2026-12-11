@@ -17,6 +17,7 @@ public sealed class PushStreamLifecycleCoordinator : IDisposable
     private CancellationTokenSource? _activeCts;
     private Task? _activeLoopTask;
     private long _activeGeneration;
+    private int _latestStartId;
     private int _isRunning;
     private bool _disposed;
 
@@ -49,6 +50,11 @@ public sealed class PushStreamLifecycleCoordinator : IDisposable
 
             lock (_stateLock)
             {
+                if (startId != 0 || _latestStartId == 0)
+                {
+                    _latestStartId = startId;
+                }
+
                 if (_activeLoopTask is { IsCompleted: false } runningTask)
                 {
                     if (!restart)
@@ -74,9 +80,14 @@ public sealed class PushStreamLifecycleCoordinator : IDisposable
             lock (_stateLock)
             {
                 generation = ++_activeGeneration;
+                if (startId != 0 || _latestStartId == 0)
+                {
+                    _latestStartId = startId;
+                }
+
                 _activeCts = nextCts;
                 Interlocked.Exchange(ref _isRunning, 1);
-                _activeLoopTask = RunLoopCoreAsync(nextCts, generation, startId);
+                _activeLoopTask = RunLoopCoreAsync(nextCts, generation);
             }
 
             NotifyStateChanged();
@@ -151,8 +162,7 @@ public sealed class PushStreamLifecycleCoordinator : IDisposable
 
     private async Task RunLoopCoreAsync(
         CancellationTokenSource cts,
-        long generation,
-        int startId)
+        long generation)
     {
         var token = cts.Token;
         try
@@ -170,6 +180,7 @@ public sealed class PushStreamLifecycleCoordinator : IDisposable
         {
             var wasCancelled = cts.IsCancellationRequested;
             var isCurrentGeneration = false;
+            var stopStartId = 0;
 
             lock (_stateLock)
             {
@@ -177,6 +188,7 @@ public sealed class PushStreamLifecycleCoordinator : IDisposable
                 {
                     _activeCts = null;
                     _activeLoopTask = null;
+                    stopStartId = _latestStartId;
                     Interlocked.Exchange(ref _isRunning, 0);
                     isCurrentGeneration = true;
                 }
@@ -197,7 +209,7 @@ public sealed class PushStreamLifecycleCoordinator : IDisposable
                 {
                     try
                     {
-                        _onUnexpectedStop?.Invoke(startId);
+                        _onUnexpectedStop?.Invoke(stopStartId);
                     }
                     catch (Exception exception)
                     {

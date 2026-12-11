@@ -29,6 +29,16 @@ public interface IParentDataService
         DateOnly to,
         CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<SessionReportSummaryDto>> GetSessionReportsPageAsync(
+        DateOnly from,
+        DateOnly to,
+        int limit,
+        int offset,
+        CancellationToken cancellationToken = default) =>
+        offset == 0
+            ? GetSessionReportsAsync(from, to, cancellationToken)
+            : Task.FromResult<IReadOnlyList<SessionReportSummaryDto>>([]);
+
     Task<SessionReportDetailDto> GetSessionReportAsync(
         Guid sessionId,
         CancellationToken cancellationToken = default);
@@ -102,6 +112,21 @@ public sealed class ParentDataService(ICloudApiClient api) : IParentDataService
         var path = string.Create(
             CultureInfo.InvariantCulture,
             $"/v1/reports/sessions?from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}");
+        return await api.GetAsync<List<SessionReportSummaryDto>>(
+            path,
+            cancellationToken: cancellationToken) ?? [];
+    }
+
+    public async Task<IReadOnlyList<SessionReportSummaryDto>> GetSessionReportsPageAsync(
+        DateOnly from,
+        DateOnly to,
+        int limit,
+        int offset,
+        CancellationToken cancellationToken = default)
+    {
+        var path = string.Create(
+            CultureInfo.InvariantCulture,
+            $"/v1/reports/sessions?from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}&limit={limit}&offset={offset}");
         return await api.GetAsync<List<SessionReportSummaryDto>>(
             path,
             cancellationToken: cancellationToken) ?? [];

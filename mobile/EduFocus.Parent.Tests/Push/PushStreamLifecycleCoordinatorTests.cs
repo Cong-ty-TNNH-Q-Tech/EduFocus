@@ -153,6 +153,32 @@ public sealed class PushStreamLifecycleCoordinatorTests
         Assert.Single(unexpectedStopIds);
     }
 
+    [Fact]
+    public async Task Duplicate_StartAsync_without_restart_updates_latest_startId_passed_to_unexpected_stop()
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var exitLoop = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stoppedTcs = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        using var coordinator = new PushStreamLifecycleCoordinator(
+            async _ =>
+            {
+                entered.TrySetResult();
+                await exitLoop.Task;
+            },
+            onUnexpectedStop: id => stoppedTcs.TrySetResult(id));
+
+        await coordinator.StartAsync(restart: false, startId: 1);
+        await entered.Task;
+
+        // Android redelivers OnStartCommand with a new startId while the loop is already running.
+        await coordinator.StartAsync(restart: false, startId: 7);
+
+        exitLoop.SetResult();
+        var actualStopId = await stoppedTcs.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(7, actualStopId);
+    }
+
     private static void UpdateMax(ref int target, int candidate)
     {
         while (true)

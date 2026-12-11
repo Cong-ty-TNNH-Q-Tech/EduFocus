@@ -120,6 +120,31 @@ public sealed class CloudApiClientTests
     }
 
     [Fact]
+    public async Task Void_post_and_delete_accept_empty_chunked_200_while_typed_get_rejects_empty_204()
+    {
+        var emptyChunkedHandler = new StubHttpMessageHandler(_ =>
+        {
+            var res = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent([]),
+            };
+            res.Content.Headers.ContentLength = null;
+            res.Headers.TransferEncodingChunked = true;
+            return res;
+        });
+        var voidClient = CreateClient(emptyChunkedHandler);
+        await voidClient.PostAsync("/v1/push/ack", new { ok = true });
+        await voidClient.DeleteAsync("/v1/devices/1");
+
+        var noContentHandler = new StubHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.NoContent));
+        var typedClient = CreateClient(noContentHandler);
+        var ex = await Assert.ThrowsAsync<CloudApiException>(
+            () => typedClient.GetAsync<HealthResponse>("/v1/health"));
+        Assert.Equal(204, ex.StatusCode);
+        Assert.Equal("invalid_json", ex.Code);
+    }
+
+    [Fact]
     public async Task Subpath_base_url_is_preserved_across_leading_slash_requests_pairing_and_wss()
     {
         var handler = new StubHttpMessageHandler(_ => JsonResponse(

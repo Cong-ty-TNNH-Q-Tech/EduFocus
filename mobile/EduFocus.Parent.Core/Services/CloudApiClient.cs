@@ -123,14 +123,12 @@ public sealed class CloudApiClient(
         CancellationToken cancellationToken = default) =>
         SendAsync<TResponse>(HttpMethod.Post, relativePath, body, authenticated, cancellationToken, cloudBaseUrl);
 
-    public async Task PostAsync<TBody>(
+    public Task PostAsync<TBody>(
         string relativePath,
         TBody body,
         bool authenticated = true,
-        CancellationToken cancellationToken = default)
-    {
-        await SendAsync<object>(HttpMethod.Post, relativePath, body, authenticated, cancellationToken);
-    }
+        CancellationToken cancellationToken = default) =>
+        SendNoContentAsync(HttpMethod.Post, relativePath, body, authenticated, cancellationToken);
 
     public Task<TResponse> PutAsync<TBody, TResponse>(
         string relativePath,
@@ -139,20 +137,18 @@ public sealed class CloudApiClient(
         CancellationToken cancellationToken = default) =>
         SendAsync<TResponse>(HttpMethod.Put, relativePath, body, authenticated, cancellationToken);
 
-    public async Task DeleteAsync(
+    public Task DeleteAsync(
         string relativePath,
         bool authenticated = true,
-        CancellationToken cancellationToken = default)
-    {
-        await SendAsync<object>(HttpMethod.Delete, relativePath, null, authenticated, cancellationToken);
-    }
+        CancellationToken cancellationToken = default) =>
+        SendNoContentAsync(HttpMethod.Delete, relativePath, null, authenticated, cancellationToken);
 
     public Task DeleteAsync(
         string relativePath,
         Uri cloudBaseUrl,
         string bearerToken,
         CancellationToken cancellationToken = default) =>
-        SendAsync<object>(
+        SendNoContentAsync(
             HttpMethod.Delete,
             relativePath,
             null,
@@ -161,14 +157,12 @@ public sealed class CloudApiClient(
             cloudBaseUrl,
             bearerToken);
 
-    public async Task DeleteAsync<TBody>(
+    public Task DeleteAsync<TBody>(
         string relativePath,
         TBody body,
         bool authenticated = true,
-        CancellationToken cancellationToken = default)
-    {
-        await SendAsync<object>(HttpMethod.Delete, relativePath, body, authenticated, cancellationToken);
-    }
+        CancellationToken cancellationToken = default) =>
+        SendNoContentAsync(HttpMethod.Delete, relativePath, body, authenticated, cancellationToken);
 
     public Task<ProtectionStateDto> GetProtectionStateAsync(
         Guid? deviceId = null,
@@ -244,14 +238,17 @@ public sealed class CloudApiClient(
 
             if (response.StatusCode == HttpStatusCode.NoContent || response.Content.Headers.ContentLength == 0)
             {
-                return default!;
+                throw new CloudApiException(
+                    (int)response.StatusCode,
+                    "invalid_json",
+                    "Cloud trả về dữ liệu trống hoặc không hợp lệ. Vui lòng thử lại.");
             }
 
             await using var stream = await response.Content.ReadAsStreamAsync(effectiveToken);
             try
             {
                 var result = await JsonSerializer.DeserializeAsync<TResponse>(stream, ApiJson.Options, effectiveToken);
-                if (result is null && typeof(TResponse) != typeof(object))
+                if (result is null)
                 {
                     throw new CloudApiException(
                         (int)response.StatusCode,
@@ -259,7 +256,7 @@ public sealed class CloudApiClient(
                         "Cloud trả về dữ liệu trống hoặc không hợp lệ. Vui lòng thử lại.");
                 }
 
-                return result!;
+                return result;
             }
             catch (JsonException)
             {
@@ -267,6 +264,50 @@ public sealed class CloudApiClient(
                     (int)response.StatusCode,
                     "invalid_json",
                     "Cloud trả về dữ liệu không đúng định dạng. Vui lòng thử lại.");
+            }
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && timeoutCts.IsCancellationRequested)
+        {
+            throw new TaskCanceledException(
+                "Kết nối cloud quá thời gian chờ.",
+                new TimeoutException($"Cloud request exceeded {effectiveTimeout.TotalSeconds:0.#}s."));
+        }
+    }
+
+    private async Task SendNoContentAsync(
+        HttpMethod method,
+        string relativePath,
+        object? body,
+        bool authenticated,
+        CancellationToken cancellationToken,
+        Uri? cloudBaseUrl = null,
+        string? bearerToken = null)
+    {
+        var client = httpClientFactory.CreateClient(HttpClientName);
+        var effectiveTimeout = client.Timeout > TimeSpan.Zero && client.Timeout < _requestTimeout
+            ? client.Timeout
+            : _requestTimeout;
+
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(effectiveTimeout);
+        var effectiveToken = timeoutCts.Token;
+
+        try
+        {
+            using var request = await CreateRequestAsync(
+                method,
+                relativePath,
+                body,
+                authenticated,
+                effectiveToken,
+                cloudBaseUrl,
+                bearerToken);
+            using var response = await client
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, effectiveToken);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                throw await CreateExceptionAsync(response, effectiveToken);
             }
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && timeoutCts.IsCancellationRequested)

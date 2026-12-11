@@ -51,7 +51,10 @@ public static class PairingPayloadParser
             return false;
         }
 
-        payload = new PairingPayload(cloudBaseUrl!.GetLeftPart(UriPartial.Authority), uriData.SessionId, code);
+        payload = new PairingPayload(
+            cloudBaseUrl!.GetLeftPart(UriPartial.Path).TrimEnd('/'),
+            uriData.SessionId,
+            code);
         return true;
     }
 }
