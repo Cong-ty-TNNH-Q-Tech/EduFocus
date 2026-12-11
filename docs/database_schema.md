@@ -1,15 +1,15 @@
 # Cấu trúc Cơ sở dữ liệu - EduFocus
 
-> **Trạng thái:** Thiết kế đích / schema mới cho EduFocus.
-> **Phiên bản:** 2.0 — 2026-10-26
-> **DB engine:** SQLite + EF Core 10
+> **Trạng thái:** Schema triển khai hiện hành cho EduFocus 2.x (gồm mã hóa SQLCipher và bảng Cloud Relay cục bộ).
+> **Phiên bản:** 2.4 — cập nhật 2026-12-11
+> **DB engine:** SQLite (SQLCipher) + EF Core 10
 > **Tên file:** `%ProgramData%\EduFocus\edufocus.db`
 
 ---
 
 ## 1. Nguyên tắc thiết kế
 
-1. **Local-first:** chỉ lưu trên máy, không đồng bộ cloud.
+1. **Local-first:** mặc định toàn bộ dữ liệu chỉ lưu cục bộ trên máy, không đồng bộ cloud. Chỉ khi phụ huynh chủ động bật **Cloud Relay** (tùy chọn, Phase 8) và ghép nối điện thoại, hàng đợi `CloudOutbox` mới gửi tối đa tám loại sự kiện tổng hợp qua HTTPS tới backend đã chọn (xem §12.1 và [cloud-backend.md](./cloud-backend.md)); dữ liệu chi tiết cục bộ không bao giờ rời máy.
 2. **Data minimization:** không lưu ảnh, video, âm thanh, nội dung trang hay lịch sử duyệt web đầy đủ.
 3. **UTC storage:** mọi timestamp lưu UTC dạng ISO-8601 (`yyyy-MM-ddTHH:mm:ss.fffZ`); hiển thị theo local time.
 4. **Local date snapshot:** lưu thêm `StartLocalDate` cho session để nhóm báo cáo theo ngày địa phương, tránh lỗi DST/timezone.
@@ -39,6 +39,8 @@ StudySessions (1) ──< ActivitySamples (N)
         └──< BlockedAttempts (N, nullable)
 
 AuditLogs (N, độc lập)
+
+CloudLink (1, tùy chọn)  ·  CloudOutbox (N, hàng đợi sự kiện)  ·  CloudExecutedCommands (N, chống trùng lệnh từ xa)
 ```
 
 - `StudySessions` là trung tâm của dữ liệu báo cáo.
@@ -75,7 +77,7 @@ Singleton — ứng dụng đảm bảo chỉ có 1 bản ghi với `Id` cố đ
 |---|---|---|---|
 | `Id` | TEXT(36) | PK | GUID cố định |
 | `ProtectionEnabled` | INTEGER | NOT NULL, default 0 | Trạng thái bảo vệ hiện tại; exit hợp lệ đặt 0, Windows shutdown giữ nguyên |
-| `ProtectionSource` | TEXT(16) | NOT NULL, default `'None'` | Nguồn bật bảo vệ: `None` / `Manual` / `Schedule`; scheduler chỉ tự tắt khi nguồn là `Schedule` |
+| `ProtectionSource` | TEXT(16) | NOT NULL, default `'None'` | Nguồn bật bảo vệ: `None` / `Manual` / `Schedule` / `Remote`; scheduler chỉ tự tắt khi nguồn là `Schedule` |
 | `MonitoringEnabled` | INTEGER | NOT NULL, default 1 | Bật attention monitoring |
 | `ScheduleEnabled` | INTEGER | NOT NULL, default 0 | Bật lịch tự động |
 | `MonitorOnlyDuringClasses` | INTEGER | NOT NULL, default 0 | Chỉ monitor khi phát hiện Meet/Teams/Zoom |
@@ -414,6 +416,71 @@ Singleton.
 - Mặc định 365 ngày; phụ huynh có thể xóa.
 - Không bao giờ ghi PIN, recovery code, token hay nội dung camera.
 
+### 12.1. Các bảng Cloud Relay cục bộ và phạm vi đồng bộ (Phase 8)
+
+Ba bảng sau nằm trong cùng tệp `%ProgramData%\EduFocus\edufocus.db` (được mã hóa SQLCipher), phục vụ liên kết Cloud Relay tùy chọn và điều khiển bảo vệ từ xa. Schema phía máy chủ Cloud Relay nằm riêng trong [cloud-backend.md](./cloud-backend.md) §5.
+
+#### Bảng `CloudLink` (Singleton)
+
+Lưu trạng thái đồng ý, phiên ghép nối và thông tin liên kết với máy chủ Cloud Relay.
+
+| Cột | Kiểu | Ràng buộc | Ý nghĩa |
+|---|---|---|---|
+| `Id` | TEXT(36) | PK | GUID cố định của bản ghi liên kết |
+| `IsEnabled` | INTEGER | NOT NULL, default 0 | Trạng thái bật Cloud Relay |
+| `ConsentAcceptedAtUtc` | TEXT(28) | NULL | Thời điểm phụ huynh đồng ý thông báo quyền riêng tư cho cloud |
+| `ActivitySharingConsentAtUtc` | TEXT(28) | NULL | Thời điểm bật chia sẻ hoạt động theo phiên (bật mặc định khi hoàn tất ghép nối mới; `NULL` = tắt) |
+| `CloudBaseUrl` | TEXT(512) | NULL | URL gốc của máy chủ Cloud Relay |
+| `PairingSessionId` | TEXT(36) | NULL | Mã phiên ghép nối tạm thời |
+| `PairingCode` | TEXT(32) | NULL | Mã ghép nối 8 ký tự tạm thời (chỉ tồn tại khi đang ghép nối) |
+| `PairingExpiresAtUtc` | TEXT(28) | NULL | Thời điểm hết hạn mã ghép nối (10 phút) |
+| `FamilyId` | TEXT(36) | NULL | Định danh gia đình trên cloud |
+| `DesktopDeviceId` | TEXT(36) | NULL | Định danh thiết bị máy tính trên cloud |
+| `DesktopToken` | TEXT(256) | NULL | Token thiết bị `efd_...` (nằm trong DB mã hóa SQLCipher; xóa ngay khi tắt liên kết) |
+| `LinkedAtUtc` | TEXT(28) | NULL | Thời điểm hoàn tất ghép nối |
+| `LastSyncAtUtc` | TEXT(28) | NULL | Thời điểm đồng bộ thành công gần nhất |
+| `LastError` | TEXT(512) | NULL | Thông báo lỗi đồng bộ/xác thực gần nhất |
+| `CreatedAtUtc` | TEXT(28) | NOT NULL | |
+| `UpdatedAtUtc` | TEXT(28) | NOT NULL | |
+
+**Check constraints:**
+- `CK_CloudLink_EnabledRequiresConsent`: `"IsEnabled" = 0 OR "ConsentAcceptedAtUtc" IS NOT NULL`
+- `CK_CloudLink_TokenClearedWhenDisabled`: `"DesktopToken" IS NULL OR "IsEnabled" = 1`
+
+#### Bảng `CloudOutbox`
+
+Hàng đợi sự kiện tổng hợp chờ gửi lên `POST /v1/sync/events` (tối đa 5.000 sự kiện / 7 ngày).
+
+| Cột | Kiểu | Ràng buộc | Ý nghĩa |
+|---|---|---|---|
+| `Id` | TEXT(36) | PK | GUID bản ghi outbox |
+| `ClientEventId` | TEXT(64) | NOT NULL, UNIQUE (`UX_CloudOutbox_ClientEventId`) | Khóa idempotency chống gửi trùng |
+| `Type` | TEXT(32) | NOT NULL | Một trong 8 loại: `daily_summary`, `attention_alert`, `protection_off`, `security_alert`, `blocked_attempt`, `activity_event`, `session_activity_report`, `protection_state` |
+| `PayloadJson` | TEXT | NOT NULL | JSON tổng hợp đã qua whitelist (không chứa URL đầy đủ, tiêu đề cửa sổ, tên tiến trình hay PIN) |
+| `CreatedAtUtc` | TEXT(28) | NOT NULL | Index `IX_CloudOutbox_CreatedAtUtc` |
+| `NextAttemptAtUtc` | TEXT(28) | NOT NULL | Thời điểm gửi/thử lại tiếp theo; composite index `IX_CloudOutbox_Due (SentAtUtc, NextAttemptAtUtc)` |
+| `AttemptCount` | INTEGER | NOT NULL | Số lần đã thử gửi |
+| `SentAtUtc` | TEXT(28) | NULL | Thời điểm server xác nhận đã nhận |
+| `FailedAtUtc` | TEXT(28) | NULL | Thời điểm dừng retry vĩnh viễn (nếu bị server từ chối schema) |
+| `LastError` | TEXT(512) | NULL | Mã/mô tả lỗi gửi gần nhất |
+
+#### Bảng `CloudExecutedCommands`
+
+ Sổ ghi chống thực thi lặp các lệnh điều khiển bảo vệ từ xa nhận qua `GET /v1/commands/pending` ([ADR-22](./adr/ADR-22-remote-protection-control.md)); tự động dọn các bản ghi cũ hơn **30 ngày**.
+
+| Cột | Kiểu | Ràng buộc | Ý nghĩa |
+|---|---|---|---|
+| `CommandId` | TEXT(36) | PK | UUID lệnh từ cloud |
+| `Kind` | TEXT(32) | NOT NULL | `enable_protection` hoặc `disable_protection` |
+| `ResultStatus` | TEXT(16) | NOT NULL | `succeeded`, `failed` hoặc `expired` |
+| `ResultCode` | TEXT(64) | NOT NULL | Mã kết quả (`ok`, `expired`, `protection_engine_error`, ...) |
+| `AppliedAtUtc` | TEXT(28) | NOT NULL | Thời điểm ghi nhận kết quả; index `IX_CloudExecutedCommands_AppliedAtUtc` |
+
+#### Ranh giới đồng bộ (Sync scope boundary)
+
+- **Chỉ có thể rời máy (khi `CloudLink.IsEnabled = 1` và đã ghép nối):** 8 loại payload tổng hợp trong `CloudOutbox` và kết quả lệnh `enable_protection`/`disable_protection`. Hai loại `activity_event` và `session_activity_report` chỉ sinh khi `ActivitySharingConsentAtUtc IS NOT NULL`.
+- **Không bao giờ rời máy:** `ParentCredentials` (hash PIN/recovery), `BlockRules`, `ScheduleWindows`, `ActivitySamples` thô (tiêu đề cửa sổ, đường dẫn URL, tên tiến trình), `AttentionEvents` chi tiết, chi tiết domain/tiến trình trong `BlockedAttempts`, `AuditLogs` cục bộ, `edufocus.key` và khóa CA cục bộ.
+
 ---
 
 ## 13. Tổng hợp & truy vấn báo cáo
@@ -513,6 +580,8 @@ ORDER BY StartedAtUtc;
 | `BlockedAttempts` | 90 ngày | `EventRetentionDays` |
 | `StudySessions` | 365 ngày | `SessionRetentionDays` |
 | `AuditLogs` | 365 ngày | Cố định / tùy chọn |
+| `CloudOutbox` | 7 ngày / tối đa 5.000 sự kiện | `CloudSyncWorker` dọn sự kiện đã gửi/quá hạn |
+| `CloudExecutedCommands` | 30 ngày | `CloudCommandWorker` tự dọn mỗi giờ |
 | Log file | 7–14 ngày | `FileLogger` |
 
 **Retention job**
@@ -578,6 +647,7 @@ DB mô phỏng một năm sau retention: 9,71 MB. Overhead của SQLCipher khôn
 - Migration `AddOnboardingConsent` (issue #15) thêm hai cột nullable `PrivacyAcceptedAtUtc` và `GuardianAcknowledgedAtUtc` vào `AppSettings`; DB cũ được backup tự động trước khi nâng cấp.
 - Migration `AddProtectionSource` (issue #17) thêm cột `ProtectionSource` vào `AppSettings` và backfill `Manual` cho các hàng đang có `ProtectionEnabled = 1`.
 - Migration `AddCloudActivitySharing` (2026-12-07) thêm cột nullable `ActivitySharingConsentAtUtc` vào bảng `CloudLink` để ghi nhận thời điểm bật chia sẻ tên ứng dụng/website; liên kết hoàn tất ghép nối ghi timestamp này mặc định, cột NULL nghĩa là tắt (liên kết cũ trước thay đổi hoặc phụ huynh đã tắt). Bảng `CloudLink` vẫn giữ check constraint: chỉ bật cloud khi có consent cloud, và token desktop phải bị xóa khi tắt cloud.
+- Migration `AddCloudExecutedCommands` (2026-12-10, issue #148) thêm bảng `CloudExecutedCommands` và giá trị `ProtectionSource = 'Remote'` phục vụ điều khiển bật/tắt bảo vệ từ xa idempotent.
 - Issue #20 không thêm migration: seed version của rule mặc định là hằng số trong `BuiltInRuleCatalog` và được ghi vào audit metadata; rule seed vào bảng `BlockRules` theo unique key sẵn có.
 - Mỗi migration có backup tự động trước khi chạy — `SqliteBackupStore` dùng SQLite backup API cho DB plaintext cũ và `sqlcipher_export` cho DB mã hóa (SQLite backup API không hỗ trợ DB mã hóa), kiểm tra `PRAGMA integrity_check` và chỉ tiếp tục khi bản backup hợp lệ; giữ tối đa 3 bản gần nhất.
 - Tên backup `edufocus-{UTC}-{nn}.db` là duy nhất, không ghi đè bản cũ; retention chỉ xóa bản cũ nhất.

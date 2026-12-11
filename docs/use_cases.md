@@ -1036,20 +1036,24 @@ nhất khiến dữ liệu rời khỏi máy tính.
 - Phụ huynh chọn "Thông báo cho điện thoại" trong Parent Mode.
 
 **Luồng chính**
-1. Desktop hiển thị giải thích ngắn: dữ liệu nào sẽ được gửi (bảy loại sự kiện tổng hợp; tên
-   app/website gửi mặc định sau khi ghép nối và có thể tắt trong Parent Mode), dữ liệu nào không
-   gửi, UnifiedPush distributor/ntfy là bên thứ ba, thời hạn lưu cloud và cách ngắt/xóa; yêu cầu
-   xác nhận đã đọc privacy notice bản 2.3.
+1. Desktop hiển thị giải thích ngắn: dữ liệu nào sẽ được gửi (tám loại sự kiện tổng hợp; tên
+   app/website gửi mặc định sau khi ghép nối và có thể tắt trong Parent Mode) cùng quyền bật/tắt bảo
+   vệ từ xa, dữ liệu nào không gửi, kênh thông báo đẩy WSS trực tiếp tới backend (và UnifiedPush/ntfy
+   nếu dùng kênh dự phòng), thời hạn lưu cloud và cách ngắt/xóa; yêu cầu xác nhận đã đọc privacy
+   notice bản 2.4.
 2. Hệ thống kiểm tra phiên Parent Mode còn hiệu lực; nếu không, yêu cầu PIN lại.
-3. Desktop gọi `POST /v1/pairing/sessions` tới cloud đã cấu hình, nhận `sessionId`, mã 8 ký tự và
-   `expiresAtUtc` (10 phút). Desktop hiển thị QR `edufocus://pair?v=1&u=…&s=…&c=…` và mã nhập tay.
+3. Desktop gọi `POST /v1/pairing/sessions` tới cloud đã cấu hình, nhận `sessionId`, mã 8 ký tự, token
+   desktop `efd_` (chỉ trả một lần) và `expiresAtUtc` (10 phút). Desktop hiển thị QR
+   `edufocus://pair?v=1&u=…&s=…&c=…` và mã nhập tay.
 4. Phụ huynh quét QR hoặc nhập mã trên app mobile.
 5. App mobile gọi `POST /v1/pairing/claim` kèm tên thiết bị, nền tảng; backend kiểm tra hash mã,
-   giới hạn thử, tạo thiết bị mobile và phát token `efm_` (chỉ trả một lần). App chọn UnifiedPush
-   distributor, lấy VAPID public key từ `GET /v1/push/config` và gửi endpoint/khóa Web Push qua
-   `POST /v1/push/registrations`.
-6. Desktop poll `GET /v1/pairing/sessions/{id}` thấy `Claimed`, nhận token `efd_` (chỉ trả một lần),
-   lưu `familyId`, `deviceId`, token (DPAPI) và bật `CloudSyncEnabled = true`.
+   giới hạn thử, tạo thiết bị mobile và phát token `efm_` (chỉ trả một lần). Sau đó app gọi
+   `GET /v1/push/config`: nếu `webSocketEnabled = true` (mặc định), app khởi động foreground service
+   giữ kết nối `WSS /v1/push/stream` trực tiếp tới backend (không cần cài ứng dụng bên thứ ba); chỉ khi
+   dùng kênh dự phòng Web Push (`enabled = true` và tắt WSS), app mới chọn UnifiedPush distributor và
+   đăng ký endpoint/khóa Web Push qua `POST /v1/push/registrations`.
+6. Desktop poll `GET /v1/pairing/sessions/{id}` thấy `Claimed`, lưu `familyId`, `deviceId`, trạng thái
+   liên kết vào `CloudLink` (SQLCipher) và bật đồng bộ cloud + downlink `CloudCommandWorker`.
 7. Desktop bắt đầu outbox worker, gửi `daily_summary` hiện tại và các cảnh báo còn hiệu lực; UI hiển
    thị "Đã ghép nối · <tên điện thoại>".
 8. Hai bên ghi audit: desktop `CloudLinked`; backend `PairingClaimed` (không chứa token/mã).
@@ -1081,12 +1085,12 @@ nhất khiến dữ liệu rời khỏi máy tính.
 huynh ở ngoài nhà.
 
 **Tiền điều kiện**
-- Đã ghép nối (UC15); app mobile đã đăng ký UnifiedPush endpoint và khóa Web Push.
+- Đã ghép nối (UC15); app mobile đang duy trì kết nối `WSS /v1/push/stream` (mặc định) hoặc đã đăng ký UnifiedPush endpoint + khóa Web Push (khi dùng kênh dự phòng).
 - Preference thông báo cho phép loại cảnh báo tương ứng.
 
 **Trigger**
 - Desktop gửi `attention_alert`, `protection_off`, `security_alert`, `blocked_attempt`, hoặc — khi
-  chia sẻ hoạt động đang bật (mặc định sau khi ghép nối) — `activity_event` / `session_activity_report` qua outbox.
+  chia sẻ hoạt động đang bật (mặc định sau khi ghép nối) — `activity_event` / `session_activity_report` qua outbox; hoặc job bảo trì sinh `daily_summary`.
 
 **Luồng chính**
 1. Backend ingest sự kiện (idempotent theo `clientEventId`).
@@ -1094,21 +1098,28 @@ huynh ở ngoài nhà.
    `clientEventId` rồi tạo một bản ghi `Notification` cho mỗi alert event (daily summary vẫn
    1 lần/ngày; `activity_alert` tối đa 1 lần/phút/gia đình; `session_activity_report` 1 lần/phiên và
    chỉ khi report có ít nhất một app/website).
-3. Nếu ngoài quiet hours, backend mã hóa payload `{type, date, notificationId}` theo RFC8291 và gửi
-   Web Push qua UnifiedPush endpoint (ví dụ ntfy).
-4. App nhận message, giải mã payload, tải chi tiết cần thiết từ API (nếu đang mở) rồi dựng nội dung
-   tiếng Việt chung, ví dụ "EduFocus: có cập nhật mới cho hôm nay" hoặc "EduFocus: bảo vệ vừa được tắt".
+3. Nếu ngoài quiet hours, backend đẩy payload tối thiểu `{ type, date, notificationId }` trực tiếp qua
+   kết nối **WebSocket (`WSS /v1/push/stream`)** tới các thiết bị mobile đang kết nối; nếu thiết bị không
+   có stream WSS và đã đăng ký kênh dự phòng Web Push, backend mã hóa cùng payload theo RFC8291 và gửi qua
+   UnifiedPush endpoint (ví dụ ntfy).
+4. App nhận message (bỏ qua gói `heartbeat` trên WSS, hoặc giải mã payload Web Push), dedupe theo
+   `notificationId`, rồi dựng thông báo tiếng Việt chung (Toast khi app đang mở ở foreground, thông báo
+   hệ thống khi ở background), ví dụ "EduFocus: có cập nhật mới cho hôm nay" hoặc "EduFocus: bảo vệ vừa được tắt".
 5. Phụ huynh chạm thông báo → mở màn hình chi tiết (UC17); với `session_activity_report`, app tải
    metadata thông báo để lấy `referenceId` rồi mở báo cáo hoạt động phiên tương ứng.
-6. Nếu endpoint trả `404`/`410`, backend vô hiệu registration và app đăng ký lại ở lần mở kế tiếp.
+6. Với kênh dự phòng Web Push, nếu endpoint trả `404`/`410`, backend vô hiệu registration và app đăng ký lại ở lần mở kế tiếp.
 
 **Luồng thay thế**
-- **Trong quiet hours:** cảnh báo được giữ lại và gộp vào đầu khung thức; riêng `security_alert` mức
-  cao có thể gửi ngay nếu phụ huynh bật "cảnh báo an toàn xuyên quiet hours".
-- **Thiếu quyền thông báo Android:** app hiển thị hướng dẫn bật quyền; backend vẫn lưu thông báo vào
-  danh sách.
-- **Mất mạng khi nhận:** distributor giao lại khi có mạng; nội dung đã mã hóa, không chứa dữ liệu
-  nhạy cảm trong body.
+- **Trong quiet hours:** các thông báo tổng hợp/trạng thái quan trọng (`daily_summary`, `session_activity_report`,
+  `protection_off`) được trì hoãn (`Pending` / `quiet_hours_deferred`) để gửi sau khi hết giờ yên lặng;
+  các cảnh báo tức thời (`attention_alert`, `blocked_attempt`, `activity_alert`) được chặn đẩy (`Suppressed` /
+  `quiet_hours`, vẫn xem được trong danh sách thông báo trong app); riêng `security_alert` đi qua ngay khi
+  bật `SecurityAlertBypassQuietHours = true` (mặc định).
+- **Thiếu quyền thông báo Android (`POST_NOTIFICATIONS` trên Android 13+):** app hiển thị hướng dẫn bật quyền;
+  backend vẫn lưu thông báo vào danh sách.
+- **Mất mạng hoặc service WSS tạm ngắt khi nhận:** trên kênh WSS, thông báo giữ `Pending` (`no_transport`,
+  không tăng `AttemptCount`) và backend tự đánh thức worker đẩy ngay khi điện thoại kết nối lại; trên kênh
+  dự phòng Web Push, distributor giao lại khi có mạng.
 
 **Ngoại lệ**
 - Web Push lỗi tạm thời (`429`/`5xx`): retry có backoff; ghi audit lỗi, không chặn ingest.
