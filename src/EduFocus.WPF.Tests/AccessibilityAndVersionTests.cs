@@ -1,0 +1,126 @@
+using System.IO;
+using System.Reflection;
+using System.Reflection.Emit;
+using System.Windows;
+using System.Windows.Controls;
+using EduFocus.WPF.Services;
+using FluentAssertions;
+
+namespace EduFocus.WPF.Tests;
+
+public sealed class AccessibilityAndVersionTests
+{
+    [Fact]
+    public void DesignSystem_defines_visible_keyboard_focus_style_and_focusable_sidebar()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                _ = Application.Current ?? new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                var dict = new ResourceDictionary
+                {
+                    Source = new Uri("pack://application:,,,/EduFocus;component/Themes/DesignSystem.xaml", UriKind.Absolute),
+                };
+
+                var focusStyle = dict["KeyboardFocusVisual"] as Style;
+                focusStyle.Should().NotBeNull();
+
+                var sidebarItemStyle = (Style)dict["SidebarNavItem"];
+                var sidebarFocusSetter = sidebarItemStyle.Setters
+                    .OfType<Setter>()
+                    .FirstOrDefault(s => s.Property == FrameworkElement.FocusVisualStyleProperty);
+                sidebarFocusSetter.Should().NotBeNull();
+                sidebarFocusSetter!.Value.Should().BeSameAs(focusStyle);
+
+                var sidebarListStyle = (Style)dict["SidebarNavList"];
+                var focusableSetter = sidebarListStyle.Setters
+                    .OfType<Setter>()
+                    .FirstOrDefault(s => s.Property == UIElement.FocusableProperty);
+                focusableSetter.Should().BeNull("SidebarNavList must remain keyboard-focusable for Tab/Arrow navigation");
+
+                var tabItemStyle = (Style)dict["NavTabItem"];
+                var tabFocusSetter = tabItemStyle.Setters
+                    .OfType<Setter>()
+                    .FirstOrDefault(s => s.Property == FrameworkElement.FocusVisualStyleProperty);
+                tabFocusSetter.Should().NotBeNull();
+                tabFocusSetter!.Value.Should().BeSameAs(focusStyle);
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+
+        if (failure is not null)
+        {
+            throw new InvalidOperationException("STA accessibility style verification failed.", failure);
+        }
+    }
+
+    [Fact]
+    public void Wpf_xaml_files_have_no_null_focus_visuals_no_hardcoded_2_0_versions_and_have_automation_labels()
+    {
+        var wpfDir = ResolveWpfProjectDirectory();
+        var xamlFiles = Directory.GetFiles(wpfDir, "*.xaml", SearchOption.AllDirectories);
+        xamlFiles.Should().NotBeEmpty();
+
+        foreach (var file in xamlFiles)
+        {
+            var content = File.ReadAllText(file);
+            content.Should().NotContain(
+                "FocusVisualStyle=\"{x:Null}\"",
+                $"interactive focus ring must not be suppressed in {Path.GetFileName(file)}");
+            content.Should().NotContain("EduFocus 2.0.0");
+            content.Should().NotContain("\"EduFocus 2.0\"");
+        }
+
+        var mainWindowXaml = File.ReadAllText(Path.Combine(wpfDir, "MainWindow.xaml"));
+        mainWindowXaml.Should().Contain("StudentSidebarNav");
+        mainWindowXaml.Should().Contain("OpenParentModeButton");
+        mainWindowXaml.Should().Contain("FocusAudioToggleButton");
+        mainWindowXaml.Should().Contain("FocusAudioVolumeSlider");
+
+        var parentModeXaml = File.ReadAllText(Path.Combine(wpfDir, "ParentModeWindow.xaml"));
+        parentModeXaml.Should().Contain("ParentSidebarNav");
+        parentModeXaml.Should().Contain("ParentLoginPinBox");
+        parentModeXaml.Should().Contain("ProtectionTabToggleButton");
+        parentModeXaml.Should().Contain("ScheduleStartTimeBox");
+        parentModeXaml.Should().Contain("BlockRuleValueBox");
+        parentModeXaml.Should().Contain("CloudDesktopNameBox");
+    }
+
+    [Fact]
+    public void AppVersionInfo_reads_dynamic_assembly_informational_version_without_commit_hash()
+    {
+        var asmName = new AssemblyName("EduFocus.VersionProbe");
+        var builder = AssemblyBuilder.DefineDynamicAssembly(asmName, AssemblyBuilderAccess.Run);
+        var attrCtor = typeof(AssemblyInformationalVersionAttribute).GetConstructor([typeof(string)])!;
+        builder.SetCustomAttribute(new CustomAttributeBuilder(attrCtor, ["2.5.3-rc.2+9f8e7d6c"]));
+
+        AppVersionInfo.GetDisplayVersion(builder).Should().Be("2.5.3-rc.2");
+        AppVersionInfo.BuildOnboardingFooter(builder).Should().Be("EduFocus 2.5.3-rc.2 · Windows 10/11");
+        AppVersionInfo.BuildPrivacyNoticeSubtitle(builder).Should().StartWith("EduFocus 2.5.3-rc.2 ·");
+    }
+
+    private static string ResolveWpfProjectDirectory()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            var candidate = Path.Combine(dir.FullName, "src", "EduFocus.WPF");
+            if (Directory.Exists(candidate))
+            {
+                return candidate;
+            }
+
+            dir = dir.Parent;
+        }
+
+        throw new DirectoryNotFoundException("Could not locate src/EduFocus.WPF from test base directory.");
+    }
+}

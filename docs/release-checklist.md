@@ -139,6 +139,20 @@ Tham chiếu: [release-process.md](./release-process.md),
       SQLCipher, khóa DPAPI gắn máy và quy trình mất khóa; SECURITY.md không còn câu "mã hóa post-MVP".
 - [ ] Tài liệu người dùng nêu rõ giới hạn hosts/HTTPS và block page chỉ áp dụng HTTP.
 
+### 2.8. Khả năng tiếp cận (Accessibility — Desktop & Mobile)
+
+- [ ] Điều hướng hoàn toàn bằng bàn phím (Tab / Shift+Tab / Mũi tên / Enter / Space / Esc) trên
+      `OnboardingWindow`, `MainWindow`, `ParentModeWindow` và `PrivacyNoticeWindow` không bị kẹt focus.
+- [ ] Mọi control tương tác (sidebar navigation, tab item, button, checkbox, combobox, ô nhập PIN/văn bản)
+      hiển thị vòng focus (`FocusVisualStyle` / viền `PrimaryDarkBrush`) tương phản rõ ràng; không còn
+      `FocusVisualStyle="{x:Null}"` trên control tương tác.
+- [ ] Windows Narrator đọc đúng nhãn tiếng Việt (`AutomationProperties.Name` / `HelpText`) cho điều hướng
+      chính, nút bật/tắt bảo vệ, ô nhập PIN phụ huynh, lịch bảo vệ, danh sách chặn và ghép nối điện thoại.
+- [ ] Android TalkBack trên ứng dụng `EduFocus Phụ huynh` đọc được tiêu đề màn hình (`HeadingLevel`) và
+      mô tả nút điều khiển bảo vệ từ xa, quét QR, báo cáo 7/31 ngày và tùy chọn thông báo.
+- [ ] Tiêu đề phụ trong `PrivacyNoticeWindow` và footer `OnboardingWindow` hiển thị động đúng phiên bản
+      build của assembly và số phiên bản của `docs/privacy-notice.md` (không hard-code).
+
 ---
 
 ## 3. Ký duyệt
