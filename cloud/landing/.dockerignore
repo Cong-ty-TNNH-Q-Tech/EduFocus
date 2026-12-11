@@ -1,6 +1,5 @@
-.env
-.env.*
+node_modules
+dist
+.ssr-temp
 *.log
-*.tmp
-.DS_Store
-Thumbs.db
+.git

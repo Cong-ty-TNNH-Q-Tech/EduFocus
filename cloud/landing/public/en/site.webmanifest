@@ -1,7 +1,7 @@
 {
-  "name": "EduFocus — Responsible Study Focus for Windows",
+  "name": "EduFocus — Science & Educational Technology Research Project",
   "short_name": "EduFocus",
-  "description": "Local-first Windows study focus assistant with AI chatbot blocking, SQLCipher encryption, and RAM-only attention estimation.",
+  "description": "Local-first Windows 11 study focus ecosystem researched and built by student authors Dao Duy Hung (11B5) and Nguyen Truong Giang (10C1).",
   "lang": "en",
   "start_url": "/en/",
   "display": "standalone",
