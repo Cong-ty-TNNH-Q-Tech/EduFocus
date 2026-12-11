@@ -212,8 +212,16 @@ public partial class SettingsPage : ContentPage
             {
                 await DisplayAlertAsync(
                     "Đã ngắt trên điện thoại — chờ thu hồi trên cloud",
-                    "Điện thoại đã dừng nhận thông báo và xóa dữ liệu đệm, nhưng chưa kết nối được máy chủ để thu hồi mã truy cập. Ứng dụng sẽ tự thu hồi ngay khi có mạng (hoặc thử lại trong Cài đặt).",
+                    "Điện thoại đã dừng nhận thông báo và xóa dữ liệu đệm, nhưng chưa xác nhận thu hồi được mã truy cập trên máy chủ. Ứng dụng sẽ tự thử lại khi có mạng (hoặc bạn có thể thu hồi thiết bị trong EduFocus trên máy tính).",
                     "OK");
+            }
+            else if (outcome == UnlinkOutcome.LocalOnlyUnconfirmed)
+            {
+                await DisplayAlertAsync(
+                    "Đã xóa liên kết trên điện thoại",
+                    "Điện thoại đã xóa mã truy cập và dữ liệu cục bộ, nhưng chưa thể xác nhận thu hồi trên máy chủ. Để thu hồi hoàn toàn, hãy xóa thiết bị này trong mục Cloud của EduFocus trên máy tính.",
+                    "OK");
+                await Shell.Current.GoToAsync("//welcome");
             }
             else
             {

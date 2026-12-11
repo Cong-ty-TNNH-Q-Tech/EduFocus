@@ -24,6 +24,7 @@ public enum UnlinkOutcome
 {
     Revoked,
     PendingRevoke,
+    LocalOnlyUnconfirmed,
 }
 
 public sealed class PairingException : Exception
@@ -80,7 +81,8 @@ public sealed class PairingService(
     AppState appState,
     ParentSettingsStore settings,
     ParentDataCache cache,
-    bool allowInsecureEndpoints = false) : IPairingService
+    bool allowInsecureEndpoints = false,
+    SessionExpiryService? sessionExpiry = null) : IPairingService
 {
     private const string ClaimPath = "/v1/pairing/claim";
     private const string LinkedElsewhereMessage =
@@ -175,6 +177,17 @@ public sealed class PairingService(
                 PairingFailure.Network);
         }
 
+        // Synchronize with SessionExpiryService before writing the new token so
+        // an in-flight or late 401 from an earlier link can never wipe this claim (#169).
+        if (sessionExpiry is not null)
+        {
+            await sessionExpiry.PrepareForLinkTransitionAsync(cancellationToken);
+        }
+        else
+        {
+            appState.AdvanceLinkGeneration();
+        }
+
         // The server has committed the claim; store the new token before the
         // old link is forgotten locally.
         try
@@ -228,7 +241,7 @@ public sealed class PairingService(
                 cancellationToken);
             if (!revoked)
             {
-                await StagePendingRevokeAsync(oldDeviceId, previousBaseUri, previousToken, cancellationToken);
+                _ = await TryStagePendingRevokeAsync(oldDeviceId, previousBaseUri, previousToken, cancellationToken);
             }
         }
 
@@ -243,6 +256,7 @@ public sealed class PairingService(
         await _gate.WaitAsync(cancellationToken);
         try
         {
+            var wasLinked = appState.IsLinked || settings.DeviceId is not null;
             var deviceId = appState.DeviceId ?? settings.DeviceId;
             var baseUrl = appState.CloudBaseUrl ?? settings.CloudBaseUrl;
             var token = deviceId is not null
@@ -251,21 +265,58 @@ public sealed class PairingService(
 
             // Immediately sever the active local session, push configuration and
             // cached family data regardless of network reachability.
+            if (sessionExpiry is not null)
+            {
+                await sessionExpiry.PrepareForLinkTransitionAsync(cancellationToken);
+            }
+            else
+            {
+                appState.AdvanceLinkGeneration();
+            }
+
             await ClearLocalLinkAsync(cancellationToken);
 
-            if (deviceId is not { } id
-                || string.IsNullOrWhiteSpace(token)
-                || !TryParseBaseUrl(baseUrl, out var baseUri))
+            if (deviceId is not { } id)
             {
-                return settings.HasPendingRevoke ? UnlinkOutcome.PendingRevoke : UnlinkOutcome.Revoked;
+                if (settings.HasPendingRevoke)
+                {
+                    var retried = await RetryPendingRevokeCoreAsync(cancellationToken);
+                    return retried ? UnlinkOutcome.Revoked : UnlinkOutcome.PendingRevoke;
+                }
+
+                return wasLinked ? UnlinkOutcome.LocalOnlyUnconfirmed : UnlinkOutcome.Revoked;
+            }
+
+            if (string.IsNullOrWhiteSpace(token) || !TryParseBaseUrl(baseUrl, out var baseUri))
+            {
+                return settings.HasPendingRevoke
+                    ? UnlinkOutcome.PendingRevoke
+                    : UnlinkOutcome.LocalOnlyUnconfirmed;
             }
 
             // Persist PendingRevoke before calling the network so an app termination
             // or offline error never loses the ability to revoke the token later.
-            await StagePendingRevokeAsync(id, baseUri, token, cancellationToken);
+            // Even if SecureStorage cannot stage PendingRevoke, still attempt the
+            // immediate server revocation with the in-memory token (#169).
+            var staged = await TryStagePendingRevokeAsync(id, baseUri, token, cancellationToken);
+            var revoked = await TryRevokeDeviceCoreAsync(baseUri, token, id, cancellationToken);
+            if (revoked)
+            {
+                if (staged && settings.PendingRevokeDeviceId == id)
+                {
+                    await ClearPendingRevokeAsync(cancellationToken);
+                }
 
-            var completed = await RetryPendingRevokeCoreAsync(cancellationToken);
-            return completed ? UnlinkOutcome.Revoked : UnlinkOutcome.PendingRevoke;
+                return UnlinkOutcome.Revoked;
+            }
+
+            if (staged)
+            {
+                appState.HasPendingRevoke = true;
+                return UnlinkOutcome.PendingRevoke;
+            }
+
+            return UnlinkOutcome.LocalOnlyUnconfirmed;
         }
         finally
         {
@@ -318,7 +369,7 @@ public sealed class PairingService(
         return false;
     }
 
-    private async Task StagePendingRevokeAsync(
+    private async Task<bool> TryStagePendingRevokeAsync(
         Guid deviceId,
         Uri baseUri,
         string token,
@@ -329,6 +380,7 @@ public sealed class PairingService(
             await tokenStore.SavePendingRevokeTokenAsync(token, cancellationToken);
             settings.SetPendingRevoke(deviceId, baseUri.GetLeftPart(UriPartial.Path).TrimEnd('/'));
             appState.HasPendingRevoke = true;
+            return true;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -337,9 +389,10 @@ public sealed class PairingService(
         catch (Exception)
         {
             // If SecureStorage cannot write the pending slot, avoid persisting
-            // incomplete metadata without a token.
+            // incomplete metadata without a token and inform caller honestly (#169).
             settings.ClearPendingRevoke();
             appState.HasPendingRevoke = false;
+            return false;
         }
     }
 
@@ -380,9 +433,11 @@ public sealed class PairingService(
         {
             throw;
         }
-        catch (CloudApiException ex) when (ex.StatusCode is 400 or 401 or 403 or 404)
+        catch (CloudApiException ex) when (ex.StatusCode is 401 or 404)
         {
-            // 401/403/404 means the token or device record is already invalid/revoked.
+            // Only 401 (token already invalid/revoked) or 404 (device row already gone)
+            // proves the token cannot access the family anymore (#169).
+            // 400 / 403 leave the token active on the server and must NOT be reported as Revoked.
             return true;
         }
         catch (CloudApiException)
