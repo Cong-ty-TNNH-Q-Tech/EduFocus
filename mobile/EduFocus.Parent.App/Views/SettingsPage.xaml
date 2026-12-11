@@ -286,7 +286,7 @@
                     </VerticalStackLayout>
 
                     <Label Text="Chưa có thiết bị nào khác trong gia đình."
-                           IsVisible="{Binding HasDevices, Converter={StaticResource InverseBool}}"
+                           IsVisible="{Binding ShowEmptyDevices}"
                            Style="{StaticResource CaptionLabel}" />
                 </VerticalStackLayout>
             </Border>

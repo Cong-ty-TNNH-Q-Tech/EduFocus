@@ -10,6 +10,8 @@ public partial class AppShell : Shell
 {
     private bool _initialized;
     private bool _initializing;
+    private bool _eventsSubscribed;
+    private bool _isDestroyed;
 
     public AppShell()
     {
@@ -18,10 +20,35 @@ public partial class AppShell : Shell
         Routing.RegisterRoute("session-report", typeof(Views.SessionReportPage));
     }
 
+    internal void Cleanup()
+    {
+        _isDestroyed = true;
+        UnsubscribeGlobalEvents();
+    }
+
+    protected override void OnHandlerChanging(HandlerChangingEventArgs args)
+    {
+        if (args.NewHandler is null)
+        {
+            UnsubscribeGlobalEvents();
+        }
+
+        base.OnHandlerChanging(args);
+    }
+
     protected override async void OnAppearing()
     {
         base.OnAppearing();
-        if (_initialized || _initializing)
+        if (_isDestroyed)
+            return;
+
+        if (_initialized)
+        {
+            SubscribeGlobalEvents();
+            return;
+        }
+
+        if (_initializing)
             return;
 
         _initializing = true;
@@ -41,9 +68,7 @@ public partial class AppShell : Shell
         // links and notification taps stay dead for the rest of the session.
         try
         {
-            PairingDeepLink.Received += OnDeepLinkReceived;
-            PushTapRouter.Tapped += OnPushTapped;
-            ServiceHelper.GetService<SessionExpiryService>().Expired += OnSessionExpired;
+            SubscribeGlobalEvents();
         }
         catch (Exception ex)
         {
@@ -54,6 +79,9 @@ public partial class AppShell : Shell
             _initializing = false;
             _initialized = true;
         }
+
+        if (_isDestroyed)
+            return;
 
         try
         {
@@ -81,10 +109,38 @@ public partial class AppShell : Shell
         }
     }
 
+    private void SubscribeGlobalEvents()
+    {
+        if (_eventsSubscribed || _isDestroyed)
+            return;
+
+        PairingDeepLink.Received += OnDeepLinkReceived;
+        PushTapRouter.Tapped += OnPushTapped;
+        ServiceHelper.GetService<SessionExpiryService>().Expired += OnSessionExpired;
+        _eventsSubscribed = true;
+    }
+
+    private void UnsubscribeGlobalEvents()
+    {
+        if (!_eventsSubscribed)
+            return;
+
+        _eventsSubscribed = false;
+        PairingDeepLink.Received -= OnDeepLinkReceived;
+        PushTapRouter.Tapped -= OnPushTapped;
+        try
+        {
+            ServiceHelper.GetService<SessionExpiryService>().Expired -= OnSessionExpired;
+        }
+        catch
+        {
+        }
+    }
+
     private void OnDeepLinkReceived(string uri) =>
         MainThread.BeginInvokeOnMainThread(async () =>
         {
-            if (!_initialized)
+            if (!_initialized || _isDestroyed || Handler is null)
                 return;
 
             try
@@ -101,12 +157,16 @@ public partial class AppShell : Shell
     private void OnPushTapped(string route) =>
         MainThread.BeginInvokeOnMainThread(async () =>
         {
+            if (!_initialized || _isDestroyed || Handler is null)
+                return;
+
             try
             {
                 var state = ServiceHelper.GetService<AppState>();
                 if (!state.IsLinked)
                     return;
 
+                PushTapRouter.ConsumePending();
                 await GoToAsync(route, animate: false);
             }
             catch (Exception ex)
@@ -118,6 +178,9 @@ public partial class AppShell : Shell
     private void OnSessionExpired() =>
         MainThread.BeginInvokeOnMainThread(async () =>
         {
+            if (_isDestroyed || Handler is null)
+                return;
+
             try
             {
                 ServiceHelper.GetService<PushCoordinator>().OnUnlinked();

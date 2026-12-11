@@ -46,6 +46,11 @@ public partial class PairingPage : ContentPage, IQueryAttributable
         _viewModel.PairingSucceeded -= OnPairingSucceeded;
         _viewModel.ConfirmReplaceAsync = null;
         _viewModel.SetScannerActive(false);
+        if (!_completingPairing)
+        {
+            _viewModel.ResetTransientState();
+        }
+
         UnsubscribeViewModel();
         TeardownScanner();
         base.OnDisappearing();

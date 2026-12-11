@@ -4,7 +4,8 @@ namespace EduFocus.Parent.App.Services;
 
 /// <summary>
 /// Receives the notification tap intent from MainActivity and hands the target
-/// route to AppShell. A cold start stores the route until the shell is ready.
+/// route to AppShell. Always stages the pending route until a live, attached
+/// AppShell consumes it so recreation after Back-button exit never drops taps (#167).
 /// </summary>
 public static class PushTapRouter
 {
@@ -21,13 +22,11 @@ public static class PushTapRouter
         if (!PushTapRoute.TryCreate(typeKey, localDate, notificationId, out var route) || route is null)
             return;
 
-        if (Tapped is null)
+        _pending = route;
+        if (Tapped is not null)
         {
-            _pending = route;
-            return;
+            MainThread.BeginInvokeOnMainThread(() => Tapped?.Invoke(route));
         }
-
-        MainThread.BeginInvokeOnMainThread(() => Tapped?.Invoke(route));
     }
 
     public static string? ConsumePending()

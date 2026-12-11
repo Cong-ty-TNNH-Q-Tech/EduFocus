@@ -67,6 +67,8 @@ public sealed partial class SettingsViewModel(
 
     public bool HasDevicesStatus => DevicesStatus.Length > 0;
 
+    public bool ShowEmptyDevices => !HasDevices && !IsLoadingDevices && !HasDevicesStatus;
+
     public string NotificationStatusText
     {
         get
@@ -102,8 +104,17 @@ public sealed partial class SettingsViewModel(
         OnPropertyChanged(nameof(NotificationStatusText));
     }
 
-    partial void OnDevicesStatusChanged(string value) =>
+    partial void OnDevicesStatusChanged(string value)
+    {
         OnPropertyChanged(nameof(HasDevicesStatus));
+        OnPropertyChanged(nameof(ShowEmptyDevices));
+    }
+
+    partial void OnHasDevicesChanged(bool value) =>
+        OnPropertyChanged(nameof(ShowEmptyDevices));
+
+    partial void OnIsLoadingDevicesChanged(bool value) =>
+        OnPropertyChanged(nameof(ShowEmptyDevices));
 
     public void Refresh()
     {
@@ -135,7 +146,9 @@ public sealed partial class SettingsViewModel(
 
     public async Task<bool> EnableNotificationsAsync(Page page)
     {
-        var granted = await coordinator.EnableNotificationsAsync(page);
+        var granted = await coordinator.EnableNotificationsAsync(
+            page,
+            promptSystemSettingsOnDenied: true);
         NotificationsEnabled = permission.IsGranted;
         PushDistributorReady = WssPushService.IsRunning
             || unifiedPush.GetAvailability() == UnifiedPushAvailability.Ready;

@@ -1,4 +1,4 @@
-﻿using EduFocus.Parent.App.Services;
+using EduFocus.Parent.App.Services;
 using EduFocus.Parent.Core.Pairing;
 
 namespace EduFocus.Parent.App;
@@ -12,7 +12,8 @@ public partial class App : Application
 
     protected override Window CreateWindow(IActivationState? activationState)
     {
-        var window = new Window(new AppShell());
+        var shell = new AppShell();
+        var window = new Window(shell);
         window.Activated += (_, _) => AppLifecycleState.IsForeground = true;
         window.Resumed += (_, _) =>
         {
@@ -21,6 +22,11 @@ public partial class App : Application
         };
         window.Deactivated += (_, _) => AppLifecycleState.IsForeground = false;
         window.Stopped += (_, _) => AppLifecycleState.IsForeground = false;
+        window.Destroying += (_, _) =>
+        {
+            AppLifecycleState.IsForeground = false;
+            shell.Cleanup();
+        };
         return window;
     }
 

@@ -61,16 +61,7 @@ public partial class SettingsPage : ContentPage
         _acting = true;
         try
         {
-            if (await _viewModel.EnableNotificationsAsync(this))
-                return;
-
-            var open = await DisplayAlertAsync(
-                "Thông báo đang tắt",
-                "Mở Cài đặt hệ thống để bật quyền thông báo cho ứng dụng?",
-                "Mở Cài đặt",
-                "Để sau");
-            if (open)
-                AppInfo.Current.ShowSettingsUI();
+            await _viewModel.EnableNotificationsAsync(this);
         }
         catch (Exception ex)
         {
@@ -120,6 +111,9 @@ public partial class SettingsPage : ContentPage
 
             if (!await _viewModel.RevokeDeviceAsync(device.Id))
             {
+                if (!_viewModel.IsLinked)
+                    return;
+
                 await DisplayAlertAsync(
                     "Không thu hồi được",
                     "Vui lòng kiểm tra kết nối mạng và thử lại.",
@@ -171,7 +165,7 @@ public partial class SettingsPage : ContentPage
                     "OK");
                 await Shell.Current.GoToAsync("//welcome");
             }
-            else
+            else if (_viewModel.IsLinked)
             {
                 await DisplayAlertAsync(
                     "Không xóa được dữ liệu",

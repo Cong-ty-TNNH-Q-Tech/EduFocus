@@ -101,9 +101,12 @@ public sealed class PushCoordinator(
         settings.ClearPushEndpoint();
     }
 
-    public async Task<bool> EnableNotificationsAsync(Page page, bool forceReconnect = false)
+    public async Task<bool> EnableNotificationsAsync(
+        Page page,
+        bool forceReconnect = false,
+        bool promptSystemSettingsOnDenied = false)
     {
-        if (!await RequestPermissionAsync(page))
+        if (!await RequestPermissionAsync(page, promptSystemSettingsOnDenied))
             return false;
 
         var config = await ResolvePushConfigAsync();
@@ -129,7 +132,9 @@ public sealed class PushCoordinator(
         return true;
     }
 
-    public async Task<bool> RequestPermissionAsync(Page page)
+    public async Task<bool> RequestPermissionAsync(
+        Page page,
+        bool promptSystemSettingsOnDenied = false)
     {
         if (permission.IsGranted)
             return true;
@@ -145,10 +150,25 @@ public sealed class PushCoordinator(
         var granted = await permission.RequestAsync();
         if (!granted)
         {
-            await page.DisplayAlertAsync(
-                "Chưa bật thông báo",
-                "Bạn vẫn xem được báo cáo khi mở ứng dụng. Có thể bật lại trong phần Cài đặt của ứng dụng.",
-                "OK");
+            if (promptSystemSettingsOnDenied)
+            {
+                var open = await page.DisplayAlertAsync(
+                    "Thông báo đang tắt",
+                    "Mở Cài đặt hệ thống để bật quyền thông báo cho ứng dụng?",
+                    "Mở Cài đặt",
+                    "Để sau");
+                if (open)
+                {
+                    AppInfo.Current.ShowSettingsUI();
+                }
+            }
+            else
+            {
+                await page.DisplayAlertAsync(
+                    "Chưa bật thông báo",
+                    "Bạn vẫn xem được báo cáo khi mở ứng dụng. Có thể bật lại trong phần Cài đặt của ứng dụng.",
+                    "OK");
+            }
         }
 
         return granted;

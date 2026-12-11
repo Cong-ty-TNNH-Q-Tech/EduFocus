@@ -3,6 +3,7 @@ using Android.Content;
 using AndroidX.Biometric;
 using AndroidX.Core.Content;
 using AndroidX.Fragment.App;
+using AndroidX.Lifecycle;
 using CommunityToolkit.Maui.Alerts;
 using CommunityToolkit.Maui.Core;
 using EduFocus.Parent.Core.Presentation;
@@ -11,7 +12,7 @@ using Java.Lang;
 namespace EduFocus.Parent.App.Services;
 
 /// <summary>
-/// Android implementation of <see cref="IRemoteProtectionAuthService"/> (#149).
+/// Android implementation of <see cref="IRemoteProtectionAuthService"/> (#149, #167).
 /// Disabling protection always explains consequences first, then enforces
 /// <see cref="BiometricPrompt"/> (<c>BIOMETRIC_STRONG | DEVICE_CREDENTIAL</c> on
 /// Android 11+, or device-credential-enabled <see cref="BiometricPrompt"/> on
@@ -156,11 +157,35 @@ public sealed class AndroidRemoteProtectionAuthService : IRemoteProtectionAuthSe
             TaskCreationOptions.RunContinuationsAsynchronously);
 
         BiometricPrompt? prompt = null;
+        DestroyLifecycleObserver? lifecycleObserver = null;
+
         await MainThread.InvokeOnMainThreadAsync(() =>
         {
             try
             {
+                // AndroidX BiometricPrompt silently drops Authenticate() without firing
+                // any callback when the FragmentManager has already saved instance state
+                // (e.g. app backgrounded right after the confirmation dialog) or is destroyed (#167).
+                if (cancellationToken.IsCancellationRequested
+                    || activity.IsFinishing
+                    || activity.IsDestroyed
+                    || activity.SupportFragmentManager.IsDestroyed
+                    || activity.SupportFragmentManager.IsStateSaved)
+                {
+                    tcs.TrySetResult((Handled: true, Authorized: false));
+                    return;
+                }
+
+                lifecycleObserver = new DestroyLifecycleObserver(tcs);
+                activity.Lifecycle.AddObserver(lifecycleObserver);
+
                 var executor = ContextCompat.GetMainExecutor(activity);
+                if (executor is null)
+                {
+                    tcs.TrySetResult((Handled: false, Authorized: false));
+                    return;
+                }
+
                 var callback = new PromptCallback(tcs);
                 prompt = new BiometricPrompt(activity, executor, callback);
 
@@ -211,7 +236,26 @@ public sealed class AndroidRemoteProtectionAuthService : IRemoteProtectionAuthSe
             });
         });
 
-        return await tcs.Task;
+        try
+        {
+            return await tcs.Task;
+        }
+        finally
+        {
+            if (lifecycleObserver is { } observer)
+            {
+                MainThread.BeginInvokeOnMainThread(() =>
+                {
+                    try
+                    {
+                        activity.Lifecycle.RemoveObserver(observer);
+                    }
+                    catch
+                    {
+                    }
+                });
+            }
+        }
     }
 
     private static async Task<bool> PromptTypedDisableConfirmationAsync(
@@ -284,6 +328,19 @@ public sealed class AndroidRemoteProtectionAuthService : IRemoteProtectionAuthSe
         {
             var notEnrolled = errorCode == BiometricPrompt.ErrorNoDeviceCredential;
             completion.TrySetResult((Handled: !notEnrolled, Authorized: false));
+        }
+    }
+
+    private sealed class DestroyLifecycleObserver(
+        TaskCompletionSource<(bool Handled, bool Authorized)> completion)
+        : Java.Lang.Object, ILifecycleEventObserver
+    {
+        public void OnStateChanged(ILifecycleOwner source, Lifecycle.Event e)
+        {
+            if (e == Lifecycle.Event.OnDestroy)
+            {
+                completion.TrySetResult((Handled: true, Authorized: false));
+            }
         }
     }
 #nullable restore

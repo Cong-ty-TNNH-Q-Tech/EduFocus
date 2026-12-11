@@ -10,7 +10,8 @@ namespace EduFocus.Parent.App.ViewModels;
 /// Pairing screen logic: QR scan or 8-character code, server URL for self-host,
 /// replacement confirmation when already linked, and 429 countdown. The token
 /// returned by the claim is stored by <see cref="IPairingService"/> and never
-/// touches this view model.
+/// touches this view model. Untrusted QR/deep-link URLs are never persisted onto
+/// <see cref="CloudBaseUrl"/> until a claim succeeds (#167).
 /// </summary>
 public sealed partial class PairingViewModel : ObservableObject
 {
@@ -25,6 +26,8 @@ public sealed partial class PairingViewModel : ObservableObject
     private DateTimeOffset _retryUntilUtc;
     private Guid? _prefillSessionId;
     private string? _prefillCode;
+    private string? _prefillCloudBaseUrl;
+    private bool _preserveStatusOnNextAppear;
 
     [ObservableProperty] private string _cloudBaseUrl;
     [ObservableProperty] private string _codeInput = string.Empty;
@@ -42,7 +45,7 @@ public sealed partial class PairingViewModel : ObservableObject
         _pairing = pairing ?? throw new ArgumentNullException(nameof(pairing));
         _appState = appState ?? throw new ArgumentNullException(nameof(appState));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
-        _cloudBaseUrl = settings.CloudBaseUrl ?? appState.CloudBaseUrl ?? BuildConfig.CloudRelayBaseUrl;
+        _cloudBaseUrl = DefaultCloudBaseUrl;
     }
 
     public event EventHandler? PairingSucceeded;
@@ -55,7 +58,7 @@ public sealed partial class PairingViewModel : ObservableObject
 
     public bool HasStatusMessage => StatusMessage.Length > 0;
 
-    public bool IsInsecureUrl => CloudBaseUrl.TrimStart()
+    public bool IsInsecureUrl => EffectiveTargetUrl.TrimStart()
         .StartsWith("http://", StringComparison.OrdinalIgnoreCase);
 
     public bool ShowStartScanner => !IsScannerActive;
@@ -65,6 +68,11 @@ public sealed partial class PairingViewModel : ObservableObject
     public string LinkedBannerText =>
         $"Điện thoại đang ghép nối với {(_appState.DesktopName ?? _settings.DesktopName ?? "một máy tính")}. "
         + "Ghép nối mã mới sẽ thay thế liên kết hiện tại.";
+
+    private string DefaultCloudBaseUrl =>
+        _settings.CloudBaseUrl ?? _appState.CloudBaseUrl ?? BuildConfig.CloudRelayBaseUrl;
+
+    private string EffectiveTargetUrl => _prefillCloudBaseUrl ?? CloudBaseUrl;
 
     partial void OnIsBusyChanged(bool value) => NotifyComputed();
 
@@ -76,26 +84,65 @@ public sealed partial class PairingViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowStopScanner));
     }
 
-    partial void OnCodeInputChanged(string value) => OnPropertyChanged(nameof(CanSubmit));
+    partial void OnCodeInputChanged(string value)
+    {
+        if (_prefillCode is not null
+            && (!PairingCodeInput.TryNormalize(value, out var normalized)
+                || !string.Equals(normalized, _prefillCode, StringComparison.Ordinal)))
+        {
+            ClearPrefillBinding();
+        }
 
-    partial void OnCloudBaseUrlChanged(string value) => OnPropertyChanged(nameof(IsInsecureUrl));
+        OnPropertyChanged(nameof(CanSubmit));
+    }
+
+    partial void OnCloudBaseUrlChanged(string value)
+    {
+        // Manual edit to the server URL overrides any deep-link target URL.
+        if (_prefillCloudBaseUrl is not null
+            && !string.Equals(value?.Trim(), DefaultCloudBaseUrl, StringComparison.OrdinalIgnoreCase))
+        {
+            _prefillCloudBaseUrl = null;
+        }
+
+        OnPropertyChanged(nameof(IsInsecureUrl));
+    }
 
     partial void OnStatusMessageChanged(string value) => OnPropertyChanged(nameof(HasStatusMessage));
 
     public void RefreshLinkedState()
     {
         IsAlreadyLinked = _appState.IsLinked;
-        if (string.IsNullOrWhiteSpace(CloudBaseUrl))
-            CloudBaseUrl = _settings.CloudBaseUrl ?? _appState.CloudBaseUrl ?? BuildConfig.CloudRelayBaseUrl;
-
-        if (_prefillCode is null)
+        if (!IsBusy && _prefillCode is null)
         {
+            CloudBaseUrl = DefaultCloudBaseUrl;
             CodeInput = string.Empty;
-            SetStatus(string.Empty, false);
+            if (!_preserveStatusOnNextAppear)
+            {
+                SetStatus(string.Empty, false);
+            }
         }
 
+        _preserveStatusOnNextAppear = false;
         CameraPermissionDenied = false;
         OnPropertyChanged(nameof(LinkedBannerText));
+        OnPropertyChanged(nameof(IsInsecureUrl));
+    }
+
+    public void ResetTransientState()
+    {
+        if (IsBusy)
+            return;
+
+        ClearPrefillBinding();
+        _preserveStatusOnNextAppear = false;
+        CodeInput = string.Empty;
+        CloudBaseUrl = DefaultCloudBaseUrl;
+        CameraPermissionDenied = false;
+        if (!IsRateLimited)
+        {
+            SetStatus(string.Empty, false);
+        }
     }
 
     public void SetScannerActive(bool active)
@@ -124,27 +171,32 @@ public sealed partial class PairingViewModel : ObservableObject
             return;
         }
 
+        ClearPrefillBinding();
         CodeInput = payload!.Code;
-        CloudBaseUrl = payload.CloudBaseUrl;
         IsScannerActive = false;
         await ClaimAsync(payload.Code, payload.CloudBaseUrl, payload.SessionId);
     }
 
     public void PrefillFromLink(string? raw)
     {
+        _preserveStatusOnNextAppear = true;
+
         if (!PairingPayloadParser.TryParse(raw, AllowInsecure, out var payload, out var error))
         {
+            ClearPrefillBinding();
+            CodeInput = string.Empty;
             SetStatus(error ?? "Liên kết ghép nối không hợp lệ.", true);
             return;
         }
 
         IsScannerActive = false;
-        CodeInput = payload!.Code;
-        CloudBaseUrl = payload.CloudBaseUrl;
-        _prefillSessionId = payload.SessionId;
+        _prefillSessionId = payload!.SessionId;
         _prefillCode = payload.Code;
+        _prefillCloudBaseUrl = payload.CloudBaseUrl;
+        CodeInput = payload.Code;
+        OnPropertyChanged(nameof(IsInsecureUrl));
         SetStatus(
-            "Đã nhận liên kết ghép nối. Kiểm tra mã rồi bấm “Ghép nối” để hoàn tất.",
+            $"Đã nhận liên kết ghép nối ({payload.CloudBaseUrl}). Kiểm tra mã rồi bấm “Ghép nối” để hoàn tất.",
             false);
     }
 
@@ -166,13 +218,19 @@ public sealed partial class PairingViewModel : ObservableObject
             return;
         }
 
-        if (!CloudServerUrl.TryNormalize(CloudBaseUrl, AllowInsecure, out var url, out var urlError))
+        var isPrefilledSubmission = _prefillCode is not null
+            && string.Equals(code, _prefillCode, StringComparison.Ordinal);
+        var candidateUrl = isPrefilledSubmission && !string.IsNullOrWhiteSpace(_prefillCloudBaseUrl)
+            ? _prefillCloudBaseUrl
+            : CloudBaseUrl;
+
+        if (!CloudServerUrl.TryNormalize(candidateUrl, AllowInsecure, out var url, out var urlError))
         {
             SetStatus(urlError ?? "Địa chỉ cloud không hợp lệ.", true);
             return;
         }
 
-        var sessionId = code == _prefillCode ? _prefillSessionId : null;
+        var sessionId = isPrefilledSubmission ? _prefillSessionId : null;
         await ClaimAsync(code, url!.GetLeftPart(UriPartial.Path).TrimEnd('/'), sessionId);
     }
 
@@ -194,9 +252,10 @@ public sealed partial class PairingViewModel : ObservableObject
 
             IsScannerActive = false;
             CameraPermissionDenied = false;
-            _prefillSessionId = null;
-            _prefillCode = null;
+            ClearPrefillBinding();
+            _preserveStatusOnNextAppear = false;
             CodeInput = string.Empty;
+            CloudBaseUrl = DefaultCloudBaseUrl;
             RefreshLinkedState();
             SetStatus($"Ghép nối thành công với {response.DesktopName}.", false);
             PairingSucceeded?.Invoke(this, EventArgs.Empty);
@@ -216,6 +275,14 @@ public sealed partial class PairingViewModel : ObservableObject
         {
             IsBusy = false;
         }
+    }
+
+    private void ClearPrefillBinding()
+    {
+        _prefillSessionId = null;
+        _prefillCode = null;
+        _prefillCloudBaseUrl = null;
+        OnPropertyChanged(nameof(IsInsecureUrl));
     }
 
     private void StartRetryCountdown(TimeSpan retryAfter)

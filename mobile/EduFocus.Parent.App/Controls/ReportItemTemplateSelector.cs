@@ -17,7 +17,11 @@ public sealed class ReportItemTemplateSelector : DataTemplateSelector
                 ?? throw new InvalidOperationException("DayTemplate must be configured."),
             RecentSessionItem => SessionTemplate
                 ?? throw new InvalidOperationException("SessionTemplate must be configured."),
-            _ => SectionHeaderTemplate
+            ReportSectionHeaderItem => SectionHeaderTemplate
                 ?? throw new InvalidOperationException("SectionHeaderTemplate must be configured."),
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(item),
+                item?.GetType().FullName,
+                "Unsupported report list item type."),
         };
 }

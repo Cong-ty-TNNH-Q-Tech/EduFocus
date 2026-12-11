@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Android.App;
 using Android.Content;
 using Android.Content.PM;
@@ -19,8 +18,11 @@ public sealed class WssPushService : Service
     private const string ChannelId = "edufocus_connection";
     private const int NotificationId = 41001;
 
+    private static readonly object ServiceGate = new();
     private static readonly PushStreamLifecycleCoordinator Coordinator = CreateCoordinator();
     private static WssPushService? _activeInstance;
+    private static bool _startPending;
+    private static bool _stopPending;
 
     public static event Action? StateChanged;
 
@@ -28,9 +30,15 @@ public sealed class WssPushService : Service
 
     public static void Start(bool restart = false)
     {
-        if (!restart && IsRunning)
+        lock (ServiceGate)
         {
-            return;
+            _stopPending = false;
+            if (!restart && (IsRunning || _startPending))
+            {
+                return;
+            }
+
+            _startPending = true;
         }
 
         try
@@ -53,12 +61,32 @@ public sealed class WssPushService : Service
         }
         catch (Exception exception)
         {
+            lock (ServiceGate)
+            {
+                _startPending = false;
+            }
+
             Debug.WriteLine($"Push stream service start failed: {exception.GetType().Name}");
         }
     }
 
     public static void Stop()
     {
+        lock (ServiceGate)
+        {
+            if (_startPending)
+            {
+                // StartForegroundService was already sent to Android; defer the stop
+                // until OnStartCommand promotes to foreground so Android 8+ never throws
+                // ForegroundServiceDidNotStartInTimeException (#167).
+                _stopPending = true;
+                return;
+            }
+
+            _stopPending = false;
+        }
+
+        _ = Coordinator.StopAsync();
         try
         {
             Application.Context.StopService(new Intent(
@@ -94,8 +122,30 @@ public sealed class WssPushService : Service
         }
         catch (Exception exception)
         {
+            lock (ServiceGate)
+            {
+                _startPending = false;
+                _stopPending = false;
+            }
+
             Debug.WriteLine($"Push stream service foreground failed: {exception.GetType().Name}");
             _ = Coordinator.StopAsync();
+            StopSelf(startId);
+            return StartCommandResult.NotSticky;
+        }
+
+        bool shouldStopImmediately;
+        lock (ServiceGate)
+        {
+            shouldStopImmediately = _stopPending;
+            _startPending = false;
+            _stopPending = false;
+        }
+
+        if (shouldStopImmediately)
+        {
+            _ = Coordinator.StopAsync();
+            StopForeground(StopForegroundFlags.Remove);
             StopSelf(startId);
             return StartCommandResult.NotSticky;
         }
@@ -109,6 +159,12 @@ public sealed class WssPushService : Service
 
     public override void OnDestroy()
     {
+        lock (ServiceGate)
+        {
+            _startPending = false;
+            _stopPending = false;
+        }
+
         Interlocked.CompareExchange(ref _activeInstance, null, this);
         _ = Coordinator.StopAsync();
         StopForeground(StopForegroundFlags.Remove);
