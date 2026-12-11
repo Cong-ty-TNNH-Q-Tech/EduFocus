@@ -42,7 +42,7 @@ jobs:
       prerelease: ${{ steps.ver.outputs.prerelease }}
       dry_run: ${{ steps.ver.outputs.dry_run }}
       commit: ${{ github.sha }}
-      cache_key: android-release-assets-${{ github.run_id }}-${{ github.run_attempt }}
+      artifact_name: edufocus-parent-android-${{ steps.ver.outputs.version }}
 
     steps:
       - name: Checkout
@@ -252,11 +252,13 @@ jobs:
         run: |
           rm -f "$RUNNER_TEMP/edufocus-release.keystore"
 
-      - name: Cache release artifacts
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          path: release-assets
-          key: android-release-assets-${{ github.run_id }}-${{ github.run_attempt }}
+          name: edufocus-parent-android-${{ steps.ver.outputs.version }}
+          path: release-assets/
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Write job summary
         if: always()
@@ -284,12 +286,11 @@ jobs:
       contents: write
 
     steps:
-      - name: Restore release artifacts
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - name: Download release artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
+          name: ${{ needs.build.outputs.artifact_name }}
           path: release-assets
-          key: ${{ needs.build.outputs.cache_key }}
-          fail-on-cache-miss: true
 
       - name: Upload to GitHub Release
         env:
@@ -310,9 +311,11 @@ jobs:
 
           existing_type="$(gh api "repos/${REPO}/git/ref/tags/${TAG}" --jq '.object.type' 2>/dev/null || true)"
           existing_sha="$(gh api "repos/${REPO}/git/ref/tags/${TAG}" --jq '.object.sha' 2>/dev/null || true)"
-          if [ "$existing_type" = "tag" ]; then
-            existing_sha="$(gh api "repos/${REPO}/git/tags/${existing_sha}" --jq '.object.sha')"
-          fi
+          while [ "$existing_type" = "tag" ] && [ -n "$existing_sha" ]; do
+            tag_obj="$(gh api "repos/${REPO}/git/tags/${existing_sha}")"
+            existing_type="$(printf '%s' "$tag_obj" | jq -r '.object.type')"
+            existing_sha="$(printf '%s' "$tag_obj" | jq -r '.object.sha')"
+          done
           if [ -n "$existing_sha" ] && [ "$existing_sha" != "$TARGET_COMMIT" ]; then
             echo "::error::Tag $TAG already exists on commit $existing_sha (expected $TARGET_COMMIT)."
             exit 1

@@ -42,7 +42,8 @@ jobs:
       tag: ${{ steps.ver.outputs.tag }}
       dry_run: ${{ steps.ver.outputs.dry_run }}
       signed: ${{ steps.sign_exe.outputs.signed }}
-      cache_key: desktop-release-assets-${{ github.run_id }}-${{ github.run_attempt }}
+      commit: ${{ github.sha }}
+      artifact_name: edufocus-release-${{ steps.ver.outputs.version }}
 
     steps:
       - name: Checkout
@@ -86,6 +87,34 @@ jobs:
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "dry_run=$($dryRun.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           Write-Host "Release version: $version (MSI $numeric), tag $tag, dry run: $dryRun"
+
+      - name: Verify tag does not point to another commit
+        if: steps.ver.outputs.dry_run != 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ steps.ver.outputs.tag }}
+          TARGET_COMMIT: ${{ github.sha }}
+        run: |
+          $refJson = gh api "repos/$env:REPO/git/ref/tags/$env:TAG" 2>$null
+          if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($refJson)) {
+              $obj = ($refJson | ConvertFrom-Json).object
+              $existingType = $obj.type
+              $existingSha = $obj.sha
+              while ($existingType -eq "tag" -and -not [string]::IsNullOrWhiteSpace($existingSha)) {
+                  $tagJson = gh api "repos/$env:REPO/git/tags/$existingSha"
+                  if ($LASTEXITCODE -ne 0) {
+                      throw "Failed to resolve annotated tag object '$existingSha' for '$env:TAG'."
+                  }
+                  $inner = ($tagJson | ConvertFrom-Json).object
+                  $existingType = $inner.type
+                  $existingSha = $inner.sha
+              }
+              if (-not [string]::IsNullOrWhiteSpace($existingSha) -and $existingSha -ne $env:TARGET_COMMIT) {
+                  throw "Tag '$env:TAG' already exists on commit '$existingSha' (expected '$env:TARGET_COMMIT')."
+              }
+          }
 
       - name: Validate CHANGELOG and build release notes
         shell: pwsh
@@ -409,12 +438,13 @@ jobs:
               Copy-Item -LiteralPath $file -Destination release-assets
           }
 
-      - name: Cache release assets
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - name: Upload release assets
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          path: release-assets
-          key: desktop-release-assets-${{ github.run_id }}-${{ github.run_attempt }}
-          enableCrossOsArchive: true
+          name: edufocus-release-${{ steps.ver.outputs.version }}
+          path: release-assets/
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Write job summary
         if: always()
@@ -442,18 +472,37 @@ jobs:
       contents: write
 
     steps:
-      - name: Restore release assets
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - name: Download release assets
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
+          name: ${{ needs.build.outputs.artifact_name }}
           path: release-assets
-          key: ${{ needs.build.outputs.cache_key }}
-          fail-on-cache-miss: true
-          enableCrossOsArchive: true
+
+      - name: Verify tag points to built commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ needs.build.outputs.tag }}
+          TARGET_COMMIT: ${{ needs.build.outputs.commit }}
+        run: |
+          set -euo pipefail
+          existing_type="$(gh api "repos/${REPO}/git/ref/tags/${TAG}" --jq '.object.type' 2>/dev/null || true)"
+          existing_sha="$(gh api "repos/${REPO}/git/ref/tags/${TAG}" --jq '.object.sha' 2>/dev/null || true)"
+          while [ "$existing_type" = "tag" ] && [ -n "$existing_sha" ]; do
+            tag_obj="$(gh api "repos/${REPO}/git/tags/${existing_sha}")"
+            existing_type="$(printf '%s' "$tag_obj" | jq -r '.object.type')"
+            existing_sha="$(printf '%s' "$tag_obj" | jq -r '.object.sha')"
+          done
+          if [ -n "$existing_sha" ] && [ "$existing_sha" != "$TARGET_COMMIT" ]; then
+            echo "::error::Tag $TAG already exists on commit $existing_sha (expected $TARGET_COMMIT)."
+            exit 1
+          fi
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: ${{ needs.build.outputs.tag }}
+          target_commitish: ${{ needs.build.outputs.commit }}
           name: "EduFocus ${{ needs.build.outputs.tag }}"
           body_path: release-assets/release_notes.md
           draft: false
