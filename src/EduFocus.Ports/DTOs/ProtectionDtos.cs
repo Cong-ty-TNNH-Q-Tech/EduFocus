@@ -4,7 +4,9 @@ namespace EduFocus.Ports.DTOs;
 public sealed record ProtectionStatus(
     bool IsEnabled,
     DateTime? ActiveSessionStartedAtUtc,
-    bool MonitoringEnabled);
+    bool MonitoringEnabled,
+    bool IsDegraded = false,
+    string? DegradedReason = null);
 
 /// <summary>
 /// Outcome of a Protection operation. <paramref name="Warnings"/> contains

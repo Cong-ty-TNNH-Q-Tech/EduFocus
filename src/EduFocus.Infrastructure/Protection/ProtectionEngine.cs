@@ -63,7 +63,9 @@ public sealed class ProtectionEngine : IProtectionEnginePort, IAsyncDisposable
     private Channel<AttemptRecord>? _queue;
     private Task? _writer;
     private volatile bool _accepting;
-    private bool _active;
+    private volatile bool _active;
+
+    public bool? IsActive => _active;
 
     public ProtectionEngine(
         IBlockRuleRepository rules,

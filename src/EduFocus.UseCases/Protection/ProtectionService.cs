@@ -2,6 +2,7 @@ using System.Text.Json;
 using EduFocus.Domain.Entities;
 using EduFocus.Domain.Enums;
 using EduFocus.Domain.Scheduling;
+using EduFocus.Domain.ValueObjects;
 using EduFocus.Ports.DTOs;
 using EduFocus.Ports.Inbound;
 using EduFocus.Ports.Outbound.Persistence;
@@ -23,10 +24,10 @@ public sealed class ProtectionService : IProtectionUseCase
     private const string SettingsMissing =
         "Onboarding settings are missing; complete onboarding before enabling protection.";
 
-    private const string EngineApplyWarning =
+    public const string EngineApplyWarning =
         "Không thể áp dụng đầy đủ engine bảo vệ. Trạng thái đã lưu sẽ được thử lại ở lần khởi động sau.";
 
-    private const string EngineCleanupWarning =
+    public const string EngineCleanupWarning =
         "Không thể dọn tài nguyên bảo vệ còn sót. Hãy kiểm tra hosts file và tiến trình EduFocus.";
 
     private const string AttentionEventWarning =
@@ -47,6 +48,9 @@ public sealed class ProtectionService : IProtectionUseCase
     private readonly IAppLogger _logger;
     private readonly TimeProvider _timeProvider;
     private readonly SemaphoreSlim _stateGate = new(1, 1);
+    private volatile bool _isEngineDegraded;
+    private volatile string? _degradedReason;
+    private StudySessionId? _liveSessionId;
 
     public ProtectionService(
         IAppSettingsRepository settings,
@@ -85,10 +89,7 @@ public sealed class ProtectionService : IProtectionUseCase
         var settings = await _settings.GetAsync(cancellationToken);
         var active = await _sessions.GetActiveAsync(cancellationToken);
 
-        return new ProtectionStatus(
-            settings?.ProtectionEnabled == true,
-            active?.StartedAtUtc,
-            settings?.MonitoringEnabled == true);
+        return CreateStatus(settings, active);
     }
 
     public async Task<ProtectionOperationResult> EnableAsync(CancellationToken cancellationToken = default)
@@ -149,11 +150,22 @@ public sealed class ProtectionService : IProtectionUseCase
 
         var wasEnabled = settings.ProtectionEnabled;
         var sourceChanged = wasEnabled && settings.ProtectionSource != source;
+        var needsEngineRepair = wasEnabled && (_isEngineDegraded || _engine.IsActive == false);
+        var needsSessionRecovery = wasEnabled && active is null;
 
-        if (wasEnabled && (!allowTakingOwnership || !sourceChanged))
+        if (wasEnabled
+            && !needsEngineRepair
+            && !needsSessionRecovery
+            && (!allowTakingOwnership || !sourceChanged))
+        {
             return new ProtectionOperationResult(CreateStatus(settings, active), Changed: false, []);
+        }
 
-        var warnings = wasEnabled ? [] : await ApplyEngineAsync(cancellationToken);
+        var applyEngine = !wasEnabled || needsEngineRepair;
+        var warnings = applyEngine ? await ApplyEngineAsync(cancellationToken) : [];
+        if (applyEngine)
+            SetDegradedFromEngineWarnings(warnings);
+
         now = UtcNow();
         var createdSession = false;
 
@@ -170,6 +182,8 @@ public sealed class ProtectionService : IProtectionUseCase
                 await _sessions.AddAsync(active, cancellationToken);
                 createdSession = true;
             }
+
+            _liveSessionId = active.Id;
 
             // The heartbeat starts before the persisted flag flips so an
             // enabled state is never left without a cadence. Activity sampling
@@ -212,7 +226,7 @@ public sealed class ProtectionService : IProtectionUseCase
 
         return new ProtectionOperationResult(
             CreateStatus(settings, active),
-            Changed: createdSession || !wasEnabled || sourceChanged,
+            Changed: createdSession || !wasEnabled || sourceChanged || needsEngineRepair,
             warnings);
     }
 
@@ -382,6 +396,9 @@ public sealed class ProtectionService : IProtectionUseCase
 
             if (wasEnabled)
                 await WriteAuditAsync(actor, AuditEventType.ProtectionOff, description, settingsNow, cancellationToken);
+
+            _liveSessionId = null;
+            SetDegradedFromEngineWarnings(warnings);
         }
         catch
         {
@@ -464,21 +481,28 @@ public sealed class ProtectionService : IProtectionUseCase
         var settings = await _settings.GetAsync(cancellationToken);
 
         if (settings is null)
+        {
+            _liveSessionId = null;
+            _isEngineDegraded = false;
+            _degradedReason = null;
             return new ProtectionOperationResult(
                 new ProtectionStatus(false, null, MonitoringEnabled: true),
                 Changed: false,
                 []);
-
-        await TryStopAttentionAsync();
-        await TryStopActivityAsync();
-        await TryStopHeartbeatAsync();
+        }
 
         var warnings = new List<string>();
         var active = await _sessions.GetActiveAsync(cancellationToken);
         var changed = false;
+        var stoppedSensors = false;
 
-        if (active is not null)
+        if (active is not null && _liveSessionId != active.Id)
         {
+            await TryStopAttentionAsync();
+            await TryStopActivityAsync();
+            await TryStopHeartbeatAsync();
+            stoppedSensors = true;
+
             active.Interrupt();
             await _sessions.UpdateAsync(active, cancellationToken);
 
@@ -516,14 +540,24 @@ public sealed class ProtectionService : IProtectionUseCase
                 active.LastHeartbeatAtUtc,
                 cancellationToken);
 
+            active = null;
             changed = true;
+        }
+        else if (active is null)
+        {
+            await TryStopAttentionAsync();
+            await TryStopActivityAsync();
+            await TryStopHeartbeatAsync();
+            stoppedSensors = true;
         }
 
         if (settings.ProtectionEnabled)
         {
+            IReadOnlyList<string> engineWarnings;
             try
             {
-                warnings.AddRange(await _engine.ReconcileAsync(true, cancellationToken));
+                engineWarnings = await _engine.ReconcileAsync(true, cancellationToken);
+                warnings.AddRange(engineWarnings);
             }
             catch (OperationCanceledException)
             {
@@ -536,6 +570,30 @@ public sealed class ProtectionService : IProtectionUseCase
                     "Could not reconcile the protection engine at startup.",
                     ex);
                 warnings.Add(EngineApplyWarning);
+                _isEngineDegraded = true;
+                _degradedReason = EngineApplyWarning;
+
+                await WriteAuditAsync(
+                    AuditActor.System,
+                    AuditEventType.ProtectionDegraded,
+                    "Protection engine failed to reconcile; enforcement is degraded until retry succeeds.",
+                    UtcNow(),
+                    cancellationToken);
+
+                return new ProtectionOperationResult(
+                    CreateStatus(settings, active),
+                    Changed: changed,
+                    warnings);
+            }
+
+            SetDegradedFromEngineWarnings(engineWarnings);
+
+            if (active is not null)
+            {
+                return new ProtectionOperationResult(
+                    CreateStatus(settings, active),
+                    Changed: changed,
+                    warnings);
             }
 
             now = UtcNow();
@@ -547,6 +605,7 @@ public sealed class ProtectionService : IProtectionUseCase
                 settings.MonitoringEnabled);
 
             await _sessions.AddAsync(recovered, cancellationToken);
+            _liveSessionId = recovered.Id;
             await _heartbeat.StartAsync(recovered.Id, recovered.LastHeartbeatAtUtc, cancellationToken);
             await TryStartActivityAsync(recovered);
             await TryStartAttentionAsync(recovered);
@@ -564,9 +623,19 @@ public sealed class ProtectionService : IProtectionUseCase
                 warnings);
         }
 
+        _liveSessionId = null;
+        if (!stoppedSensors)
+        {
+            await TryStopAttentionAsync();
+            await TryStopActivityAsync();
+            await TryStopHeartbeatAsync();
+        }
+
         try
         {
-            warnings.AddRange(await _engine.ReconcileAsync(false, cancellationToken));
+            var cleanupWarnings = await _engine.ReconcileAsync(false, cancellationToken);
+            warnings.AddRange(cleanupWarnings);
+            SetDegradedFromEngineWarnings(cleanupWarnings);
         }
         catch (OperationCanceledException)
         {
@@ -579,6 +648,15 @@ public sealed class ProtectionService : IProtectionUseCase
                 "Could not clean up protection resources at startup.",
                 ex);
             warnings.Add(EngineCleanupWarning);
+            _isEngineDegraded = true;
+            _degradedReason = EngineCleanupWarning;
+
+            await WriteAuditAsync(
+                AuditActor.System,
+                AuditEventType.ProtectionDegraded,
+                "Could not clean up residual protection resources during startup reconcile.",
+                UtcNow(),
+                cancellationToken);
         }
 
         return new ProtectionOperationResult(CreateStatus(settings, null), changed, warnings);
@@ -887,8 +965,29 @@ public sealed class ProtectionService : IProtectionUseCase
         }
     }
 
-    private static ProtectionStatus CreateStatus(AppSettings settings, StudySession? active) =>
-        new(settings.ProtectionEnabled, active?.StartedAtUtc, settings.MonitoringEnabled);
+    private void SetDegradedFromEngineWarnings(IReadOnlyList<string> engineWarnings)
+    {
+        if (engineWarnings.Count > 0)
+        {
+            _isEngineDegraded = true;
+            _degradedReason = string.Join(" ", engineWarnings);
+        }
+        else
+        {
+            _isEngineDegraded = false;
+            _degradedReason = null;
+        }
+    }
+
+    private ProtectionStatus CreateStatus(AppSettings? settings, StudySession? active)
+    {
+        var enabled = settings?.ProtectionEnabled == true;
+        var monitoring = settings?.MonitoringEnabled == true;
+        var degraded = _isEngineDegraded || (enabled && _engine.IsActive == false);
+        var reason = degraded ? (_degradedReason ?? EngineApplyWarning) : null;
+
+        return new ProtectionStatus(enabled, active?.StartedAtUtc, monitoring, degraded, reason);
+    }
 
     private DateTime UtcNow() => _timeProvider.GetUtcNow().UtcDateTime;
 

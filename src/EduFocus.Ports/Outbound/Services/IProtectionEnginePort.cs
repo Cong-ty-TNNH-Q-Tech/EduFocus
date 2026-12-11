@@ -9,6 +9,8 @@ namespace EduFocus.Ports.Outbound.Services;
 /// </summary>
 public interface IProtectionEnginePort
 {
+    bool? IsActive => null;
+
     Task<IReadOnlyList<string>> ApplyAsync(CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<string>> RemoveAsync(CancellationToken cancellationToken = default);

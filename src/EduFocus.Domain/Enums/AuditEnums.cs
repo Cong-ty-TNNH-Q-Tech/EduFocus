@@ -44,5 +44,6 @@ public enum AuditEventType
     CloudDataDeletionRequested,
     CloudSyncFailed,
     CloudActivitySharingChanged,
-    RemoteProtectionCommand
+    RemoteProtectionCommand,
+    ProtectionDegraded
 }
