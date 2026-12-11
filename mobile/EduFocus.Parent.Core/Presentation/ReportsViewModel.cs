@@ -167,8 +167,8 @@ public sealed partial class ReportsViewModel(
                 _displayedFamilyId = null;
                 IsShowingCachedData = false;
                 CachedBannerText = string.Empty;
-                ApplyDays([], today, focusDate);
-                ApplySessions([]);
+                ApplyDays([], from, today, focusDate);
+                ApplySessions([], from, today);
                 return;
             }
 
@@ -178,8 +178,8 @@ public sealed partial class ReportsViewModel(
                 _displayedFamilyId = familyId;
                 IsShowingCachedData = false;
                 CachedBannerText = string.Empty;
-                ApplyDays([], today, focusDate: null);
-                ApplySessions([]);
+                ApplyDays([], from, today, focusDate: null);
+                ApplySessions([], from, today);
             }
 
             var daysTask = data.GetDailyAsync(from, today, effectiveToken);
@@ -236,8 +236,8 @@ public sealed partial class ReportsViewModel(
                 _displayedFamilyId = appState.IsLinked ? appState.FamilyId : null;
                 IsShowingCachedData = false;
                 CachedBannerText = string.Empty;
-                ApplyDays([], today, focusDate);
-                ApplySessions([]);
+                ApplyDays([], from, today, focusDate);
+                ApplySessions([], from, today);
                 return;
             }
 
@@ -246,38 +246,35 @@ public sealed partial class ReportsViewModel(
                 cache.MergeDaily(days);
                 IsShowingCachedData = false;
                 CachedBannerText = string.Empty;
-                ApplyDays(days, today, focusDate);
+                ApplyDays(days, from, today, focusDate);
             }
             else
             {
                 ErrorMessage = CloudErrors.Describe(daysError);
                 if (cache.TryGetDaily(out var cached, out var savedAt))
                 {
-                    var filteredCached = cached
-                        .Where(d => d.LocalDate >= from && d.LocalDate <= today)
-                        .ToList();
                     IsShowingCachedData = true;
                     CachedBannerText =
                         $"Đang xem dữ liệu lưu lúc {VietnameseFormat.DateTimeLocal(savedAt, zone)}.";
-                    ApplyDays(filteredCached, today, focusDate);
+                    ApplyDays(cached, from, today, focusDate);
                 }
                 else
                 {
                     IsShowingCachedData = false;
                     CachedBannerText = string.Empty;
-                    ApplyDays([], today, focusDate);
+                    ApplyDays([], from, today, focusDate);
                 }
             }
 
             if (sessionsError is null)
             {
-                ApplySessions(sessions);
+                ApplySessions(sessions, from, today);
             }
             else
             {
                 SessionsErrorMessage =
                     $"Không tải được danh sách phiên học. {CloudErrors.Describe(sessionsError)}";
-                ApplySessions([]);
+                ApplySessions([], from, today);
             }
         }
         catch (OperationCanceledException) when (generation != _loadGeneration && !cancellationToken.IsCancellationRequested)
@@ -294,23 +291,20 @@ public sealed partial class ReportsViewModel(
             ErrorMessage = CloudErrors.Describe(exception);
             if (appState.IsLinked && cache.TryGetDaily(out var cached, out var savedAt))
             {
-                var filteredCached = cached
-                    .Where(d => d.LocalDate >= from && d.LocalDate <= today)
-                    .ToList();
                 IsShowingCachedData = true;
                 CachedBannerText =
                     $"Đang xem dữ liệu lưu lúc {VietnameseFormat.DateTimeLocal(savedAt, zone)}.";
-                ApplyDays(filteredCached, today, focusDate);
+                ApplyDays(cached, from, today, focusDate);
             }
             else
             {
                 IsShowingCachedData = false;
                 CachedBannerText = string.Empty;
-                ApplyDays([], today, focusDate);
+                ApplyDays([], from, today, focusDate);
             }
 
             SessionsErrorMessage = string.Empty;
-            ApplySessions([]);
+            ApplySessions([], from, today);
         }
         finally
         {
@@ -327,10 +321,12 @@ public sealed partial class ReportsViewModel(
 
     private void ApplyDays(
         IReadOnlyList<DailySummaryDto> summaries,
+        DateOnly from,
         DateOnly today,
         DateOnly? focusDate)
     {
         var ordered = summaries
+            .Where(s => s.LocalDate >= from && s.LocalDate <= today)
             .GroupBy(s => s.LocalDate)
             .Select(group => group.OrderByDescending(s => s.GeneratedAtUtc).First())
             .OrderByDescending(s => s.LocalDate)
@@ -374,10 +370,14 @@ public sealed partial class ReportsViewModel(
         Select(selection);
     }
 
-    private void ApplySessions(IReadOnlyList<SessionReportSummaryDto> summaries)
+    private void ApplySessions(
+        IReadOnlyList<SessionReportSummaryDto> summaries,
+        DateOnly from,
+        DateOnly today)
     {
         var zone = FamilyCalendar.Resolve(appState.TimeZone);
         var ordered = summaries
+            .Where(s => s.LocalDate >= from && s.LocalDate <= today)
             .GroupBy(s => s.Id)
             .Select(group => group.OrderByDescending(s => s.StartedAtUtc).First())
             .OrderByDescending(s => s.StartedAtUtc)

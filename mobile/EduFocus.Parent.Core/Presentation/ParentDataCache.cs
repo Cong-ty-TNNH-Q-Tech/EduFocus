@@ -31,6 +31,12 @@ public sealed class ParentDataCache(
     public const string NotificationsKey = "edufocus.parent.cache.notifications";
     public const string ProtectionKey = "edufocus.parent.cache.protection";
 
+    /// <summary>
+    /// Retains at least 35 calendar days so 31-day report history survives
+    /// single-day Overview merges and timezone boundary shifts (#175).
+    /// </summary>
+    public const int MaxCachedDailyDays = 35;
+
     private static readonly TimeSpan DefaultProtectionMaxAge = TimeSpan.FromHours(24);
     private readonly TimeSpan _maxAge = maxAge ?? TimeSpan.FromDays(7);
     private readonly TimeSpan _protectionMaxAge = maxAge is { } custom && custom < DefaultProtectionMaxAge
@@ -38,7 +44,7 @@ public sealed class ParentDataCache(
         : DefaultProtectionMaxAge;
 
     public void SaveDaily(IReadOnlyList<DailySummaryDto> days) =>
-        Save(DailyKey, new DailyCacheEntry(Now(), days.ToList()));
+        Save(DailyKey, new DailyCacheEntry(Now(), NormalizeDailyWindow(days)));
 
     public void MergeDaily(IReadOnlyList<DailySummaryDto> days)
     {
@@ -51,14 +57,15 @@ public sealed class ParentDataCache(
         }
 
         foreach (var day in days)
-            merged[day.LocalDate] = day;
+        {
+            if (!merged.TryGetValue(day.LocalDate, out var current)
+                || day.GeneratedAtUtc >= current.GeneratedAtUtc)
+            {
+                merged[day.LocalDate] = day;
+            }
+        }
 
-        var ordered = merged.Values
-            .OrderByDescending(day => day.LocalDate)
-            .Take(14)
-            .ToList();
-
-        Save(DailyKey, new DailyCacheEntry(Now(), ordered));
+        Save(DailyKey, new DailyCacheEntry(Now(), NormalizeDailyWindow(merged.Values)));
     }
 
     public bool TryGetDaily(out IReadOnlyList<DailySummaryDto> days, out DateTimeOffset savedAt)
@@ -119,6 +126,24 @@ public sealed class ParentDataCache(
     private DateTimeOffset Now() => clock?.Invoke() ?? DateTimeOffset.UtcNow;
 
     private bool IsFresh(DateTimeOffset savedAt) => Now() - savedAt <= _maxAge;
+
+    private static List<DailySummaryDto> NormalizeDailyWindow(IEnumerable<DailySummaryDto> source)
+    {
+        var deduplicated = source
+            .GroupBy(day => day.LocalDate)
+            .Select(group => group.OrderByDescending(day => day.GeneratedAtUtc).First())
+            .OrderByDescending(day => day.LocalDate)
+            .ToList();
+        if (deduplicated.Count == 0)
+            return [];
+
+        var newestDate = deduplicated[0].LocalDate;
+        var oldestAllowedDate = newestDate.AddDays(-(MaxCachedDailyDays - 1));
+        return deduplicated
+            .Where(day => day.LocalDate >= oldestAllowedDate)
+            .Take(MaxCachedDailyDays)
+            .ToList();
+    }
 
     private void Save<T>(string key, T value)
     {
