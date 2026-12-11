@@ -20,6 +20,8 @@ internal sealed class MemoryTokenStore(string? token = null) : ITokenStore
 {
     public string? Token { get; private set; } = token;
 
+    public string? PendingRevokeToken { get; private set; }
+
     public int ClearCalls { get; private set; }
 
     public Task<string?> GetTokenAsync(CancellationToken cancellationToken = default) =>
@@ -35,6 +37,21 @@ internal sealed class MemoryTokenStore(string? token = null) : ITokenStore
     {
         Token = null;
         ClearCalls++;
+        return Task.CompletedTask;
+    }
+
+    public Task<string?> GetPendingRevokeTokenAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(PendingRevokeToken);
+
+    public Task SavePendingRevokeTokenAsync(string token, CancellationToken cancellationToken = default)
+    {
+        PendingRevokeToken = token;
+        return Task.CompletedTask;
+    }
+
+    public Task ClearPendingRevokeTokenAsync(CancellationToken cancellationToken = default)
+    {
+        PendingRevokeToken = null;
         return Task.CompletedTask;
     }
 }

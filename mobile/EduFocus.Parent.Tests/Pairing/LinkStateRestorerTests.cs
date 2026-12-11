@@ -107,6 +107,22 @@ public sealed class LinkStateRestorerTests
         Assert.Null(store.Get(ParentDataCache.DailyKey));
     }
 
+    [Fact]
+    public async Task Startup_restores_pending_revoke_flag_when_staged_token_exists()
+    {
+        var (restorer, tokens, state, settings, _) = Create(token: null, withLink: false);
+        var pendingId = Guid.NewGuid();
+        await tokens.SavePendingRevokeTokenAsync("efm_pending");
+        settings.SetPendingRevoke(pendingId, "https://cloud.example.com");
+
+        var linked = await restorer.RestoreAsync();
+
+        Assert.False(linked);
+        Assert.False(state.IsLinked);
+        Assert.True(state.HasPendingRevoke);
+        Assert.Equal(pendingId, settings.PendingRevokeDeviceId);
+    }
+
     private static (LinkStateRestorer Restorer, MemoryTokenStore Tokens, AppState State, ParentSettingsStore Settings, FakeKeyValueStore Store)
         Create(string? token, bool withLink = true)
     {

@@ -456,6 +456,85 @@ public sealed class PairingServiceTests
         Assert.Null(settings.PushAppVersion);
     }
 
+    [Fact]
+    public async Task Offline_unlink_severs_active_session_immediately_and_retains_pending_revoke_until_retry_succeeds()
+    {
+        var online = false;
+        var (service, handler, tokens, state, settings, store) = CreateLinkedState(
+            responder: _ => online
+                ? HttpStubs.Json(HttpStatusCode.OK, """{"ok":true}""")
+                : throw new HttpRequestException("offline"),
+            seedCache: true);
+
+        var outcome = await service.UnlinkWithStatusAsync();
+
+        Assert.Equal(UnlinkOutcome.PendingRevoke, outcome);
+        Assert.False(state.IsLinked);
+        Assert.Null(state.FamilyId);
+        Assert.Null(state.DeviceId);
+        Assert.Null(tokens.Token);
+        Assert.Null(store.Get(ParentDataCache.DailyKey));
+        Assert.Null(store.Get(ParentDataCache.NotificationsKey));
+
+        // Token and target device ID remain staged in the dedicated PendingRevoke slot.
+        Assert.True(state.HasPendingRevoke);
+        Assert.True(settings.HasPendingRevoke);
+        Assert.Equal(Guid.Parse(OldDeviceId), settings.PendingRevokeDeviceId);
+        Assert.Equal("https://cloud.example.com", settings.PendingRevokeCloudBaseUrl);
+        Assert.Equal("efm_old-token", tokens.PendingRevokeToken);
+
+        // Still offline -> retry returns false and preserves PendingRevoke.
+        Assert.False(await service.RetryPendingRevokeAsync());
+        Assert.True(state.HasPendingRevoke);
+        Assert.Equal("efm_old-token", tokens.PendingRevokeToken);
+
+        // Network restored -> retry revokes token on server and purges PendingRevoke.
+        online = true;
+        Assert.True(await service.RetryPendingRevokeAsync());
+
+        Assert.False(state.HasPendingRevoke);
+        Assert.False(settings.HasPendingRevoke);
+        Assert.Null(tokens.PendingRevokeToken);
+        var lastReq = handler.LastRequest!;
+        Assert.Equal(HttpMethod.Delete, lastReq.Method);
+        Assert.Equal($"https://cloud.example.com/v1/devices/{OldDeviceId}", lastReq.RequestUri?.ToString());
+        Assert.Equal("efm_old-token", lastReq.Headers.Authorization?.Parameter);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.NotFound)]
+    public async Task Unlink_with_401_or_404_treats_token_as_already_revoked_and_clears_pending_state(
+        HttpStatusCode statusCode)
+    {
+        var (service, _, tokens, state, settings, _) = CreateLinkedState(
+            _ => HttpStubs.Json(statusCode, """{"error":{"code":"not_found"}}"""));
+
+        var outcome = await service.UnlinkWithStatusAsync();
+
+        Assert.Equal(UnlinkOutcome.Revoked, outcome);
+        Assert.False(state.IsLinked);
+        Assert.False(state.HasPendingRevoke);
+        Assert.False(settings.HasPendingRevoke);
+        Assert.Null(tokens.Token);
+        Assert.Null(tokens.PendingRevokeToken);
+    }
+
+    [Fact]
+    public async Task Unlink_with_503_retains_pending_revoke_for_later_retry()
+    {
+        var (service, _, tokens, state, settings, _) = CreateLinkedState(
+            _ => HttpStubs.Json(HttpStatusCode.ServiceUnavailable, """{"error":{"code":"unavailable"}}"""));
+
+        var outcome = await service.UnlinkWithStatusAsync();
+
+        Assert.Equal(UnlinkOutcome.PendingRevoke, outcome);
+        Assert.False(state.IsLinked);
+        Assert.True(state.HasPendingRevoke);
+        Assert.True(settings.HasPendingRevoke);
+        Assert.Equal("efm_old-token", tokens.PendingRevokeToken);
+    }
+
     private sealed class ThrowingReadTokenStore : ITokenStore
     {
         public bool Cleared { get; private set; }
