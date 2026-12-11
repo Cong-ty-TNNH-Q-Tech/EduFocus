@@ -1,0 +1,401 @@
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using EduFocus.Domain.Entities;
+using EduFocus.Ports.Outbound.Persistence;
+using EduFocus.WPF.Services;
+using EduFocus.WPF.Tests.TestSupport;
+using EduFocus.WPF.ViewModels;
+using FluentAssertions;
+
+namespace EduFocus.WPF.Tests.Services;
+
+public sealed class UpdaterSecurityTests : IDisposable
+{
+    private readonly string _tempRoot;
+    private readonly string _appExePath;
+    private readonly string _serviceExePath;
+    private readonly AuthenticodeSignerIdentity _trustedPublisher;
+    private readonly AuthenticodeSignerIdentity _attackerPublisher;
+
+    public UpdaterSecurityTests()
+    {
+        _tempRoot = Path.Combine(Path.GetTempPath(), $"edufocus-updater-tests-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(_tempRoot);
+
+        _appExePath = Path.Combine(_tempRoot, "EduFocus.exe");
+        _serviceExePath = Path.Combine(_tempRoot, "EduFocus.Service.exe");
+        File.WriteAllBytes(_appExePath, [0x4D, 0x5A, 0x01]);
+        File.WriteAllBytes(_serviceExePath, [0x4D, 0x5A, 0x02]);
+
+        using var trustedRsa = RSA.Create(2048);
+        var trustedReq = new CertificateRequest(
+            "CN=Q-Tech EduFocus Official, O=Q-Tech",
+            trustedRsa,
+            HashAlgorithmName.SHA256,
+            RSASignaturePadding.Pkcs1);
+        using var trustedCert = trustedReq.CreateSelfSigned(
+            DateTimeOffset.UtcNow.AddDays(-10),
+            DateTimeOffset.UtcNow.AddYears(1));
+        _trustedPublisher = AuthenticodeSignerIdentity.FromCertificate(trustedCert);
+
+        using var attackerRsa = RSA.Create(2048);
+        var attackerReq = new CertificateRequest(
+            "CN=Unrelated Third Party Corp, O=Other",
+            attackerRsa,
+            HashAlgorithmName.SHA256,
+            RSASignaturePadding.Pkcs1);
+        using var attackerCert = attackerReq.CreateSelfSigned(
+            DateTimeOffset.UtcNow.AddDays(-10),
+            DateTimeOffset.UtcNow.AddYears(1));
+        _attackerPublisher = AuthenticodeSignerIdentity.FromCertificate(attackerCert);
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            if (Directory.Exists(_tempRoot))
+                Directory.Delete(_tempRoot, recursive: true);
+        }
+        catch
+        {
+        }
+    }
+
+    [Fact]
+    public async Task Valid_manifest_online_revocation_and_pinned_publisher_allow_msi_launch()
+    {
+        var msiBytes = Encoding.UTF8.GetBytes("signed-msi-payload-v99.0.0");
+        var verifier = new StubPackageVerifier
+        {
+            MsiResult = new AuthenticodeVerificationResult(
+                AuthenticodeTrustStatus.Valid,
+                0,
+                UsedCachedRevocationFallback: false,
+                _trustedPublisher),
+            InstalledSigners =
+            {
+                [_appExePath] = _trustedPublisher,
+                [_serviceExePath] = _trustedPublisher,
+            },
+        };
+
+        var launchedMsi = string.Empty;
+        var shutdownCalled = false;
+        using var updater = CreateUpdater(
+            msiBytes,
+            BuildManifest(msiBytes, "EduFocus-99.0.0-win-x64.msi"),
+            verifier,
+            CreatePinnedTrustOptions(),
+            msi =>
+            {
+                launchedMsi = msi;
+                return true;
+            },
+            () => shutdownCalled = true);
+
+        await updater.DownloadAndApplyAsync(SampleRelease());
+
+        launchedMsi.Should().EndWith(".msi");
+        shutdownCalled.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Wrong_publisher_signer_is_rejected_even_when_chain_and_sha256_manifest_are_valid()
+    {
+        var msiBytes = Encoding.UTF8.GetBytes("attacker-signed-msi");
+        var verifier = new StubPackageVerifier
+        {
+            MsiResult = new AuthenticodeVerificationResult(
+                AuthenticodeTrustStatus.Valid,
+                0,
+                UsedCachedRevocationFallback: false,
+                _attackerPublisher),
+            InstalledSigners =
+            {
+                [_appExePath] = _trustedPublisher,
+                [_serviceExePath] = _trustedPublisher,
+            },
+        };
+
+        var launched = false;
+        using var updater = CreateUpdater(
+            msiBytes,
+            BuildManifest(msiBytes, "EduFocus-99.0.0-win-x64.msi"),
+            verifier,
+            CreatePinnedTrustOptions(),
+            _ => launched = true);
+
+        var act = () => updater.DownloadAndApplyAsync(SampleRelease());
+
+        (await act.Should().ThrowAsync<InvalidOperationException>())
+            .Which.Message.Should().Contain("publisher");
+        launched.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Mismatched_publisher_between_installed_app_exe_and_service_exe_is_rejected()
+    {
+        var msiBytes = Encoding.UTF8.GetBytes("msi-payload");
+        var verifier = new StubPackageVerifier
+        {
+            MsiResult = new AuthenticodeVerificationResult(
+                AuthenticodeTrustStatus.Valid,
+                0,
+                UsedCachedRevocationFallback: false,
+                _trustedPublisher),
+            InstalledSigners =
+            {
+                [_appExePath] = _trustedPublisher,
+                [_serviceExePath] = _attackerPublisher,
+            },
+        };
+
+        var launched = false;
+        using var updater = CreateUpdater(
+            msiBytes,
+            BuildManifest(msiBytes, "EduFocus-99.0.0-win-x64.msi"),
+            verifier,
+            CreatePinnedTrustOptions(),
+            _ => launched = true);
+
+        var act = () => updater.DownloadAndApplyAsync(SampleRelease());
+
+        (await act.Should().ThrowAsync<InvalidOperationException>())
+            .Which.Message.Should().Contain("EduFocus.Service.exe");
+        launched.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(AuthenticodeTrustStatus.Revoked, WindowsAuthenticodePackageVerifier.HrCertERevoked, "thu hồi")]
+    [InlineData(AuthenticodeTrustStatus.Expired, WindowsAuthenticodePackageVerifier.HrCertEExpired, "hết hạn")]
+    [InlineData(AuthenticodeTrustStatus.RevocationOffline, WindowsAuthenticodePackageVerifier.HrCryptERevocationOffline, "CRL/OCSP")]
+    public async Task Revoked_expired_or_offline_revocation_certificates_are_blocked(
+        AuthenticodeTrustStatus status,
+        int hresult,
+        string expectedReasonSubstring)
+    {
+        var msiBytes = Encoding.UTF8.GetBytes("problematic-cert-msi");
+        var verifier = new StubPackageVerifier
+        {
+            MsiResult = new AuthenticodeVerificationResult(status, hresult, false, _trustedPublisher),
+            InstalledSigners =
+            {
+                [_appExePath] = _trustedPublisher,
+                [_serviceExePath] = _trustedPublisher,
+            },
+        };
+
+        var launched = false;
+        using var updater = CreateUpdater(
+            msiBytes,
+            BuildManifest(msiBytes, "EduFocus-99.0.0-win-x64.msi"),
+            verifier,
+            CreatePinnedTrustOptions(),
+            _ => launched = true);
+
+        var act = () => updater.DownloadAndApplyAsync(SampleRelease());
+
+        (await act.Should().ThrowAsync<InvalidOperationException>())
+            .Which.Message.Should().Contain(expectedReasonSubstring);
+        launched.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Cached_revocation_fallback_logs_explicit_reason_and_still_enforces_publisher_pin()
+    {
+        var msiBytes = Encoding.UTF8.GetBytes("cached-revocation-msi");
+        var logger = new RecordingLogger();
+        var verifier = new StubPackageVerifier
+        {
+            MsiResult = new AuthenticodeVerificationResult(
+                AuthenticodeTrustStatus.Valid,
+                0,
+                UsedCachedRevocationFallback: true,
+                _trustedPublisher),
+            InstalledSigners =
+            {
+                [_appExePath] = _trustedPublisher,
+                [_serviceExePath] = _trustedPublisher,
+            },
+        };
+
+        var launched = false;
+        using var updater = CreateUpdater(
+            msiBytes,
+            BuildManifest(msiBytes, "EduFocus-99.0.0-win-x64.msi"),
+            verifier,
+            CreatePinnedTrustOptions() with { AllowCachedRevocationFallback = true },
+            _ => launched = true,
+            logger: logger);
+
+        await updater.DownloadAndApplyAsync(SampleRelease());
+
+        launched.Should().BeTrue();
+        logger.Warnings.Should().Contain(e => e.Contains("CRL/OCSP"));
+    }
+
+    [Fact]
+    public async Task Bad_or_missing_sha256_manifest_is_rejected_before_install()
+    {
+        var msiBytes = Encoding.UTF8.GetBytes("real-msi-bytes");
+        var wrongBytes = Encoding.UTF8.GetBytes("different-bytes");
+        var verifier = new StubPackageVerifier
+        {
+            MsiResult = new AuthenticodeVerificationResult(
+                AuthenticodeTrustStatus.Valid,
+                0,
+                false,
+                _trustedPublisher),
+        };
+
+        var launched = false;
+        using var updater = CreateUpdater(
+            msiBytes,
+            BuildManifest(wrongBytes, "EduFocus-99.0.0-win-x64.msi"),
+            verifier,
+            CreatePinnedTrustOptions(),
+            _ => launched = true);
+
+        var mismatchAct = () => updater.DownloadAndApplyAsync(SampleRelease());
+        (await mismatchAct.Should().ThrowAsync<InvalidOperationException>())
+            .Which.Message.Should().Contain("SHA-256");
+
+        var missingAct = () => updater.DownloadAndApplyAsync(SampleRelease() with { Sha256SumsUrl = null });
+        (await missingAct.Should().ThrowAsync<InvalidOperationException>())
+            .Which.Message.Should().Contain("SHA256SUMS.txt");
+
+        launched.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Update_check_network_or_http_failure_is_logged_and_displayed_instead_of_claiming_up_to_date()
+    {
+        var logger = new RecordingLogger();
+        var handler = new StubHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.Forbidden));
+        using var updater = new UpdaterService(
+            logger: logger,
+            trustOptions: CreatePinnedTrustOptions(),
+            stagingRootDirectory: _tempRoot,
+            messageHandler: handler);
+
+        var settings = AppSettings.CreateDefault(new DateTime(2026, 12, 11, 0, 0, 0, DateTimeKind.Utc));
+        settings.UpdateUpdateCheck(true, new DateTime(2026, 12, 11, 0, 1, 0, DateTimeKind.Utc));
+
+        var vm = new UpdateViewModel(
+            updater,
+            new StubSettingsRepo(settings),
+            logger: logger);
+
+        await vm.CheckForUpdateAsync();
+
+        vm.HasError.Should().BeTrue();
+        vm.IsUpdateAvailable.Should().BeFalse();
+        vm.StatusMessage.Should().Contain("Không thể kiểm tra cập nhật");
+        vm.StatusMessage.Should().NotContain("Đang dùng phiên bản mới nhất");
+        logger.Warnings.Should().NotBeEmpty();
+    }
+
+    private UpdaterTrustOptions CreatePinnedTrustOptions() => new()
+    {
+        PinnedPublicKeySpkiSha256 = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            _trustedPublisher.PublicKeySpkiSha256,
+        },
+        PinnedThumbprints = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            _trustedPublisher.CertificateThumbprintSha256,
+        },
+        InstalledAppExecutablePath = _appExePath,
+        InstalledServiceExecutablePath = _serviceExePath,
+        RequireSamePublisherAsInstalledBinaries = true,
+        RequireSha256Manifest = true,
+        EnforceAuthenticode = true,
+    };
+
+    private UpdaterService CreateUpdater(
+        byte[] msiBytes,
+        string manifestContent,
+        IUpdatePackageVerifier verifier,
+        UpdaterTrustOptions trustOptions,
+        Func<string, bool> launcher,
+        Action? onShutdown = null,
+        RecordingLogger? logger = null)
+    {
+        var handler = new StubHttpHandler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(manifestContent, Encoding.UTF8, "text/plain"),
+                };
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(msiBytes),
+            };
+        });
+
+        return new UpdaterService(
+            logger: logger,
+            trustOptions: trustOptions,
+            verifier: verifier,
+            stagingRootDirectory: _tempRoot,
+            messageHandler: handler,
+            installerLauncher: launcher,
+            requestApplicationShutdown: onShutdown ?? (() => { }));
+    }
+
+    private static string BuildManifest(byte[] payload, string fileName) =>
+        $"{Convert.ToHexString(SHA256.HashData(payload)).ToLowerInvariant()}  {fileName}\n";
+
+    private static ReleaseInfo SampleRelease() => new(
+        "99.0.0",
+        "v99.0.0",
+        "Security update",
+        "https://github.com/Cong-ty-TNNH-Q-Tech/EduFocus/releases/download/v99.0.0/EduFocus-99.0.0-win-x64.msi",
+        1024,
+        "https://github.com/Cong-ty-TNNH-Q-Tech/EduFocus/releases/download/v99.0.0/SHA256SUMS.txt");
+
+    private sealed class StubPackageVerifier : IUpdatePackageVerifier
+    {
+        public AuthenticodeVerificationResult MsiResult { get; init; } =
+            new(AuthenticodeTrustStatus.Unsigned, WindowsAuthenticodePackageVerifier.HrTrustENoSignature, false, null);
+
+        public Dictionary<string, AuthenticodeSignerIdentity> InstalledSigners { get; } =
+            new(StringComparer.OrdinalIgnoreCase);
+
+        public AuthenticodeVerificationResult VerifyFile(string filePath, bool allowCachedRevocationFallback) =>
+            MsiResult;
+
+        public AuthenticodeSignerIdentity? TryReadSigner(string filePath) =>
+            InstalledSigners.GetValueOrDefault(filePath);
+    }
+
+    private sealed class StubHttpHandler(Func<HttpRequestMessage, HttpResponseMessage> responder)
+        : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(responder(request));
+    }
+
+    private sealed class StubSettingsRepo(AppSettings stored) : IAppSettingsRepository
+    {
+        public Task<AppSettings?> GetAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<AppSettings?>(stored);
+
+        public Task AddAsync(AppSettings settings, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public Task UpdateAsync(AppSettings settings, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+    }
+}
