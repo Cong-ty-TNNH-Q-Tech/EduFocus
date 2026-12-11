@@ -42,7 +42,11 @@ jobs:
         shell: pwsh
         run: |
           $output = dotnet list EduFocus.slnx package --vulnerable --include-transitive | Out-String
+          $code = $LASTEXITCODE
           Write-Host $output
+          if ($code -ne 0 -or $output -match "No assets file was found") {
+              throw "NuGet vulnerability audit command failed (exit $code)."
+          }
           if ($output -match "has the following vulnerable packages") {
               throw "Vulnerable NuGet package detected in EduFocus.slnx."
           }
@@ -100,33 +104,81 @@ jobs:
       - name: Verify coverage gate
         shell: pwsh
         run: |
-          $reports = Get-ChildItem -Path "${{ github.workspace }}/artifacts/test-results" -Recurse -Filter "coverage.cobertura.xml"
-          if (-not $reports) {
+          $reports = @(Get-ChildItem -Path "${{ github.workspace }}/artifacts/test-results" -Recurse -Filter "coverage.cobertura.xml" |
+              Where-Object { $_.FullName -notmatch "[\\/]In[\\/]" })
+          if (-not $reports -or $reports.Count -eq 0) {
               throw "No Cobertura coverage reports were generated."
           }
-          $covered = 0L; $valid = 0L
+          $lineHits = [System.Collections.Generic.Dictionary[string, bool]]::new([System.StringComparer]::OrdinalIgnoreCase)
           foreach ($report in $reports) {
               [xml]$xml = Get-Content -LiteralPath $report.FullName
-              $covered += [long]$xml.coverage.'lines-covered'
-              $valid += [long]$xml.coverage.'lines-valid'
+              $sources = @($xml.coverage.sources.source | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+              foreach ($pkg in @($xml.coverage.packages.package)) {
+                  if (-not $pkg -or ([string]$pkg.name) -match '\.Tests$') { continue }
+                  foreach ($cls in @($pkg.classes.class)) {
+                      if (-not $cls) { continue }
+                      $file = [string]$cls.filename
+                      if ([string]::IsNullOrWhiteSpace($file)) { continue }
+                      $resolved = $null
+                      if ([System.IO.Path]::IsPathRooted($file)) {
+                          $resolved = [System.IO.Path]::GetFullPath($file)
+                      } else {
+                          foreach ($src in $sources) {
+                              $candidate = [System.IO.Path]::GetFullPath((Join-Path $src $file))
+                              if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+                                  $resolved = $candidate
+                                  break
+                              }
+                          }
+                          if (-not $resolved -and $sources.Count -gt 0) {
+                              $resolved = [System.IO.Path]::GetFullPath((Join-Path $sources[0] $file))
+                          }
+                          if (-not $resolved) {
+                              $resolved = $file
+                          }
+                      }
+                      $norm = $resolved.Replace('/', '\')
+                      if ($norm -match '(^|\\)obj\\' -or
+                          $norm -match '(^|\\)Migrations\\' -or
+                          $norm -match 'ModelSnapshot\.cs$' -or
+                          $norm -match '\.Designer\.cs$' -or
+                          $norm -match '\.g(\.i)?\.cs$') {
+                          continue
+                      }
+                      foreach ($line in @($cls.lines.line)) {
+                          if (-not $line) { continue }
+                          $key = "$norm`:$($line.number)"
+                          $hit = ([int]$line.hits) -gt 0
+                          $existing = $false
+                          if ($lineHits.TryGetValue($key, [ref]$existing)) {
+                              if ($hit -and -not $existing) { $lineHits[$key] = $true }
+                          } else {
+                              $lineHits[$key] = $hit
+                          }
+                      }
+                  }
+              }
           }
+          $valid = $lineHits.Count
+          $covered = 0
+          foreach ($v in $lineHits.Values) { if ($v) { $covered++ } }
           $rate = if ($valid -gt 0) { ($covered / [double]$valid) * 100.0 } else { 0.0 }
-          Write-Host ("Aggregated coverage across {0} suites: {1:N2}% ({2}/{3} lines)" -f $reports.Count, $rate, $covered, $valid)
+          Write-Host ("Merged unique source coverage across {0} suites: {1:N2}% ({2}/{3} lines)" -f $reports.Count, $rate, $covered, $valid)
           if ($rate -lt 55.0) {
               throw ("Coverage {0:N2}% is below the minimum CI threshold (55%)." -f $rate)
           }
 
-      - name: Publish (framework-dependent)
+      - name: Publish WPF app (framework-dependent)
         run: >
           dotnet publish src/EduFocus.WPF/EduFocus.WPF.csproj
           --configuration Release
-          --output "${{ github.workspace }}/artifacts/publish"
+          --output "${{ github.workspace }}/artifacts/publish/wpf"
 
-      - name: Publish Windows service
+      - name: Publish Windows service (framework-dependent)
         run: >
           dotnet publish src/EduFocus.Service/EduFocus.Service.csproj
           --configuration Release
-          --output "${{ github.workspace }}/artifacts/publish"
+          --output "${{ github.workspace }}/artifacts/publish/service"
 
       - name: Upload test & coverage results
         if: always()

@@ -42,13 +42,20 @@ jobs:
       - name: Install MAUI Android workload
         run: dotnet workload install maui-android
 
+      - name: Restore solution
+        run: dotnet restore mobile/EduFocus.Parent.slnx
+
       - name: Audit NuGet dependencies for vulnerabilities
         run: |
           set -euo pipefail
-          output="$(dotnet list mobile/EduFocus.Parent.Tests/EduFocus.Parent.Tests.csproj package --vulnerable --include-transitive)"
+          output="$(dotnet list mobile/EduFocus.Parent.slnx package --vulnerable --include-transitive)"
           printf '%s\n' "$output"
+          if printf '%s\n' "$output" | grep -q "No assets file was found"; then
+            echo "::error::NuGet restore assets were missing during mobile vulnerability audit."
+            exit 1
+          fi
           if printf '%s\n' "$output" | grep -q "has the following vulnerable packages"; then
-            echo "::error::Vulnerable NuGet package detected in mobile projects."
+            echo "::error::Vulnerable NuGet package detected in mobile/EduFocus.Parent.slnx."
             exit 1
           fi
 

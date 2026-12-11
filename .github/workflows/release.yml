@@ -171,6 +171,7 @@ jobs:
             -p:EnableCompressionInSingleFile=true `
             -p:IncludeSourceRevisionInInformationalVersion=false `
             -p:Version="${{ steps.ver.outputs.version }}" `
+            -p:AssemblyVersion="${{ steps.ver.outputs.numeric }}" `
             -p:FileVersion="${{ steps.ver.outputs.numeric }}" `
             -p:CloudRelayBaseUrl="$env:CLOUD_RELAY_BASE_URL" `
             --output publish/
@@ -187,8 +188,11 @@ jobs:
             -p:EnableCompressionInSingleFile=true `
             -p:IncludeSourceRevisionInInformationalVersion=false `
             -p:Version="${{ steps.ver.outputs.version }}" `
+            -p:AssemblyVersion="${{ steps.ver.outputs.numeric }}" `
             -p:FileVersion="${{ steps.ver.outputs.numeric }}" `
-            --output publish/
+            --output publish-service/
+          Copy-Item -LiteralPath "publish-service/EduFocus.Service.exe" -Destination "publish/EduFocus.Service.exe" -Force
+          Remove-Item -LiteralPath "publish-service" -Recurse -Force
 
       - name: Fetch attention models into publish payload
         shell: pwsh
