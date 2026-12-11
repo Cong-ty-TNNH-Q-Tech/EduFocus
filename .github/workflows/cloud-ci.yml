@@ -79,7 +79,7 @@ jobs:
           EDUFOCUS_DOMAIN: cloud.example.test
         run: docker compose --profile tls config --quiet
 
-      - name: Build image (no push)
+      - name: Build API image (no push)
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: cloud
@@ -90,10 +90,40 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Verify image contains no secrets
+      - name: Build Landing image (no push)
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: cloud/landing
+          file: cloud/landing/Dockerfile
+          push: false
+          load: true
+          tags: edufocus-landing:ci
+          cache-from: type=gha,scope=landing
+          cache-to: type=gha,mode=max,scope=landing
+
+      - name: Smoke test Landing container & headers
+        run: |
+          set -euo pipefail
+          docker run -d --rm --name edufocus-landing-ci -p 127.0.0.1:8081:8080 edufocus-landing:ci
+          trap 'docker stop edufocus-landing-ci >/dev/null 2>&1 || true' EXIT
+          for _ in 1 2 3 4 5 6 7 8 9 10; do
+            if curl -fsS http://127.0.0.1:8081/healthz >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8081/healthz | grep -q "healthy"
+          curl -fsS http://127.0.0.1:8081/ | grep -q "EduFocus"
+          curl -fsS http://127.0.0.1:8081/en/ | grep -q "EduFocus"
+          curl -fsSI http://127.0.0.1:8081/assets/styles.css | grep -iq "max-age=31536000"
+          curl -fsSI http://127.0.0.1:8081/ | grep -iq "Content-Security-Policy"
+
+      - name: Verify images contain no secrets
         run: |
           if docker run --rm --entrypoint sh edufocus-cloud-api:ci -c 'find /app \( -name ".env" -o -name "*service-account*.json" -o -name "*.pfx" \)' | grep -q .; then
-            echo "Secret-like file found inside the image." >&2
+            echo "Secret-like file found inside the API image." >&2
+            exit 1
+          fi
+          if docker run --rm --entrypoint sh edufocus-landing:ci -c 'find /usr/share/nginx/html \( -name ".env" -o -name "*.pfx" -o -name "*.key" \)' | grep -q .; then
+            echo "Secret-like file found inside the Landing image." >&2
             exit 1
           fi
 
@@ -113,16 +143,22 @@ jobs:
       - name: Resolve image tags
         id: tags
         run: |
-          tags="ghcr.io/cong-ty-tnnh-q-tech/edufocus-cloud-api:${{ github.sha }}"
+          api_tags="ghcr.io/cong-ty-tnnh-q-tech/edufocus-cloud-api:${{ github.sha }}"
+          landing_tags="ghcr.io/cong-ty-tnnh-q-tech/edufocus-landing:${{ github.sha }}"
           if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
-            tags="${tags}"$'\n'"ghcr.io/cong-ty-tnnh-q-tech/edufocus-cloud-api:${{ github.ref_name }}"
+            api_tags="${api_tags}"$'\n'"ghcr.io/cong-ty-tnnh-q-tech/edufocus-cloud-api:${{ github.ref_name }}"
+            landing_tags="${landing_tags}"$'\n'"ghcr.io/cong-ty-tnnh-q-tech/edufocus-landing:${{ github.ref_name }}"
             if [[ "${{ github.ref_name }}" != *-* ]]; then
-              tags="${tags}"$'\n'"ghcr.io/cong-ty-tnnh-q-tech/edufocus-cloud-api:latest"
+              api_tags="${api_tags}"$'\n'"ghcr.io/cong-ty-tnnh-q-tech/edufocus-cloud-api:latest"
+              landing_tags="${landing_tags}"$'\n'"ghcr.io/cong-ty-tnnh-q-tech/edufocus-landing:latest"
             fi
           fi
           {
-            echo "tags<<EOF"
-            echo "$tags"
+            echo "api_tags<<EOF"
+            echo "$api_tags"
+            echo "EOF"
+            echo "landing_tags<<EOF"
+            echo "$landing_tags"
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
 
@@ -133,10 +169,18 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push image
+      - name: Build and push API image
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: cloud
           file: cloud/Dockerfile
           push: true
-          tags: ${{ steps.tags.outputs.tags }}
+          tags: ${{ steps.tags.outputs.api_tags }}
+
+      - name: Build and push Landing image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: cloud/landing
+          file: cloud/landing/Dockerfile
+          push: true
+          tags: ${{ steps.tags.outputs.landing_tags }}

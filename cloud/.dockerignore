@@ -16,6 +16,7 @@ TestResults/
 scripts/
 secrets/
 backups/
+landing/
 *.db
 *.db-wal
 *.db-shm
