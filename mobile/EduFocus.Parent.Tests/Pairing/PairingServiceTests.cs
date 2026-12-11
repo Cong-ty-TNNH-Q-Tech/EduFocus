@@ -535,6 +535,145 @@ public sealed class PairingServiceTests
         Assert.Equal("efm_old-token", tokens.PendingRevokeToken);
     }
 
+    [Fact]
+    public async Task Qr_subpath_is_preserved_end_to_end_across_claim_and_unlink_revocation()
+    {
+        var rawQr = EduFocus.Cloud.Contracts.Pairing.PairingUri.Build(
+            "https://cloud.example.com/edufocus/",
+            Guid.Parse(SessionId),
+            "ABCD2345");
+        Assert.True(PairingPayloadParser.TryParse(rawQr, false, out var payload, out _));
+        Assert.Equal("https://cloud.example.com/edufocus", payload!.CloudBaseUrl);
+
+        var (service, handler, _, state, settings, _) = CreateService(request =>
+            request.Method == HttpMethod.Delete
+                ? HttpStubs.Json(HttpStatusCode.OK, """{"ok":true}""")
+                : Claimed());
+
+        await service.ClaimAsync(
+            new PairingClaim(payload.Code, payload.CloudBaseUrl, payload.SessionId),
+            Identity(),
+            replaceExisting: false);
+
+        Assert.Equal("https://cloud.example.com/edufocus", state.CloudBaseUrl);
+        Assert.Equal("https://cloud.example.com/edufocus", settings.CloudBaseUrl);
+        Assert.Equal(
+            "https://cloud.example.com/edufocus/v1/pairing/claim",
+            handler.Requests[0].RequestUri?.ToString());
+
+        var unlinkOutcome = await service.UnlinkWithStatusAsync();
+        Assert.Equal(UnlinkOutcome.Revoked, unlinkOutcome);
+        Assert.Equal(
+            $"https://cloud.example.com/edufocus/v1/devices/{NewDeviceId}",
+            handler.Requests[1].RequestUri?.ToString());
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    public async Task Unlink_with_400_or_403_never_claims_revoked_and_retains_pending_revoke(
+        HttpStatusCode statusCode)
+    {
+        var (service, _, tokens, state, settings, _) = CreateLinkedState(
+            _ => HttpStubs.Json(statusCode, """{"error":{"code":"forbidden"}}"""));
+
+        var outcome = await service.UnlinkWithStatusAsync();
+
+        Assert.Equal(UnlinkOutcome.PendingRevoke, outcome);
+        Assert.False(state.IsLinked);
+        Assert.True(state.HasPendingRevoke);
+        Assert.True(settings.HasPendingRevoke);
+        Assert.Equal("efm_old-token", tokens.PendingRevokeToken);
+    }
+
+    [Fact]
+    public async Task Unlink_when_pending_slot_write_fails_reports_LocalOnlyUnconfirmed_unless_direct_revoke_succeeds()
+    {
+        var allowDelete = false;
+        var handler = new RecordingHttpMessageHandler(_ =>
+            allowDelete
+                ? HttpStubs.Json(HttpStatusCode.OK, """{"ok":true}""")
+                : HttpStubs.Json(HttpStatusCode.Forbidden, """{"error":{"code":"forbidden"}}"""));
+
+        // 1. Pending slot fails AND server returns 403 -> LocalOnlyUnconfirmed (never Revoked!).
+        var state1 = new AppState
+        {
+            IsLinked = true,
+            CloudBaseUrl = "https://cloud.example.com",
+            FamilyId = Guid.NewGuid(),
+            DeviceId = Guid.Parse(OldDeviceId),
+        };
+        var store1 = new FakeKeyValueStore();
+        var settings1 = new ParentSettingsStore(store1)
+        {
+            CloudBaseUrl = state1.CloudBaseUrl,
+            FamilyId = state1.FamilyId,
+            DeviceId = state1.DeviceId,
+        };
+        var tokens1 = new ThrowingPendingSlotTokenStore("efm_old-token");
+        var service1 = new PairingService(
+            new CloudApiClient(new RecordingHttpClientFactory(handler), tokens1, state1),
+            tokens1,
+            state1,
+            settings1,
+            new ParentDataCache(store1));
+
+        var unconfirmedOutcome = await service1.UnlinkWithStatusAsync();
+        Assert.Equal(UnlinkOutcome.LocalOnlyUnconfirmed, unconfirmedOutcome);
+        Assert.False(state1.IsLinked);
+        Assert.False(settings1.HasPendingRevoke);
+
+        // 2. Pending slot fails BUT direct server DELETE succeeds -> Revoked.
+        allowDelete = true;
+        var state2 = new AppState
+        {
+            IsLinked = true,
+            CloudBaseUrl = "https://cloud.example.com",
+            FamilyId = Guid.NewGuid(),
+            DeviceId = Guid.Parse(OldDeviceId),
+        };
+        var store2 = new FakeKeyValueStore();
+        var settings2 = new ParentSettingsStore(store2)
+        {
+            CloudBaseUrl = state2.CloudBaseUrl,
+            FamilyId = state2.FamilyId,
+            DeviceId = state2.DeviceId,
+        };
+        var tokens2 = new ThrowingPendingSlotTokenStore("efm_old-token");
+        var service2 = new PairingService(
+            new CloudApiClient(new RecordingHttpClientFactory(handler), tokens2, state2),
+            tokens2,
+            state2,
+            settings2,
+            new ParentDataCache(store2));
+
+        var confirmedOutcome = await service2.UnlinkWithStatusAsync();
+        Assert.Equal(UnlinkOutcome.Revoked, confirmedOutcome);
+    }
+
+    private sealed class ThrowingPendingSlotTokenStore(string initialToken) : ITokenStore
+    {
+        private string? _token = initialToken;
+
+        public Task<string?> GetTokenAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(_token);
+
+        public Task SaveTokenAsync(string token, CancellationToken cancellationToken = default)
+        {
+            _token = token;
+            return Task.CompletedTask;
+        }
+
+        public Task ClearAsync(CancellationToken cancellationToken = default)
+        {
+            _token = null;
+            return Task.CompletedTask;
+        }
+
+        public Task SavePendingRevokeTokenAsync(string token, CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("SecureStorage unavailable for pending slot.");
+    }
+
     private sealed class ThrowingReadTokenStore : ITokenStore
     {
         public bool Cleared { get; private set; }
