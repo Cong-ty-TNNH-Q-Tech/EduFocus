@@ -5,10 +5,9 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <!-- Version is injected by CI from git tag, e.g. 1.2.3 -->
+    <!-- Version is injected by CI from git tag (e.g. 2.7.0 or 2.7.0-rc.1);
+         let the .NET SDK derive numeric AssemblyVersion/FileVersion automatically. -->
     <Version>1.0.0</Version>
-    <AssemblyVersion>$(Version)</AssemblyVersion>
-    <FileVersion>$(Version)</FileVersion>
     <AssemblyName>EduFocus.Service</AssemblyName>
     <RootNamespace>EduFocus.Service</RootNamespace>
     <Product>EduFocus</Product>

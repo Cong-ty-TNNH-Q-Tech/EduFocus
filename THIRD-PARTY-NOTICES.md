@@ -1,6 +1,6 @@
 # Thông báo bên thứ ba — EduFocus
 
-Phiên bản 1.1 · Ngày hiệu lực: 2026-11-17 · Áp dụng cho EduFocus 2.0.0 và Phase 8 (2.1.0)
+Phiên bản 1.2 · Ngày hiệu lực: 2026-12-11 · Áp dụng cho EduFocus 2.6.x–2.7.x (Desktop, Cloud Relay & Android)
 
 EduFocus được phân phối dưới giấy phép MIT (xem [`LICENSE`](./LICENSE)). Bản phát hành
 self-contained có kèm các thành phần bên thứ ba dưới đây. Tài liệu này liệt kê từng thành phần,
@@ -97,7 +97,8 @@ chính xác được rà soát lại tại mỗi bản phát hành và cập nh�
 | --- | --- | --- | --- |
 | Microsoft.Maui.Controls | App Android — UI | MIT | .NET Foundation and Contributors |
 | CommunityToolkit.Maui | App Android — UI/behaviors | MIT | .NET Foundation and Contributors |
-| Microsoft.Extensions.Http | Desktop — HTTP client cloud | MIT | .NET Foundation and Contributors |
+| Xamarin.AndroidX.Biometric | App Android — xác thực sinh trắc học/khóa màn hình cục bộ khi tắt bảo vệ từ xa (`1.1.0.30`) | Apache-2.0 | Microsoft / Android Open Source Project |
+| Microsoft.Extensions.Http | Desktop & Mobile — HTTP client cloud | MIT | .NET Foundation and Contributors |
 | Lib.Net.Http.WebPush | Backend — mã hóa và gửi Web Push | MIT | Tomasz Pęczek |
 | org.unifiedpush.android:connector | App Android — UnifiedPush | Apache-2.0 | UnifiedPush contributors |
 | Xamarin.Kotlin.StdLib | App Android — runtime Kotlin | MIT AND Apache-2.0 | Microsoft / JetBrains |
@@ -106,15 +107,27 @@ chính xác được rà soát lại tại mỗi bản phát hành và cập nh�
 | SQLitePCLRaw.bundle_e_sqlite3 | Backend — SQLite native provider | Apache-2.0 | Eric Sink and contributors |
 | SQLite | Backend — cơ sở dữ liệu | Public Domain | SQLite authors |
 
-**UnifiedPush/ntfy:** thông báo đẩy được vận chuyển qua distributor UnifiedPush (ví dụ ntfy) và
-Web Push RFC8030/RFC8291. Nội dung được mã hóa đầu-cuối bằng khóa do connector tạo; backend chỉ giữ
-endpoint và khóa công khai, không gửi dữ liệu học tập chi tiết. Xem
-[privacy-notice.md](./docs/privacy-notice.md) §7.1 và [dpia.md](./docs/dpia.md).
+**Kênh thông báo đẩy WSS và dự phòng UnifiedPush/ntfy:** mặc định ứng dụng phụ huynh kết nối WebSocket
+trực tiếp (`WSS /v1/push/stream`) tới backend thông qua `System.Net.WebSockets` của .NET Runtime (không qua
+dịch vụ bên thứ ba). Khi máy chủ bật kênh dự phòng Web Push (`Push__Enabled=true`), thông báo đẩy được vận
+chuyển qua distributor UnifiedPush (ví dụ ntfy) và Web Push RFC8030/RFC8291 với nội dung mã hóa đầu-cuối;
+xem [privacy-notice.md](./docs/privacy-notice.md) §7.1 và [dpia.md](./docs/dpia.md).
 
 **SQLite:** mã nguồn SQLite thuộc phạm vi công cộng (public domain). **SQLitePCLRaw** dùng giấy phép
-Apache-2.0; toàn văn sẽ được bổ sung vào phụ lục khi chốt phiên bản phân phối. Nguồn:
+Apache-2.0; toàn văn nằm ở Phụ lục B. Nguồn:
 <https://sqlite.org/copyright.html> và
 <https://github.com/ericsink/SQLitePCL.raw/blob/master/LICENSE.txt>.
+
+### 1.5 Mô hình nhận diện đi kèm (`models/`)
+
+Trong bản phát hành chính thức (`release.yml` chạy `fetch-models.ps1 -Destination publish/models`), các tệp
+mô hình dưới đây được đóng gói vào thư mục `models/` của MSI và bản ZIP portable để ước lượng trạng thái tập
+trung cục bộ trong RAM:
+
+| Tệp | Giấy phép | Bản quyền | Nguồn |
+| --- | --- | --- | --- |
+| `face_detection_yunet_2023mar.onnx` | MIT | Copyright (c) 2020 Shiqi Yu | OpenCV Zoo — <https://github.com/opencv/opencv_zoo> |
+| `haarcascade_frontalface_default.xml`, `haarcascade_eye_tree_eyeglasses.xml` | Apache-2.0 (dữ liệu OpenCV) | OpenCV team | <https://github.com/opencv/opencv/tree/4.x/data/haarcascades> |
 
 ## 2. Gói chỉ dùng khi build và kiểm thử (không phân phối)
 
@@ -134,16 +147,12 @@ Community License chỉ cho mục đích phi thương mại. EduFocus là sản 
 test được ghim về 7.2.0 (Apache-2.0). Không nâng FluentAssertions lên 8.x nếu chưa có giấy phép
 thương mại.
 
-## 3. Tài sản chưa được phân phối trong bản phát hành hiện tại
+## 3. Tài sản không phân phối trong gói cài Desktop
 
-Các tệp mô hình dưới đây chỉ nằm trong `tools/AttentionPipelineSpike/models` của kho mã nguồn và
-**không** có trong `publish`/MSI hiện tại (bản publish không kèm thư mục `models`). Khi các tệp
-này được đưa vào gói phát hành, chúng phải được chuyển vào mục 1 và cập nhật lại tài liệu này:
-
-| Tệp | Giấy phép | Bản quyền | Nguồn |
-| --- | --- | --- | --- |
-| `face_detection_yunet_2023mar.onnx` | MIT | Copyright (c) 2020 Shiqi Yu | OpenCV Zoo — <https://github.com/opencv/opencv_zoo> |
-| `haarcascade_frontalface_default.xml`, `haarcascade_eye.xml` | Apache-2.0 (dữ liệu OpenCV) | OpenCV team | <https://github.com/opencv/opencv/tree/4.x/data/haarcascades> |
+Container backend Cloud Relay (`cloud/Dockerfile`, dựa trên `mcr.microsoft.com/dotnet/aspnet:10.0`) và
+container trang giới thiệu (`cloud/landing/Dockerfile`, dựa trên `nginxinc/nginx-unprivileged:1.27-alpine`,
+BSD-2-Clause) chỉ dùng cho triển khai máy chủ tùy chọn qua Docker Compose, không nằm trong gói MSI/ZIP cài
+trên máy tính học sinh hay APK Android.
 
 ## 4. Tuân thủ giấy phép
 

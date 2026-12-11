@@ -9,10 +9,9 @@
     <UseWindowsForms>true</UseWindowsForms>
     <!-- WFO0003: the manifest DPI settings are for WPF; WinForms is only used for the tray icon. -->
     <NoWarn>$(NoWarn);WFO0003</NoWarn>
-    <!-- Version is injected by CI from git tag, e.g. 1.2.3 -->
+    <!-- Version is injected by CI from git tag (e.g. 2.7.0 or 2.7.0-rc.1);
+         let the .NET SDK derive numeric AssemblyVersion/FileVersion automatically. -->
     <Version>1.0.0</Version>
-    <AssemblyVersion>$(Version)</AssemblyVersion>
-    <FileVersion>$(Version)</FileVersion>
     <AssemblyName>EduFocus</AssemblyName>
     <Product>EduFocus</Product>
     <Copyright>Copyright © 2026 ThanhTrunggDEV</Copyright>
