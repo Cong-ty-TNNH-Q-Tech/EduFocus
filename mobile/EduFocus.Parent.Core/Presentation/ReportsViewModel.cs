@@ -13,7 +13,9 @@ public sealed partial class ReportsViewModel(
     Func<DateTimeOffset>? clock = null) : ObservableObject
 {
     public const int RangeDays = 7;
+    public const int ExtendedRangeDays = 31;
 
+    [ObservableProperty] private int _selectedRangeDays = RangeDays;
     [ObservableProperty] private bool _isLoading;
     [ObservableProperty] private bool _isRefreshing;
     [ObservableProperty] private string _errorMessage = string.Empty;
@@ -24,6 +26,7 @@ public sealed partial class ReportsViewModel(
     [ObservableProperty] private bool _hasDays;
     [ObservableProperty] private IReadOnlyList<RecentSessionItem> _sessions = [];
     [ObservableProperty] private bool _hasSessions;
+    [ObservableProperty] private IReadOnlyList<object> _reportItems = [];
     [ObservableProperty] private string _sessionsCountText = string.Empty;
     [ObservableProperty] private string _sessionsErrorMessage = string.Empty;
     [ObservableProperty] private bool _showEmptyState;
@@ -44,19 +47,57 @@ public sealed partial class ReportsViewModel(
 
     public bool HasSessionsError => SessionsErrorMessage.Length > 0;
 
+    public bool IsSevenDayRange => SelectedRangeDays == RangeDays;
+
+    public bool IsThirtyOneDayRange => SelectedRangeDays == ExtendedRangeDays;
+
+    public string RangeTitleText => $"{SelectedRangeDays} ngày gần nhất";
+
+    public string TotalLabelText => $"Tổng {SelectedRangeDays} ngày";
+
+    public string ChartPillText => $"{SelectedRangeDays} ngày";
+
     private DateOnly? _selectedDate;
+
+    partial void OnSelectedRangeDaysChanged(int value)
+    {
+        OnPropertyChanged(nameof(IsSevenDayRange));
+        OnPropertyChanged(nameof(IsThirtyOneDayRange));
+        OnPropertyChanged(nameof(RangeTitleText));
+        OnPropertyChanged(nameof(TotalLabelText));
+        OnPropertyChanged(nameof(ChartPillText));
+    }
 
     partial void OnErrorMessageChanged(string value) => OnPropertyChanged(nameof(HasError));
 
     partial void OnSessionsErrorMessageChanged(string value) =>
         OnPropertyChanged(nameof(HasSessionsError));
 
-    public async Task LoadAsync(DateOnly? focusDate = null)
+    public async Task LoadAsync(DateOnly? focusDate = null, CancellationToken cancellationToken = default)
     {
         if (IsLoading || IsRefreshing)
             return;
 
-        await LoadCoreAsync(refresh: false, focusDate);
+        await LoadCoreAsync(refresh: false, focusDate, cancellationToken);
+    }
+
+    [RelayCommand]
+    private Task SelectSevenDaysAsync() => SetRangeDaysAsync(RangeDays);
+
+    [RelayCommand]
+    private Task SelectThirtyOneDaysAsync() => SetRangeDaysAsync(ExtendedRangeDays);
+
+    public async Task SetRangeDaysAsync(int days, CancellationToken cancellationToken = default)
+    {
+        var normalized = days >= ExtendedRangeDays ? ExtendedRangeDays : RangeDays;
+        if (SelectedRangeDays == normalized && (HasDays || HasSessions || IsLoading))
+            return;
+
+        SelectedRangeDays = normalized;
+        if (!IsLoading && !IsRefreshing)
+        {
+            await LoadCoreAsync(refresh: false, _selectedDate, cancellationToken);
+        }
     }
 
     [RelayCommand]
@@ -71,7 +112,7 @@ public sealed partial class ReportsViewModel(
             return;
         }
 
-        await LoadCoreAsync(refresh: true, _selectedDate);
+        await LoadCoreAsync(refresh: true, _selectedDate, CancellationToken.None);
     }
 
     [RelayCommand]
@@ -92,16 +133,17 @@ public sealed partial class ReportsViewModel(
         HasSelection = true;
     }
 
-    private async Task LoadCoreAsync(bool refresh, DateOnly? focusDate)
+    private async Task LoadCoreAsync(bool refresh, DateOnly? focusDate, CancellationToken cancellationToken)
     {
         if (refresh)
             IsRefreshing = true;
         else
             IsLoading = true;
 
+        var rangeDays = SelectedRangeDays >= ExtendedRangeDays ? ExtendedRangeDays : RangeDays;
         var zone = FamilyCalendar.Resolve(appState.TimeZone);
         var today = FamilyCalendar.Today(clock?.Invoke() ?? DateTimeOffset.UtcNow, appState.TimeZone);
-        var from = today.AddDays(-(RangeDays - 1));
+        var from = today.AddDays(-(rangeDays - 1));
         RangeText = $"Từ {VietnameseFormat.DateShort(from)} đến {VietnameseFormat.DateShort(today)}";
         ErrorMessage = string.Empty;
         SessionsErrorMessage = string.Empty;
@@ -116,8 +158,8 @@ public sealed partial class ReportsViewModel(
             }
 
             var familyId = appState.FamilyId;
-            var daysTask = data.GetDailyAsync(from, today);
-            var sessionsTask = data.GetSessionReportsAsync(from, today);
+            var daysTask = data.GetDailyAsync(from, today, cancellationToken);
+            var sessionsTask = data.GetSessionReportsAsync(from, today, cancellationToken);
 
             IReadOnlyList<DailySummaryDto> days = [];
             IReadOnlyList<SessionReportSummaryDto> sessions = [];
@@ -247,6 +289,7 @@ public sealed partial class ReportsViewModel(
             ? "—"
             : VietnameseFormat.Duration((long)Math.Round(ordered.Average(s => (double)s.StudySeconds)));
         UpdateEmptyState();
+        RebuildReportItems();
 
         var selection =
             (focusDate is { } focus ? Days.FirstOrDefault(d => d.Date == focus) : null)
@@ -290,6 +333,43 @@ public sealed partial class ReportsViewModel(
             _ => $"{ordered.Count} phiên",
         };
         UpdateEmptyState();
+        RebuildReportItems();
+    }
+
+    private void RebuildReportItems()
+    {
+        if (Days.Count == 0 && Sessions.Count == 0)
+        {
+            ReportItems = [];
+            return;
+        }
+
+        var items = new List<object>(Days.Count + Sessions.Count + 2);
+        if (Days.Count > 0)
+        {
+            items.Add(new ReportSectionHeaderItem(
+                "Từng ngày",
+                "Chạm vào một ngày để xem chi tiết.",
+                string.Empty));
+            foreach (var day in Days)
+            {
+                items.Add(day);
+            }
+        }
+
+        if (Sessions.Count > 0)
+        {
+            items.Add(new ReportSectionHeaderItem(
+                "Phiên học gần đây",
+                "Chạm vào một phiên để xem chi tiết.",
+                SessionsCountText));
+            foreach (var sessionItem in Sessions)
+            {
+                items.Add(sessionItem);
+            }
+        }
+
+        ReportItems = items;
     }
 
     private void UpdateEmptyState() => ShowEmptyState = !HasDays && !HasSessions;
@@ -366,4 +446,12 @@ public sealed class RecentSessionItem
             suffix += " (rút gọn)";
         return $"{label}: {joined}{suffix}";
     }
+}
+
+public sealed record ReportSectionHeaderItem(
+    string Title,
+    string Subtitle,
+    string BadgeText)
+{
+    public bool HasBadge => BadgeText.Length > 0;
 }

@@ -277,4 +277,36 @@ public sealed class ReportsViewModelTests
         Assert.False(harness.State.IsLinked);
         Assert.True(viewModel.HasError);
     }
+
+    [Fact]
+    public async Task Supports_31_day_range_and_virtualized_report_items_without_lag()
+    {
+        var harness = new ScreenHarness();
+        harness.Api.DailyResult = Enumerable.Range(0, ReportsViewModel.ExtendedRangeDays)
+            .Select(offset => TestSummaries.Daily(ScreenHarness.Today.AddDays(-offset), studySeconds: 2700))
+            .ToList();
+        harness.Api.SessionReportSummaries = Enumerable.Range(0, 93)
+            .Select(index => TestSummaries.Session(
+                ScreenHarness.Today.AddDays(-(index % ReportsViewModel.ExtendedRangeDays)),
+                new DateTimeOffset(2026, 11, 17, 10, 0, 0, TimeSpan.Zero).AddHours(-index)))
+            .ToList();
+
+        var viewModel = harness.Reports();
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        await viewModel.SetRangeDaysAsync(ReportsViewModel.ExtendedRangeDays);
+        sw.Stop();
+
+        var request = Assert.Single(harness.Api.DailyRequests);
+        Assert.Equal(ScreenHarness.Today.AddDays(-30), request.From);
+        Assert.Equal(ScreenHarness.Today, request.To);
+        Assert.True(viewModel.IsThirtyOneDayRange);
+        Assert.Equal("31 ngày gần nhất", viewModel.RangeTitleText);
+        Assert.Equal(31, viewModel.Days.Count);
+        Assert.Equal(93, viewModel.Sessions.Count);
+        // 2 section headers + 31 days + 93 sessions = 126 flat virtualized rows
+        Assert.Equal(126, viewModel.ReportItems.Count);
+        Assert.IsType<ReportSectionHeaderItem>(viewModel.ReportItems[0]);
+        Assert.IsType<ReportDayItem>(viewModel.ReportItems[1]);
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2));
+    }
 }

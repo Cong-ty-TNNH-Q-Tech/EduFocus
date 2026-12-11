@@ -283,7 +283,7 @@ public sealed class PairingService(
         try
         {
             await tokenStore.SavePendingRevokeTokenAsync(token, cancellationToken);
-            settings.SetPendingRevoke(deviceId, baseUri.GetLeftPart(UriPartial.Authority));
+            settings.SetPendingRevoke(deviceId, baseUri.GetLeftPart(UriPartial.Path).TrimEnd('/'));
             appState.HasPendingRevoke = true;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

@@ -91,10 +91,16 @@ public interface ICloudApiClient
 public sealed class CloudApiClient(
     IHttpClientFactory httpClientFactory,
     ITokenStore tokenStore,
-    AppState appState) : ICloudApiClient
+    AppState appState,
+    TimeSpan? requestTimeout = null) : ICloudApiClient
 {
     public const string HttpClientName = "cloud";
+    public static readonly TimeSpan DefaultRequestTimeout = TimeSpan.FromSeconds(15);
     private const int MaxErrorBodyLength = 300;
+    private readonly TimeSpan _requestTimeout =
+        requestTimeout is { } custom && custom > TimeSpan.Zero
+            ? custom
+            : DefaultRequestTimeout;
 
     public Task<TResponse> GetAsync<TResponse>(
         string relativePath,
@@ -209,31 +215,66 @@ public sealed class CloudApiClient(
         Uri? cloudBaseUrl = null,
         string? bearerToken = null)
     {
-        using var request = await CreateRequestAsync(
-            method,
-            relativePath,
-            body,
-            authenticated,
-            cancellationToken,
-            cloudBaseUrl,
-            bearerToken);
-        using var response = await httpClientFactory
-            .CreateClient(HttpClientName)
-            .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        var client = httpClientFactory.CreateClient(HttpClientName);
+        var effectiveTimeout = client.Timeout > TimeSpan.Zero && client.Timeout < _requestTimeout
+            ? client.Timeout
+            : _requestTimeout;
 
-        if (!response.IsSuccessStatusCode)
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(effectiveTimeout);
+        var effectiveToken = timeoutCts.Token;
+
+        try
         {
-            throw await CreateExceptionAsync(response, cancellationToken);
-        }
+            using var request = await CreateRequestAsync(
+                method,
+                relativePath,
+                body,
+                authenticated,
+                effectiveToken,
+                cloudBaseUrl,
+                bearerToken);
+            using var response = await client
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, effectiveToken);
 
-        if (response.StatusCode == HttpStatusCode.NoContent || response.Content.Headers.ContentLength == 0)
+            if (!response.IsSuccessStatusCode)
+            {
+                throw await CreateExceptionAsync(response, effectiveToken);
+            }
+
+            if (response.StatusCode == HttpStatusCode.NoContent || response.Content.Headers.ContentLength == 0)
+            {
+                return default!;
+            }
+
+            await using var stream = await response.Content.ReadAsStreamAsync(effectiveToken);
+            try
+            {
+                var result = await JsonSerializer.DeserializeAsync<TResponse>(stream, ApiJson.Options, effectiveToken);
+                if (result is null && typeof(TResponse) != typeof(object))
+                {
+                    throw new CloudApiException(
+                        (int)response.StatusCode,
+                        "invalid_json",
+                        "Cloud trả về dữ liệu trống hoặc không hợp lệ. Vui lòng thử lại.");
+                }
+
+                return result!;
+            }
+            catch (JsonException)
+            {
+                throw new CloudApiException(
+                    (int)response.StatusCode,
+                    "invalid_json",
+                    "Cloud trả về dữ liệu không đúng định dạng. Vui lòng thử lại.");
+            }
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && timeoutCts.IsCancellationRequested)
         {
-            return default!;
+            throw new TaskCanceledException(
+                "Kết nối cloud quá thời gian chờ.",
+                new TimeoutException($"Cloud request exceeded {effectiveTimeout.TotalSeconds:0.#}s."));
         }
-
-        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-        var result = await JsonSerializer.DeserializeAsync<TResponse>(stream, ApiJson.Options, cancellationToken);
-        return result!;
     }
 
     private async Task<HttpRequestMessage> CreateRequestAsync(

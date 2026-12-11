@@ -141,6 +141,38 @@ public sealed class CloudApiClientTests
         Assert.Equal("wss://cloud.example.com/edufocus/v1/push/stream", wssUri.ToString());
     }
 
+    [Fact]
+    public async Task Malformed_json_200_response_maps_to_invalid_json_cloud_api_exception()
+    {
+        var handler = new StubHttpMessageHandler(_ => JsonResponse(HttpStatusCode.OK, "<html>proxy error</html>"));
+        var client = CreateClient(handler);
+
+        var exception = await Assert.ThrowsAsync<CloudApiException>(
+            () => client.GetAsync<HealthResponse>("/v1/health"));
+
+        Assert.Equal(200, exception.StatusCode);
+        Assert.Equal("invalid_json", exception.Code);
+    }
+
+    [Fact]
+    public async Task Slow_server_times_out_even_when_http_client_uses_default_100s_timeout()
+    {
+        var handler = new AsyncStubHttpMessageHandler(async (_, token) =>
+        {
+            await Task.Delay(TimeSpan.FromSeconds(5), token);
+            return JsonResponse(HttpStatusCode.OK, """{"status":"healthy","checkedAtUtc":"2026-11-17T08:00:00+00:00"}""");
+        });
+        var state = new AppState { CloudBaseUrl = "https://cloud.example.com" };
+        var client = new CloudApiClient(
+            new StubHttpClientFactory(handler),
+            new StubTokenStore("efm_test-token"),
+            state,
+            requestTimeout: TimeSpan.FromMilliseconds(60));
+
+        await Assert.ThrowsAsync<TaskCanceledException>(
+            () => client.GetAsync<HealthResponse>("/v1/health"));
+    }
+
     private static CloudApiClient CreateClient(
         StubHttpMessageHandler handler,
         string? baseUrl = "https://cloud.example.com",
@@ -168,6 +200,16 @@ public sealed class CloudApiClientTests
             LastRequest = request;
             return Task.FromResult(responder(request));
         }
+    }
+
+    private sealed class AsyncStubHttpMessageHandler(
+        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> responder)
+        : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken) =>
+            responder(request, cancellationToken);
     }
 
     private sealed class StubHttpClientFactory(HttpMessageHandler handler) : IHttpClientFactory
