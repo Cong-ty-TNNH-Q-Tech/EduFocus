@@ -334,7 +334,7 @@
                                                                   StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                                                         </Canvas>
                                                     </Viewbox>
-                                                    <TextBlock Text="Xử lý cục bộ 100% · An toàn riêng tư" Margin="7,0,0,0"
+                                                    <TextBlock Text="{Binding Dashboard.HeroPrivacyPillText}" Margin="7,0,0,0"
                                                                FontSize="12" Foreground="#E4E0FF"
                                                                VerticalAlignment="Center" />
                                                 </StackPanel>
@@ -570,7 +570,7 @@
                                                     <TextBlock Margin="10,0,0,0" FontSize="12.5" TextWrapping="Wrap"
                                                                VerticalAlignment="Center"
                                                                Foreground="{StaticResource PrimaryDarkBrush}"
-                                                               Text="Mỗi phiên học đều được ghi nhận riêng trên máy này — không có dữ liệu nào bị gửi lên mạng." />
+                                                               Text="{Binding Dashboard.SessionPrivacyNoteText}" />
                                                 </StackPanel>
                                             </Border>
                                         </StackPanel>
@@ -932,13 +932,13 @@
                                         </Viewbox>
                                     </Border>
                                     <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
-                                        <TextBlock Text="Riêng tư trên máy này" Style="{StaticResource SectionTitleText}" />
-                                        <TextBlock Text="Dữ liệu học tập chỉ nằm trên máy của bạn."
+                                        <TextBlock Text="Quyền riêng tư và dữ liệu" Style="{StaticResource SectionTitleText}" />
+                                        <TextBlock Text="{Binding Dashboard.PrivacyCardSubtitleText}"
                                                    Style="{StaticResource CaptionText}" Margin="0,3,0,0" />
                                     </StackPanel>
                                 </StackPanel>
                                 <TextBlock Margin="0,14,0,0" Style="{StaticResource BodyText}"
-                                           Text="EduFocus không lưu ảnh hay video từ camera. Toàn bộ dữ liệu học tập được mã hóa và lưu cục bộ trên máy này." />
+                                           Text="{Binding Dashboard.PrivacyCardBodyText}" />
                                 <Border Background="{StaticResource SuccessSoftBrush}" CornerRadius="10"
                                         Padding="12,8" Margin="0,14,0,0" HorizontalAlignment="Left">
                                     <StackPanel Orientation="Horizontal">
@@ -949,7 +949,7 @@
                                                       StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
                                             </Canvas>
                                         </Viewbox>
-                                        <TextBlock Text="Không có tài khoản đám mây" Margin="8,0,0,0"
+                                        <TextBlock Text="{Binding Dashboard.PrivacyCardBadgeText}" Margin="8,0,0,0"
                                                    FontSize="12" FontWeight="SemiBold"
                                                    Foreground="{StaticResource SuccessBrush}"
                                                    VerticalAlignment="Center" />

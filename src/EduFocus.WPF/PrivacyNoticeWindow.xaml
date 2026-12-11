@@ -32,12 +32,13 @@
             <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
                 <TextBlock Text="Thông báo quyền riêng tư" FontSize="22" FontWeight="SemiBold"
                            Foreground="{StaticResource TextPrimaryBrush}" />
-                <TextBlock Text="EduFocus 2.0.0 · Bản đang áp dụng được cài kèm tại docs\privacy-notice.md"
+                <TextBlock x:Name="VersionSubtitleText"
+                           Text="Bản đang áp dụng được cài kèm tại docs\privacy-notice.md"
                            Style="{StaticResource CaptionText}" Margin="0,3,0,0" />
             </StackPanel>
 
             <Border Grid.Column="2" Style="{StaticResource PillBorder}" VerticalAlignment="Center">
-                <TextBlock Text="Dữ liệu ở lại trên máy này" FontSize="12" FontWeight="SemiBold"
+                <TextBlock Text="Mặc định lưu cục bộ · Cloud tùy chọn" FontSize="12" FontWeight="SemiBold"
                            Foreground="{StaticResource PrimaryDarkBrush}" />
             </Border>
         </Grid>

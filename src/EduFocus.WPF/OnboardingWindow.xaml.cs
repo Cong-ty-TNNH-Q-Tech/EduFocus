@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Threading;
+using EduFocus.WPF.Services;
 using EduFocus.WPF.ViewModels;
 
 namespace EduFocus.WPF;
@@ -13,6 +14,7 @@ public partial class OnboardingWindow : Window
     public OnboardingWindow(OnboardingViewModel viewModel)
     {
         InitializeComponent();
+        OnboardingVersionText.Text = AppVersionInfo.BuildOnboardingFooter();
 
         _viewModel = viewModel;
         DataContext = viewModel;

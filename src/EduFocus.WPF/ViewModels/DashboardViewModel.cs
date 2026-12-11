@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using EduFocus.Domain.Reports;
 using EduFocus.Ports.Inbound;
+using EduFocus.Ports.Outbound.Persistence;
 using EduFocus.Ports.Outbound.Services;
 
 namespace EduFocus.WPF.ViewModels;
@@ -19,11 +20,13 @@ public sealed partial class DashboardViewModel : ObservableObject
     private readonly IAppLogger _logger;
     private readonly TimeProvider _timeProvider;
     private readonly IParentModeUseCase? _parentMode;
+    private readonly ICloudLinkRepository? _cloudLinks;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     private bool _loaded;
 
     [ObservableProperty] private bool _isLoading = true;
+    [ObservableProperty] private bool _isCloudRelayActive;
     [ObservableProperty] private bool _hasError;
     [ObservableProperty] private string _errorMessage = string.Empty;
     [ObservableProperty] private bool _hasSessions;
@@ -48,16 +51,43 @@ public sealed partial class DashboardViewModel : ObservableObject
         IDashboardUseCase dashboard,
         IAppLogger logger,
         TimeProvider timeProvider,
-        IParentModeUseCase? parentMode = null)
+        IParentModeUseCase? parentMode = null,
+        ICloudLinkRepository? cloudLinks = null)
     {
         _dashboard = dashboard ?? throw new ArgumentNullException(nameof(dashboard));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
         _parentMode = parentMode;
+        _cloudLinks = cloudLinks;
     }
 
     public string EmptyStateText =>
         "Hôm nay chưa có phiên học nào. Khi bảo vệ được bật, thời gian học sẽ xuất hiện ở đây.";
+
+    public string HeroPrivacyPillText =>
+        IsCloudRelayActive
+            ? "Mã hóa cục bộ · Đã bật Cloud Relay"
+            : "Mã hóa cục bộ · Cloud Relay đang tắt";
+
+    public string SessionPrivacyNoteText =>
+        IsCloudRelayActive
+            ? "Dữ liệu phiên học được mã hóa trên máy này; một số dữ liệu tóm tắt và trạng thái bảo vệ được đồng bộ qua Cloud Relay tới điện thoại phụ huynh."
+            : "Dữ liệu phiên học được mã hóa và lưu cục bộ trên máy này. Hiện Cloud Relay đang tắt nên chưa đồng bộ tóm tắt tới điện thoại phụ huynh.";
+
+    public string PrivacyCardSubtitleText =>
+        IsCloudRelayActive
+            ? "Lưu trữ cục bộ đã mã hóa — đang bật đồng bộ tóm tắt qua Cloud Relay."
+            : "Lưu trữ cục bộ đã mã hóa — Cloud Relay hiện đang tắt.";
+
+    public string PrivacyCardBodyText =>
+        IsCloudRelayActive
+            ? "EduFocus không lưu ảnh hay video từ camera. Dữ liệu gốc được mã hóa cục bộ; do phụ huynh đã bật Cloud Relay nên báo cáo tóm tắt, cảnh báo và trạng thái bảo vệ được gửi tới máy chủ do phụ huynh cấu hình."
+            : "EduFocus không lưu ảnh hay video từ camera. Dữ liệu học tập được mã hóa và lưu cục bộ; chỉ khi phụ huynh bật Cloud Relay hoặc kiểm tra cập nhật trong Parent Mode thì các yêu cầu tương ứng mới được gửi đi.";
+
+    public string PrivacyCardBadgeText =>
+        IsCloudRelayActive
+            ? "Cloud Relay đang bật · Chỉ đồng bộ tóm tắt"
+            : "Cloud Relay đang tắt · Lưu trữ cục bộ";
 
     public bool ShowSummary => !IsLoading && HasSessions;
 
@@ -68,6 +98,15 @@ public sealed partial class DashboardViewModel : ObservableObject
     partial void OnHasErrorChanged(bool value) => NotifyVisibility();
 
     partial void OnHasSessionsChanged(bool value) => NotifyVisibility();
+
+    partial void OnIsCloudRelayActiveChanged(bool value)
+    {
+        OnPropertyChanged(nameof(HeroPrivacyPillText));
+        OnPropertyChanged(nameof(SessionPrivacyNoteText));
+        OnPropertyChanged(nameof(PrivacyCardSubtitleText));
+        OnPropertyChanged(nameof(PrivacyCardBodyText));
+        OnPropertyChanged(nameof(PrivacyCardBadgeText));
+    }
 
     /// <summary>
     /// Reads the local day again. Overlapping calls are dropped so a slow
@@ -85,6 +124,25 @@ public sealed partial class DashboardViewModel : ObservableObject
                 IsLoading = true;
 
             var summary = await _dashboard.GetTodayAsync(cancellationToken);
+            if (_cloudLinks is not null)
+            {
+                try
+                {
+                    var link = await _cloudLinks.GetAsync(cancellationToken);
+                    IsCloudRelayActive = link?.IsEnabled == true;
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    _logger.Warning(
+                        LogCategories.Cloud,
+                        $"Could not read cloud link state for dashboard privacy copy ({ex.GetType().Name}).");
+                }
+            }
+
             Apply(summary);
             _loaded = true;
         }

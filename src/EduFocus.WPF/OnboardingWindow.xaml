@@ -78,7 +78,7 @@
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="&#xE72E;" Style="{StaticResource IconGlyph}" FontSize="15"
                                            Foreground="#DCD7FF" />
-                                <TextBlock Text="Dữ liệu ở lại trên máy này" Margin="10,0,0,0"
+                                <TextBlock Text="Mặc định lưu cục bộ trên máy" Margin="10,0,0,0"
                                            FontSize="12.5" Foreground="#EFEDFF" />
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
@@ -96,7 +96,7 @@
                         </StackPanel>
                     </StackPanel>
 
-                    <TextBlock Grid.Row="2" Text="EduFocus 2.0 · Windows 10/11"
+                    <TextBlock x:Name="OnboardingVersionText" Grid.Row="2" Text="EduFocus · Windows 10/11"
                                FontSize="11" Foreground="#CFC9FF" />
                 </Grid>
             </Grid>
@@ -193,8 +193,8 @@
                                                    Foreground="{StaticResource PrimaryBrush}" FontSize="16" />
                                     </Border>
                                     <StackPanel Grid.Column="1" Margin="12,0,0,0">
-                                        <TextBlock Text="Chỉ lưu trên máy này" Style="{StaticResource CardTitleText}" />
-                                        <TextBlock Text="Không có tài khoản đám mây, không gửi dữ liệu học tập qua mạng."
+                                        <TextBlock Text="Mặc định lưu cục bộ" Style="{StaticResource CardTitleText}" />
+                                        <TextBlock Text="Dữ liệu học tập được mã hóa trên máy; chỉ gửi tóm tắt nếu phụ huynh chủ động bật Cloud Relay."
                                                    Style="{StaticResource SecondaryText}" Margin="0,3,0,0" />
                                     </StackPanel>
                                 </Grid>
@@ -280,7 +280,7 @@
                         <TextBlock Text="Quyền riêng tư và sự đồng thuận" Style="{StaticResource PageTitleText}"
                                    Margin="0,18,0,0" />
                         <TextBlock Style="{StaticResource BodyText}" Margin="0,8,0,0"
-                                   Text="EduFocus chỉ xử lý dữ liệu trên máy này. Không có tài khoản đám mây, không gửi dữ liệu qua mạng và không lưu hình ảnh." />
+                                   Text="Mặc định EduFocus xử lý và mã hóa dữ liệu trên máy này, không lưu hình ảnh camera. Nếu phụ huynh bật Cloud Relay hoặc kiểm tra cập nhật trong Parent Mode, chỉ dữ liệu tóm tắt/yêu cầu tương ứng được gửi đi." />
 
                         <Border Style="{StaticResource SoftCardBorder}" Margin="0,18,0,0" Padding="16">
                             <StackPanel>

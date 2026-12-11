@@ -8,6 +8,7 @@ public partial class PrivacyNoticeWindow : Window
     public PrivacyNoticeWindow()
     {
         InitializeComponent();
+        VersionSubtitleText.Text = AppVersionInfo.BuildPrivacyNoticeSubtitle();
 
         try
         {
