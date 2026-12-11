@@ -601,9 +601,14 @@ user session. UI gửi lệnh qua IPC và poll trạng thái; camera/activity ch
 service báo phiên đang giám sát.
 
 **Phân định quyền sở hữu:** `ProtectionEnabled` trong DB vẫn là nguồn sự thật, nhưng chỉ service
-được đổi giá trị này trong service mode. Lệnh phụ huynh (`enable`, `disable`, `disable-for-exit`)
+được đổi giá trị này trong service mode. Lệnh phụ huynh trực tiếp (`enable`, `disable`, `disable-for-exit`, `reload-rules`)
 yêu cầu UI đã mở Parent Mode; `ServiceControlClient` kiểm tra `IParentAuthorizer` **trước khi gửi**
-và service mở `ServiceRequestAuthorizer` chỉ cho các lệnh đó. PIN không bao giờ đi qua pipe. Lệnh
+và service mở `ServiceRequestAuthorizer.BeginAuthorizedCommand()` chỉ cho các lệnh đó. Lệnh điều khiển từ xa
+từ ứng dụng phụ huynh đã ghép nối (`remote-enable`, `remote-disable`) do `CloudCommandWorker` chuyển tiếp
+qua cùng named pipe kèm `(commandId, requestedByDeviceId)`; `ServiceCommandHandler` kiểm tra hai định danh
+khác rỗng và mở scope ngắn hạn `ServiceRequestAuthorizer.BeginRemoteCommand(commandId, requestedByDeviceId)`
+để `ProtectionService` ghi nhận `ProtectionSource.Remote` cùng audit `RemoteProtectionCommand` ([ADR-22](./adr/ADR-22-remote-protection-control.md)).
+PIN không bao giờ đi qua pipe. Lệnh
 hệ thống (`reconcile`, `enable-for-schedule`, `disable-for-schedule`) do service tự chạy theo lịch.
 Client xác minh tiến trình server đúng là `EduFocus.Service.exe` trong thư mục cài; server xác
 minh client đúng là `EduFocus.exe` trong cùng thư mục; pipe ACL chặn mọi tài khoản khác.
@@ -1061,11 +1066,11 @@ hết hạn; đóng cửa sổ khóa phiên ngay. Session chỉ nằm trong bộ
 ### 9.3. Protection state machine
 
 ```text
-OFF ──Enable (Parent/System)──> ON
-ON  ──Disable (Parent/System)──> OFF (Completed)
-ON  ──Crash/Restart───────────> ON (recover; old session Interrupted)
-ON  ──Schedule end───────────> OFF (Completed)
-ON  ──Parent override────────> OFF (until current window end)
+OFF ──Enable (Parent/Remote/System)──> ON (Source: Manual | Remote | Schedule)
+ON  ──Disable (Parent/Remote/System)─> OFF (Completed)
+ON  ──Crash/Restart──────────────────> ON (recover; old session Interrupted)
+ON  ──Schedule end (Schedule-owned)──> OFF (Completed)
+ON  ──Parent/Remote override─────────> OFF (until current window end)
 ```
 
 Trạng thái lưu trong `AppSettings.ProtectionEnabled`; session active lưu trong `StudySessions`. Khi phục hồi trong thời gian bảo vệ, tạo session mới với `Trigger = Recovery`, không cộng thời gian app tắt. Heartbeat 10 giây xác định điểm kết thúc khi crash; beat cuối được flush trước khi session `Complete`/`Interrupt`.
@@ -1100,59 +1105,81 @@ Trạng thái lưu trong `AppSettings.ProtectionEnabled`; session active lưu tr
 - Không lưu ảnh/video/audio.
 - Không network call chứa dữ liệu học tập khi cloud tắt (mặc định). Update check mặc định tắt, chỉ chạy khi phụ huynh bật; request chỉ gồm `User-Agent: EduFocus/{version}` tới GitHub Releases API (GitHub thấy IP), không tự chạy lúc khởi động. Xóa toàn bộ dữ liệu theo yêu cầu dùng PIN + `XÓA` và chỉ xóa bản ghi chi tiết/session đã kết thúc, giữ settings, PIN, audit và phiên đang chạy.
 - **Ngoại lệ duy nhất:** cloud relay tùy chọn (Phase 8) khi phụ huynh chủ động ghép nối điện thoại;
-  bảy loại sự kiện tổng hợp có thể rời máy, trong đó tên app/website gửi mặc định sau khi ghép nối và
-  phụ huynh có thể tắt chia sẻ hoạt động, xem §10.1 và [cloud-backend.md](./cloud-backend.md).
+  tám loại sự kiện tổng hợp có thể rời máy (trong đó tên app/website gửi mặc định sau khi ghép nối và
+  phụ huynh có thể tắt chia sẻ hoạt động) và máy tính có thể nhận lệnh bật/tắt bảo vệ từ xa ngắn hạn,
+  xem §10.1 và [cloud-backend.md](./cloud-backend.md).
 
-### 10.1. Cloud relay tùy chọn (Phase 8)
+### 10.1. Cloud relay tùy chọn và điều khiển bảo vệ từ xa (Phase 8)
 
 ```text
-EduFocus.WPF ──(opt-in, token efd_)──► EduFocus Cloud API ──(Web Push)──► UnifiedPush/ntfy ──► Parent (Android)
-     │  outbox SQLite, batch ≤50             │ SQLite (file)                         │
-     └─ daily_summary / attention_alert /    └─ pairing, ingest, preferences,        └─ tổng quan ngày,
-        protection_off / security_alert /       reports, notification jobs              danh sách cảnh báo,
-        blocked_attempt / activity_event /                                              báo cáo hoạt động phiên
-        session_activity_report
+EduFocus.WPF ◄──(HTTPS: outbox efd_ / long-poll commands)──► EduFocus Cloud API ◄──(HTTPS + WSS /v1/push/stream)──► Parent (Android)
+     │  outbox SQLite (batch ≤50) + CloudExecutedCommands         │ SQLite (file)                                        │
+     ├─ uplink: daily_summary, attention_alert,                   ├─ pairing, ingest, commands (TTL 5m),                 ├─ tổng quan & bật/tắt bảo vệ
+     │  protection_off, security_alert, blocked_attempt,          │  protection state, preferences, reports              │  (sinh trắc học khi tắt),
+     │  activity_event, session_activity_report,                  └─ push: WSS trực tiếp (chính)                         └─ báo cáo 7/31 ngày, phiên học,
+     │  protection_state                                             + Web Push/UnifiedPush (fallback tùy chọn)             thông báo & xóa dữ liệu
+     └─ downlink: CloudCommandWorker → BeginRemoteCommand
+        (named pipe remote-enable/remote-disable hoặc in-app)
 ```
 
-- **Quyết định:** [ADR-20](./adr/ADR-20-optional-cloud-relay.md) và
-  [ADR-21](./adr/ADR-21-session-activity-sharing.md). Chi tiết API, schema và vận hành:
+- **Quyết định:** [ADR-20](./adr/ADR-20-optional-cloud-relay.md),
+  [ADR-21](./adr/ADR-21-session-activity-sharing.md) và
+  [ADR-22](./adr/ADR-22-remote-protection-control.md). Chi tiết API, schema và vận hành:
   [cloud-backend.md](./cloud-backend.md).
-- **Tách khỏi lõi:** desktop thêm `EduFocus.Infrastructure.Cloud` + `ICloudLinkUseCase`/
-  `ICloudSyncPort`/`ICloudOutboxRepository`; Domain và UseCases không phụ thuộc cloud. Backend là
-  solution riêng `cloud/EduFocus.Cloud.slnx` (Api, Contracts, Data, Tests); mobile là solution riêng
-  `mobile/EduFocus.Parent.slnx` (.NET MAUI Android). Không project nào nằm trong `EduFocus.slnx`.
-- **App mobile:** `EduFocus.Parent.App` (Shell + 4 tab) và `EduFocus.Parent.Core` (pairing, push,
-  `CloudApiClient`, view model `Presentation` test được). Token `efm_` trong SecureStorage; cache
-  JSON tổng hợp trong Preferences (TTL 7 ngày, không chứa token); mọi 401 đi qua
-  `SessionExpiryService` (xóa phiên một lần, về Welcome); release APK ký số theo tag, xem
+- **Tách khỏi lõi:** desktop thêm `EduFocus.Infrastructure.Cloud` (`CloudLinkService`, `CloudSyncWorker`,
+  `CloudCommandWorker`, các event producer) + `ICloudLinkUseCase`/`ICloudSyncPort`/
+  `ICloudOutboxRepository`/`ICloudExecutedCommandRepository`; Domain và UseCases không phụ thuộc HTTP hay
+  cloud DTO. Backend là solution `cloud/EduFocus.Cloud.slnx` (Api, Contracts, Data, Tests); mobile là
+  solution `mobile/EduFocus.Parent.slnx` (.NET MAUI Android); `EduFocus.Cloud.Contracts` được dùng chung
+  trong cả ba solution để đồng bộ hợp đồng DTO ở cấu hình Release.
+- **App mobile:** `EduFocus.Parent.App` (Shell + 4 tab) và `EduFocus.Parent.Core` (pairing, push WSS +
+  UnifiedPush fallback, `CloudApiClient`, điều khiển bảo vệ từ xa, view model `Presentation` test được).
+  Token `efm_` trong SecureStorage; cache JSON tổng hợp trong Preferences (TTL 7 ngày, không chứa token);
+  mọi 401 đi qua `SessionExpiryService` (xóa phiên một lần, về Welcome); tắt bảo vệ từ xa bắt buộc xác
+  thực `BiometricPrompt` / khóa màn hình mỗi lần; release APK ký số theo tag, xem
   [mobile/README.md](../mobile/README.md).
-- **Kích hoạt:** chỉ sau khi phụ huynh xác thực PIN, đọc privacy notice bản 2.3 và ghép nối thành
-  công; trạng thái lưu trong `AppSettings` cùng token (bảo vệ DPAPI) và có thể ngắt bất kỳ lúc nào.
-  Chia sẻ hoạt động theo phiên là công tắc riêng trong `CloudLink`, bật mặc định khi hoàn tất ghép
-  nối và có thể tắt trong Parent Mode.
-- **Sự kiện rời máy:** `daily_summary` (tổng hợp ngày, latest-wins), `attention_alert` (distracted/
-  absent ≥ 5 phút, mỗi observation sau ngưỡng), `protection_off` (chỉ khi phụ huynh chủ động
-  tắt/thoát), `security_alert` (`clock_jump` từ audit `TamperDetected`), `blocked_attempt` (mỗi lượt
-  truy cập web bị chặn, chỉ ngày địa phương), `activity_event` (lần đầu mỗi tên app/website trong
-  phiên, tên đã làm sạch + category) và `session_activity_report` (app/website + số giây khi phiên
-  kết thúc). Hai loại cuối chỉ rời máy khi chia sẻ hoạt động đang bật (mặc định sau khi ghép nối).
-  Không gửi URL đầy đủ, domain có query, window title,
-  sample thô, dữ liệu camera, PIN hay recovery code.
-- **Outbox:** bảng SQLite riêng, `ClientEventId` UUID, ingest idempotent, retry backoff 1 → 60 phút,
-  giới hạn 5.000 sự kiện/7 ngày; xóa cục bộ sau khi server xác nhận.
+- **Kích hoạt:** chỉ sau khi phụ huynh xác thực PIN, đọc privacy notice bản 2.4 và ghép nối thành
+  công; trạng thái lưu trong bảng `CloudLink` (token desktop lưu trong DB mã hóa SQLCipher) và có thể ngắt
+  bất kỳ lúc nào. Chia sẻ hoạt động theo phiên là công tắc riêng trong `CloudLink`, bật mặc định khi hoàn
+  tất ghép nối và có thể tắt trong Parent Mode.
+- **Sự kiện rời máy (8 loại):** `daily_summary` (tổng hợp ngày, latest-wins), `attention_alert`
+  (distracted/absent ≥ 5 phút, mỗi observation sau ngưỡng), `protection_off` (khi phụ huynh tắt qua PIN,
+  thoát ứng dụng hoặc tắt từ xa `source=remote`), `security_alert` (`clock_jump` từ audit
+  `TamperDetected`), `blocked_attempt` (mỗi lượt truy cập web bị chặn, chỉ ngày địa phương),
+  `activity_event` (lần đầu mỗi tên app/website trong phiên, tên đã làm sạch + category),
+  `session_activity_report` (app/website + số giây khi phiên kết thúc) và `protection_state` (trạng thái
+  bảo vệ hiện tại `enabled`/`source`/`scheduleOverrideUntilUtc`/`changedAtUtc` để đồng bộ lên bảng
+  `DeviceProtectionStates`, không sinh push). Hai loại `activity_*` chỉ rời máy khi chia sẻ hoạt động đang
+  bật (mặc định sau khi ghép nối). Không gửi URL đầy đủ, domain có query, window title, sample thô, dữ
+  liệu camera, PIN hay recovery code.
+- **Downlink điều khiển bảo vệ từ xa ([ADR-22](./adr/ADR-22-remote-protection-control.md)):**
+  `CloudCommandWorker` long-poll `GET /v1/commands/pending?wait=25` bằng token `efd_` (scope `control`),
+  kiểm tra TTL **5 phút** bằng đồng hồ đơn điệu neo theo `serverTimeUtc`, kiểm tra chống trùng trong bảng
+  `CloudExecutedCommands` (giữ 30 ngày), thực thi trong scope `BeginRemoteCommand(commandId, requestedByDeviceId)`
+  (qua IPC `remote-enable`/`remote-disable` ở service mode hoặc trực tiếp ở standalone), tạo
+  `ScheduleOverrideUntilUtc` khi tắt trong khung giờ lịch, hiển thị banner trên `MainWindow` + thông báo
+  tray cho học sinh, ghi audit `RemoteProtectionCommand` và báo kết quả idempotent qua
+  `POST /v1/commands/{id}/result`.
+- **Outbox:** bảng SQLite `CloudOutbox`, `ClientEventId` duy nhất, ingest idempotent, retry backoff
+  1 → 60 phút, giới hạn 5.000 sự kiện/7 ngày; đánh dấu gửi/dọn cục bộ sau khi server xác nhận.
 - **Pairing:** mã 8 ký tự Crockford base32 hết hạn 10 phút (server lưu hash) hoặc QR; token đục
   `efd_`/`efm_`, server chỉ lưu SHA-256, thu hồi/xoay vòng được.
-- **Push:** Web Push mã hóa RFC8291 qua UnifiedPush distributor (ví dụ ntfy), app mobile tự dựng câu
-  tiếng Việt chung; quiet hours mặc định 22:00–06:00, tóm tắt ngày 20:30 theo múi giờ gia đình,
-  dedupe phía server. App lấy VAPID public key qua `GET /v1/push/config` trước khi đăng ký endpoint.
-- **Xóa/thu hồi:** ngắt kết nối trên desktop thu hồi token thiết bị; app mobile xóa từng báo cáo
-  hoạt động phiên hoặc xóa gia đình bằng xác nhận `XÓA` (backend cascade toàn bộ dữ liệu cloud).
-  Retention cloud: pairing 24 giờ, sync event 7 ngày, notification 30 ngày, báo cáo hoạt động phiên
-  30 ngày, summary 180 ngày, audit 365 ngày.
-- **Giới hạn:** phụ thuộc distributor UnifiedPush/ntfy (kể cả xử lý ngoài lãnh thổ nếu dùng dịch vụ
-  bên thứ ba), độ trễ push do Android, không có timeline URL chi tiết trên điện thoại (chỉ tên
-  app/website + số giây khi chia sẻ hoạt động đang bật), không đồng bộ hai chiều blocklist, admin/SYSTEM
-  vẫn gỡ được cấu hình cloud cục bộ.
+- **Push:** kênh chính là kết nối **WebSocket trực tiếp (`WSS /v1/push/stream`)** duy trì bởi Android
+  foreground service (`WssPushService`), không cần Google Play Services hay ứng dụng bên thứ ba;
+  **Web Push mã hóa RFC8291 qua UnifiedPush distributor (ví dụ ntfy)** là kênh dự phòng tùy chọn khi
+  server tắt WSS hoặc bật song song `Push__Enabled=true`. Cả hai kênh chỉ truyền payload tối thiểu
+  `{ type, date, notificationId }`; app mobile tự dựng câu tiếng Việt chung. Quiet hours mặc định
+  22:00–06:00 (trì hoãn thông báo tổng hợp/`protection_off`, chặn đẩy cảnh báo tức thời, cho phép
+  `security_alert` đi qua theo cấu hình), tóm tắt ngày 20:30 theo múi giờ gia đình, dedupe phía server.
+- **Xóa/thu hồi:** ngắt kết nối trên desktop thu hồi token thiết bị; app mobile thu hồi từng thiết bị,
+  xóa từng báo cáo hoạt động phiên hoặc xóa toàn bộ gia đình bằng xác nhận `XÓA` (backend cascade toàn bộ
+  dữ liệu cloud gồm cả `Commands` và `DeviceProtectionStates`). Retention cloud: pairing 24 giờ, sync
+  event 7 ngày, notification 30 ngày, command 30 ngày, báo cáo hoạt động phiên 30 ngày, summary 180 ngày,
+  audit 365 ngày.
+- **Giới hạn:** cần kết nối mạng (lệnh điều khiển từ xa quá 5 phút khi máy tính tắt/offline sẽ hết hạn và
+  không áp dụng trễ), độ trễ push phụ thuộc mạng và chính sách tiết kiệm pin của OEM Android (nếu dùng
+  fallback UnifiedPush/ntfy thì phụ thuộc thêm distributor đã chọn), không có timeline URL chi tiết trên
+  điện thoại, không sửa blocklist hay xem màn hình từ xa, admin/SYSTEM vẫn gỡ được cấu hình cloud cục bộ.
 
 ---
 
@@ -1424,6 +1451,7 @@ EduFocus/
 │   ├── cloud-backend.md
 │   ├── adr/ADR-20-optional-cloud-relay.md
 │   ├── adr/ADR-21-session-activity-sharing.md
+│   ├── adr/ADR-22-remote-protection-control.md
 │   ├── installer.md
 │   ├── release-process.md
 │   ├── release-checklist.md

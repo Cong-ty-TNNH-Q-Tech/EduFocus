@@ -1208,6 +1208,89 @@ huynh ở ngoài nhà.
 
 ---
 
+### UC19 — Phụ huynh bật/tắt bảo vệ từ xa
+
+**Tác nhân:** Phụ huynh, Ứng dụng phụ huynh (mobile), Cloud backend, Máy tính học sinh (desktop/service)
+**Mô tả:** Phụ huynh xem trạng thái bảo vệ hiện tại của máy tính con trên điện thoại và gửi lệnh bật hoặc tắt bảo vệ từ xa qua Cloud Relay mà không cần nhập hay gửi mã PIN phụ huynh lên cloud.
+
+**Tiền điều kiện**
+- Máy tính và điện thoại đã ghép nối Cloud Relay hợp lệ (UC15); token `efm_` và `efd_` đều có scope `control`.
+- Máy tính đã hoàn tất onboarding (`OnboardingCompleted = true`).
+
+**Trigger**
+- Phụ huynh mở tab **Tổng quan** trên ứng dụng `EduFocus Phụ huynh` hoặc bấm nút **Bật bảo vệ** / **Tắt bảo vệ** trên thẻ trạng thái bảo vệ.
+
+**Luồng chính**
+1. Khi mở tab **Tổng quan** (hoặc kéo làm mới), ứng dụng phụ huynh gọi `GET /v1/protection/state` và hiển thị trạng thái mới nhất của máy tính (`Đang bật` / `Đang tắt`), nguồn (`Thủ công` / `Theo lịch` / `Từ xa`), thời điểm tạm hoãn lịch (nếu có) và lần cuối máy tính kết nối.
+2. Nếu bảo vệ đang **Tắt**, phụ huynh bấm **Bật bảo vệ**:
+   - Không yêu cầu sinh trắc học (thao tác hướng an toàn).
+   - Ứng dụng gọi `POST /v1/commands` với `{ "kind": "enable_protection", "targetDeviceId": "<desktopId>", "replacePending": true }`.
+3. Nếu bảo vệ đang **Bật**, phụ huynh bấm **Tắt bảo vệ**:
+   - Ứng dụng chạy xác thực sinh trắc học / khóa màn hình cục bộ theo **UC20** trước khi gọi API.
+   - Khi UC20 xác nhận thành công, ứng dụng gọi `POST /v1/commands` với `{ "kind": "disable_protection", "targetDeviceId": "<desktopId>", "replacePending": true }`.
+4. Backend kiểm tra token `efm_` (scope `control`), giới hạn tần suất (10 lệnh/giờ/thiết bị mobile), thu hồi lệnh `Pending` cũ của cùng máy tính nếu có (`Cancelled` / `superseded`), lưu bản ghi `Commands` với TTL **5 phút** (`expiresAtUtc`) và ghi audit `CommandCreated`; trả `201 Created` kèm `CommandDto`.
+5. Trên máy tính, `CloudCommandWorker` đang chờ `GET /v1/commands/pending?wait=25` nhận lệnh ngay (`Status = Delivered`, audit `CommandDelivered`), kiểm tra `targetDeviceId`, kiểm tra chống trùng trong bảng `CloudExecutedCommands` và xác minh lệnh chưa quá hạn bằng đồng hồ đơn điệu neo theo `serverTimeUtc`.
+6. Desktop mở scope ủy quyền ngắn hạn `BeginRemoteCommand(commandId, requestedByDeviceId)` (qua named pipe `remote-enable` / `remote-disable` tới Windows Service `EduFocusProtection`, hoặc trực tiếp trong tiến trình standalone):
+   - Với `enable_protection`: áp dụng engine bảo vệ, mở phiên học mới (nếu chưa có), đặt `ProtectionSource = Remote`, xóa `ScheduleOverrideUntilUtc`.
+   - Với `disable_protection`: dừng monitoring/heartbeat, gỡ engine bảo vệ, kết thúc phiên học, đặt `ProtectionEnabled = false` và tạo `ScheduleOverrideUntilUtc` tới cuối khung giờ lịch đang chạy (để lịch không tự bật lại ngay).
+7. Desktop lưu `CloudExecutedCommands` (giữ 30 ngày), ghi audit cục bộ `RemoteProtectionCommand` + `ProtectionOn`/`ProtectionOff`, hiển thị **banner minh bạch** trên `MainWindow` và thông báo ở khay hệ thống cho học sinh, đồng thời xếp sự kiện `protection_state` (và `protection_off` với `source: "remote"` khi tắt) vào outbox.
+8. Desktop báo kết quả `POST /v1/commands/{id}/result` (`status: "succeeded"`, `code: "ok"`); backend cập nhật `Commands` và ghi audit `CommandCompleted`.
+9. Ứng dụng phụ huynh poll `GET /v1/commands/{id}` thấy `succeeded`, làm mới `GET /v1/protection/state` và cập nhật thẻ trạng thái; nếu là lệnh tắt, tất cả điện thoại đã ghép nối trong gia đình đều nhận thông báo đẩy `protection_off`.
+
+**Luồng thay thế**
+- **Hai điện thoại cùng gửi lệnh khi desktop chưa nhận:** lệnh sau (với `replacePending = true`) hủy lệnh `Pending` trước đó (`Cancelled` / `superseded`); điện thoại đầu thấy trạng thái lệnh đã được thay thế và đồng bộ trạng thái mới nhất.
+- **Lệnh trước đang thực thi (`Delivered`):** backend trả `409 command_pending`; ứng dụng thông báo máy tính đang xử lý lệnh trước đó, chờ hoàn tất rồi làm mới.
+- **Tắt từ xa trong khung giờ lịch học:** `ScheduleOverrideUntilUtc` giữ bảo vệ tắt đến hết khung giờ hiện tại; khi sang khung giờ lịch tiếp theo (hoặc phụ huynh bấm **Bật bảo vệ** từ xa), bảo vệ hoạt động lại bình thường.
+- **Máy tính offline hoặc ứng dụng desktop chưa mở:** lệnh không được nhận trong 5 phút sẽ tự chuyển sang `Expired` (audit `CommandExpired`). Khi máy tính online trở lại sau 5 phút, lệnh cũ **không bao giờ** được giao hay áp dụng trễ; ứng dụng di động hiển thị rõ máy tính chưa phản hồi để phụ huynh thử lại khi máy online.
+- **Liên kết cũ chưa có scope `control`:** backend trả `403 insufficient_scope`; ứng dụng hướng dẫn phụ huynh ghép nối lại thiết bị để cấp quyền điều khiển.
+
+**Ngoại lệ**
+- Engine bảo vệ trên máy tính gặp lỗi (ví dụ không ghi được `hosts`): desktop giữ trạng thái an toàn, ghi `CloudExecutedCommands` và báo `status: "failed"`, `code: "protection_engine_error"`; ứng dụng phụ huynh hiển thị thông báo lỗi tiếng Việt tương ứng.
+- Mất mạng ngay sau khi desktop thực thi xong nhưng trước khi báo `/result`: kết quả đã nằm trong `CloudExecutedCommands`; nếu nhận lại cùng `CommandId`, desktop chỉ gửi lại kết quả đã lưu, không thực thi lặp.
+- Vượt giới hạn 10 lệnh/giờ/thiết bị: backend trả `429 rate_limited` kèm `Retry-After`; ứng dụng hiển thị thời gian chờ.
+- Token `efm_` đã bị thu hồi: backend trả `401`; `SessionExpiryService` xóa phiên cục bộ và đưa ứng dụng về màn hình Welcome.
+
+**Hậu điều kiện**
+- Trạng thái bảo vệ trên máy tính và `DeviceProtectionStates` trên cloud đồng bộ nhất quán.
+- Học sinh được thông báo minh bạch trên máy tính; audit hai phía ghi nhận đầy đủ mà không chứa PIN hay token.
+
+**Business rules:** BR-05, BR-06, BR-07, BR-22, BR-31, BR-33, BR-36.
+
+---
+
+### UC20 — Xác nhận sinh trắc học / khóa màn hình khi tắt bảo vệ từ xa
+
+**Tác nhân:** Phụ huynh, Ứng dụng phụ huynh (Android), Hệ điều hành Android (`BiometricPrompt`)
+**Mô tả:** Bắt buộc xác minh người đang cầm điện thoại là chủ thiết bị trước mỗi lần gửi lệnh tắt bảo vệ từ xa (`disable_protection`), phòng trường hợp phụ huynh để quên điện thoại đang mở khóa hoặc trẻ mượn điện thoại.
+
+**Tiền điều kiện**
+- Phụ huynh đang ở tab **Tổng quan** trên ứng dụng `EduFocus Phụ huynh` và trạng thái máy tính đang là **Đang bật bảo vệ**.
+
+**Trigger**
+- Phụ huynh chạm nút **Tắt bảo vệ**.
+
+**Luồng chính**
+1. Ứng dụng kiểm tra thiết bị Android có phương thức xác thực chủ máy khả dụng hay không thông qua `BiometricManager.CanAuthenticate(BIOMETRIC_STRONG | BIOMETRIC_WEAK | DEVICE_CREDENTIAL)`.
+2. Hệ điều hành Android hiển thị hộp thoại hệ thống `BiometricPrompt` tiếng Việt ("Xác nhận tắt bảo vệ từ xa" — cho phép dùng vân tay, khuôn mặt hoặc mã PIN/mẫu hình/mật khẩu khóa màn hình của điện thoại).
+3. Phụ huynh xác thực thành công trên hộp thoại hệ thống.
+4. Hệ điều hành trả kết quả xác thực thành công (boolean callback) cho ứng dụng — **không** truyền dữ liệu vân tay, khuôn mặt hay mã khóa màn hình cho ứng dụng hoặc lên mạng.
+5. Ứng dụng tiếp tục bước gửi lệnh `POST /v1/commands` (`kind = "disable_protection"`) của **UC19**.
+
+**Luồng thay thế**
+- **Phụ huynh bấm Hủy hoặc thoát hộp thoại xác thực:** ứng dụng dừng thao tác ngay, giữ nguyên trạng thái đang bật và **không gửi bất kỳ HTTP request nào** tới backend.
+- **Điện thoại chưa cài đặt khóa màn hình (không có PIN/mẫu hình/mật khẩu maupun sinh trắc học):** ứng dụng từ chối tắt bảo vệ từ xa, hiển thị thông báo yêu cầu phụ huynh bật khóa màn hình trong Cài đặt Android trước khi sử dụng tính năng tắt từ xa; không có lệnh nào được tạo.
+- **Xác thực sai nhiều lần dẫn đến tạm khóa sinh trắc học trên Android:** Android tự chuyển sang yêu cầu mã khóa màn hình (`DEVICE_CREDENTIAL`) hoặc tạm khóa theo chính sách bảo mật của hệ điều hành; ứng dụng hiển thị thông báo thân thiện và không gọi cloud.
+
+**Ngoại lệ**
+- Activity không ở foreground hoặc phần cứng sinh trắc học báo lỗi tạm thời: ứng dụng hủy thao tác an toàn (fail-closed), không gửi lệnh tắt bảo vệ và cho phép phụ huynh thử lại.
+
+**Hậu điều kiện**
+- Mọi lệnh `disable_protection` rời khỏi ứng dụng di động đều gắn với một lần xác thực chủ thiết bị thành công ngay tại thời điểm bấm; lần tắt tiếp theo luôn phải xác thực lại (không cache phiên xác thực).
+
+**Business rules:** BR-36.
+
+---
+
 ## 5. Luồng xuyên suốt: Một buổi học điển hình
 
 ```text

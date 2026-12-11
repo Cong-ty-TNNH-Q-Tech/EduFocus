@@ -1,12 +1,13 @@
 # Cloud relay (Phase 8) — kiến trúc, API và vận hành
 
-> **Trạng thái:** Thiết kế đích cho Phase 8, chưa phát hành.
-> **Ngày:** 2026-11-17 · **Cập nhật:** 2026-12-07 · **Áp dụng cho:** EduFocus 2.6.0 trở đi (cloud tùy chọn)
+> **Trạng thái:** Đã triển khai (Phase 8 + điều khiển bảo vệ từ xa).
+> **Ngày:** 2026-11-17 · **Cập nhật:** 2026-12-11 · **Áp dụng cho:** EduFocus 2.6.0 trở đi (cloud tùy chọn)
 > **Quyết định kiến trúc:** [ADR-20](./adr/ADR-20-optional-cloud-relay.md),
-> [ADR-21](./adr/ADR-21-session-activity-sharing.md)
+> [ADR-21](./adr/ADR-21-session-activity-sharing.md),
+> [ADR-22](./adr/ADR-22-remote-protection-control.md)
 
-Cloud relay là thành phần **tùy chọn** giúp phụ huynh nhận thông báo đẩy và xem báo cáo tóm tắt trên
-điện thoại. Khi phụ huynh không ghép nối điện thoại, EduFocus hoạt động hoàn toàn cục bộ như trước.
+Cloud relay là thành phần **tùy chọn** giúp phụ huynh nhận thông báo đẩy, xem báo cáo tóm tắt và bật/tắt
+bảo vệ từ xa trên điện thoại. Khi phụ huynh không ghép nối điện thoại, EduFocus hoạt động hoàn toàn cục bộ như trước.
 
 ---
 
@@ -50,14 +51,14 @@ Cloud relay là thành phần **tùy chọn** giúp phụ huynh nhận thông b�
 
 | Thành phần | Vai trò |
 |---|---|
-| `EduFocus.Infrastructure.Cloud` | HTTP client, outbox worker, pairing client phía desktop |
-| `EduFocus.Cloud.Api` | REST API v1, xác thực token, rate limit, ingest |
+| `EduFocus.Infrastructure.Cloud` | HTTP client, outbox worker, downlink `CloudCommandWorker`, pairing client phía desktop |
+| `EduFocus.Cloud.Api` | REST API v1, xác thực token, rate limit, ingest, hàng đợi lệnh điều khiển từ xa |
 | `EduFocus.Cloud.Data` | EF Core model + migration SQLite, repository |
-| `EduFocus.Cloud.Contracts` | DTO dùng chung server (và tham chiếu khi test) |
-| Background jobs | tổng hợp daily summary, gửi push theo preference/quiet hours, retention |
+| `EduFocus.Cloud.Contracts` | DTO dùng chung giữa server, desktop và mobile |
+| Background jobs | tổng hợp daily summary, gửi push theo preference/quiet hours, hết hạn lệnh và retention |
 | WSS + Web Push | kênh chính là WebSocket `GET /v1/push/stream`; Web Push/UnifiedPush là fallback |
 
-Backend **không** nằm trong `EduFocus.slnx`; có solution và CI riêng (`cloud/`).
+Backend có solution và CI riêng (`cloud/EduFocus.Cloud.slnx`); thư viện DTO `EduFocus.Cloud.Contracts` được tham chiếu trực tiếp trong `EduFocus.slnx` và `mobile/EduFocus.Parent.slnx`.
 
 ## 3. Dữ liệu được đồng bộ
 
@@ -413,7 +414,7 @@ bản ghi audit còn lại nhưng không còn định danh gia đình/thiết b�
 giây ≥ 0, phần trăm 0–100 hoặc NULL, quiet minutes 0–1439 và `Kind`/`Type`/`Status`/`Category` chỉ nhận
 giá trị enum đã định nghĩa.
 
-Migration SQLite `InitialCloudSchema` và `AddSessionActivityReports` nằm trong
+Migration SQLite `InitialCloudSchema`, `AddSessionActivityReports` và `AddRemoteProtectionControl` nằm trong
 `cloud/EduFocus.Cloud.Data/Migrations`. Thời gian
 `DateTimeOffset` được lưu thành UTC ticks (INTEGER) để so sánh/sắp xếp ổn định; `DateOnly` lưu TEXT
 theo ISO-8601. Startup tự chạy migration khi `EDUFOCUS_CLOUD_AUTO_MIGRATE=true` (mặc định trong
@@ -469,7 +470,7 @@ yêu cầu; retention chỉ dọn các bản ghi còn sót của gia đình đã
   `ASPNETCORE_URLS`; rate limit tinh chỉnh qua `RateLimiting__…`, chu kỳ gửi qua `Push__PollSeconds`.
   Job bảo trì: `Jobs__Enabled` (mặc định `true`), `Jobs__IntervalSeconds` (60), thời hạn retention
   `Jobs__PairingSessionHours` (24), `Jobs__SyncEventDays` (7), `Jobs__NotificationDays` (30),
-  `Jobs__SessionReportDays` (30), `Jobs__DailySummaryDays` (180), `Jobs__CloudAuditDays` (365),
+  `Jobs__CommandDays` (30), `Jobs__SessionReportDays` (30), `Jobs__DailySummaryDays` (180), `Jobs__CloudAuditDays` (365),
   `Jobs__SoftDeletedFamilyDays` (30).
   VAPID private key **không** commit, không nằm trong image; nếu `Push__Enabled=true` mà thiếu khóa,
   subject hoặc allowlist thì API từ chối khởi động.
@@ -493,7 +494,7 @@ yêu cầu; retention chỉ dọn các bản ghi còn sót của gia đình đã
 - Cloud không có timeline chi tiết; app mobile hiển thị tổng hợp ngày, danh sách cảnh báo và — khi
   chia sẻ hoạt động đang bật (mặc định sau khi ghép nối) — danh sách tên app/website theo từng phiên
   (không URL/title).
-- Không hỗ trợ đồng bộ hai chiều cấu hình blocklist từ điện thoại trong bản này.
+- Chỉ hỗ trợ bật/tắt bảo vệ từ xa (`enable_protection` / `disable_protection`, TTL 5 phút, yêu cầu sinh trắc học hoặc khóa màn hình điện thoại khi tắt); không hỗ trợ sửa cấu hình blocklist hay xem màn hình từ xa trong bản này.
 - SQLite phù hợp một instance API (single-writer); không scale ngang nhiều replica cùng một file. Rate limiting (`pairing:create`, `pairing:claim`, `token`) dùng bộ đếm trong RAM của từng instance API và phân vùng theo IP đối với endpoint chưa xác thực — nhiều thiết bị cùng NAT công cộng sẽ dùng chung hạn mức IP, và khi khởi động lại container bộ đếm sẽ reset. Nếu triển khai sau reverse proxy (Caddy/Nginx), cần cấu hình đúng `Cloud__TrustForwardedHeaders=true` trên mạng nội bộ tin cậy để tránh toàn bộ client dùng chung IP proxy. Nếu cần HA/multi-replica, phải chuyển sang PostgreSQL + distributed rate limiter.
 - Triển khai dưới subpath (ví dụ `https://example.com/edufocus`): cả Desktop (`CloudUrlPolicy` / `CloudSyncClient`), Mobile (`CloudServerUrl` / `CloudApiClient` / `PushStreamClient` WSS) đều giữ nguyên tiền tố subpath khi ghép nối và gọi `/v1/...` (reverse proxy strip prefix `/edufocus` trước khi forward vào container API).
 - Chính sách Quiet Hours (giờ yên lặng):
@@ -507,11 +508,12 @@ yêu cầu; retention chỉ dọn các bản ghi còn sót của gia đình đã
 
 - [ADR-20](./adr/ADR-20-optional-cloud-relay.md) — quyết định và đánh đổi cloud relay.
 - [ADR-21](./adr/ADR-21-session-activity-sharing.md) — chia sẻ hoạt động theo phiên.
+- [ADR-22](./adr/ADR-22-remote-protection-control.md) — điều khiển bật/tắt bảo vệ từ xa từ ứng dụng phụ huynh.
 - [cloud-deploy.md](./cloud-deploy.md) — runbook triển khai, backup/restore, rollback, demo LAN.
-- [privacy-notice.md](./privacy-notice.md) — thông báo quyền riêng tư bản 2.3.
-- [dpia.md](./dpia.md) — data map và đánh giá rủi ro bổ sung cho cloud.
-- [use_cases.md](./use_cases.md) — UC15–UC18.
-- [mobile/README.md](../mobile/README.md) — bốn màn hình, báo cáo hoạt động, push, ký APK và hướng dẫn cài.
+- [privacy-notice.md](./privacy-notice.md) — thông báo quyền riêng tư bản 2.4.
+- [dpia.md](./dpia.md) — data map và đánh giá rủi ro bổ sung cho cloud (bản 2.4).
+- [use_cases.md](./use_cases.md) — UC15–UC20.
+- [mobile/README.md](../mobile/README.md) — bốn màn hình, điều khiển bảo vệ từ xa, báo cáo hoạt động, push, ký APK và hướng dẫn cài.
 - [phase8-e2e-checklist.md](./phase8-e2e-checklist.md) — ma trận E2E, kiểm tra dữ liệu/quyền riêng tư
   và demo script.
 - [system_architecture.md](./system_architecture.md) §10–§11 — vị trí cloud trong kiến trúc.
