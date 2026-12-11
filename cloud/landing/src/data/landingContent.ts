@@ -242,10 +242,10 @@ export const LANDING_CONTENT: Record<Locale, LandingLocaleContent> = {
     hero: {
       competitionTag: 'DỰ ÁN KHOA HỌC KỸ THUẬT & CÔNG NGHỆ GIÁO DỤC',
       versionTag: '.NET 10 LTS · Windows 11 & Android',
-      titleLead: 'Đồng hành rèn luyện sự tập trung khi tự học trên máy tính —',
-      titleHighlight: 'minh bạch, bảo mật cục bộ và không do thám.',
+      titleLead: 'Kiến tạo không gian tự học tập trung',
+      titleHighlight: 'Minh bạch · Mã hóa cục bộ · Không do thám',
       subtitle:
-        'Đề tài nghiên cứu và xây dựng hệ sinh thái Local-first giúp học sinh chủ động quản lý khung giờ tự học, kiểm soát truy cập chatbot AI gây lệ thuộc, ước lượng mức độ tập trung bằng thị giác máy tính ngay trên bộ nhớ RAM (0 ảnh/video lưu đĩa) và mã hóa toàn bộ cơ sở dữ liệu bằng SQLCipher ngay tại máy tính gia đình.',
+        'Hệ sinh thái phần mềm Local-first trên Windows 11 & Android giúp học sinh kiểm soát cám dỗ Chatbot AI trong giờ học, ước lượng sự tập trung ngay trên RAM (0 byte ảnh/video lưu đĩa) và bảo vệ dữ liệu bằng SQLCipher.',
       primaryCta: 'Khám phá điểm mới kỹ thuật',
       secondaryCta: 'Xem đội ngũ 2 học sinh thực hiện',
       sourceCta: 'Tải bộ cài & Mã nguồn (MSI / APK)',
@@ -847,10 +847,10 @@ export const LANDING_CONTENT: Record<Locale, LandingLocaleContent> = {
     hero: {
       competitionTag: 'SCIENCE, ENGINEERING & EDUCATIONAL TECHNOLOGY PROJECT',
       versionTag: '.NET 10 LTS · Windows 11 & Android',
-      titleLead: 'Empowering focused self-study on home computers —',
-      titleHighlight: 'transparent, locally encrypted, and never spyware.',
+      titleLead: 'Engineered for Deep Study Focus',
+      titleHighlight: 'Transparent · Locally Encrypted · Zero Spyware',
       subtitle:
-        'An end-to-end local-first software ecosystem researched and engineered by two high-school students to curb AI chatbot over-reliance during study hours, estimate attention in volatile RAM via on-device computer vision (zero saved photos or video), and protect family study data with SQLCipher encryption.',
+        'A local-first Windows 11 & Android ecosystem built by high-school researchers to pause AI homework-solvers on schedule, estimate focus in RAM (0 bytes saved to disk), and encrypt records with SQLCipher.',
       primaryCta: 'Explore Technical Innovations',
       secondaryCta: 'Meet the 2 Student Authors',
       sourceCta: 'Releases & Source Code (MSI / APK)',
