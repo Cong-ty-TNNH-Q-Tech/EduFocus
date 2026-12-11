@@ -9,6 +9,7 @@ import { FeaturesBentoSection } from './components/FeaturesBentoSection';
 import { WorkflowSection } from './components/WorkflowSection';
 import { PrivacyEthicsSection } from './components/PrivacyEthicsSection';
 import { FaqSection } from './components/FaqSection';
+import { ClosingShowcaseSection } from './components/ClosingShowcaseSection';
 import { Footer } from './components/Footer';
 
 export interface AppProps {
@@ -37,10 +38,10 @@ export function App({ initialLocale = 'vi' }: AppProps) {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F6F7FC] text-[#141827]">
+    <div className="min-h-screen flex flex-col bg-[#050814] text-slate-100">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-xl focus:bg-[#4F46E5] focus:px-4 focus:py-2.5 focus:text-xs focus:font-bold focus:text-white focus:shadow-lg"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-xl focus:bg-indigo-500 focus:px-4 focus:py-2.5 focus:text-xs focus:font-bold focus:text-white focus:shadow-lg"
       >
         {content.skipLink}
       </a>
@@ -52,14 +53,15 @@ export function App({ initialLocale = 'vi' }: AppProps) {
       />
 
       <main id="main-content" className="flex-1">
-        <HeroSection content={content.hero} />
+        <HeroSection locale={locale} content={content.hero} />
         <AuthorsSection content={content.authors} />
-        <ProblemMatrixSection content={content.problem} />
-        <ArchitectureSection content={content.architecture} />
         <FeaturesBentoSection content={content.features} />
+        <ArchitectureSection locale={locale} content={content.architecture} />
+        <ProblemMatrixSection content={content.problem} />
         <WorkflowSection content={content.workflow} />
         <PrivacyEthicsSection content={content.privacy} />
         <FaqSection content={content.faq} />
+        <ClosingShowcaseSection locale={locale} />
       </main>
 
       <Footer

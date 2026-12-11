@@ -10,58 +10,60 @@ export function ProblemMatrixSection({ content }: ProblemMatrixSectionProps) {
     <section
       id="van-de"
       aria-labelledby="problem-heading"
-      className="border-y border-[#E4E8F4] bg-[#F6F8FC] py-20 sm:py-24"
+      className="relative py-24 sm:py-28"
     >
+      <div className="section-divider-glow mx-auto mb-20 max-w-5xl" aria-hidden="true" />
+
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="max-w-3xl">
-          <div className="inline-flex items-center gap-2 rounded-full bg-white px-3.5 py-1 text-xs font-extrabold uppercase tracking-wider text-[#B54708] ring-1 ring-[#F4DEC2]">
+          <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/30 bg-amber-400/10 px-3.5 py-1.5 text-xs font-extrabold uppercase tracking-wider text-amber-200">
             <Compass className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{content.kicker}</span>
           </div>
           <h2
             id="problem-heading"
-            className="mt-4 text-2xl font-extrabold tracking-tight text-[#141827] sm:text-4xl"
+            className="mt-4 text-3xl font-extrabold leading-[1.14] tracking-[-0.025em] text-white sm:text-4xl lg:text-[2.65rem]"
           >
             {content.heading}
           </h2>
-          <p className="mt-3 text-base leading-relaxed text-[#525A72]">
+          <p className="mt-4 text-base leading-relaxed text-slate-300 sm:text-lg">
             {content.description}
           </p>
         </div>
 
-        {/* 3 Urgency Context Cards */}
-        <div className="mt-10 grid gap-5 md:grid-cols-3">
+        {/* 3 Context Challenge Cards */}
+        <div className="mt-12 grid gap-6 md:grid-cols-3">
           {content.contextCards.map((card) => (
             <article
               key={card.title}
-              className="shadow-card-subtle rounded-2xl border border-[#E3E7F3] bg-white p-6"
+              className="glass-surface glass-surface-hover rounded-3xl p-7"
             >
-              <span className="inline-block rounded-lg bg-[#FFF4E5] px-2.5 py-1 font-mono text-[11px] font-bold text-[#B54708]">
+              <span className="inline-block rounded-lg border border-amber-400/25 bg-amber-500/12 px-3 py-1 font-mono text-xs font-bold text-amber-300">
                 {card.stat}
               </span>
-              <h3 className="mt-3.5 text-base font-extrabold text-[#161B2F]">
+              <h3 className="mt-4 text-xl font-extrabold text-white">
                 {card.title}
               </h3>
-              <p className="mt-2 text-xs leading-relaxed text-[#565F78]">
+              <p className="mt-2.5 text-sm leading-relaxed text-slate-300">
                 {card.body}
               </p>
             </article>
           ))}
         </div>
 
-        {/* Comparative Evaluation Matrix for Judging Panel */}
-        <div className="mt-12 overflow-hidden rounded-3xl border border-[#DCE1F2] bg-white shadow-sm">
-          <div className="border-b border-[#E7EAF5] bg-[#FAFBFD] px-6 py-4">
-            <h3 className="text-sm font-extrabold uppercase tracking-wider text-[#2C334E]">
+        {/* High-Contrast Comparative Evaluation Matrix */}
+        <div className="glass-surface mt-12 overflow-hidden rounded-3xl">
+          <div className="border-b border-white/10 bg-white/[0.03] px-7 py-5">
+            <h3 className="text-sm font-extrabold uppercase tracking-wider text-indigo-200">
               {content.matrixTitle}
             </h3>
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] border-collapse text-left text-xs">
+            <table className="w-full min-w-[780px] border-collapse text-left text-sm">
               <thead>
-                <tr className="border-b border-[#E7EAF5] bg-[#F7F9FE] text-[11.5px] font-extrabold text-[#47506A]">
-                  <th scope="col" className="w-1/4 px-6 py-4">
+                <tr className="border-b border-white/10 bg-[#080C1B] text-xs font-extrabold uppercase tracking-wider text-slate-400">
+                  <th scope="col" className="w-1/4 px-7 py-4">
                     {content.matrixHeaders.criterion}
                   </th>
                   <th scope="col" className="w-1/4 px-5 py-4">
@@ -72,43 +74,43 @@ export function ProblemMatrixSection({ content }: ProblemMatrixSectionProps) {
                   </th>
                   <th
                     scope="col"
-                    className="w-1/4 bg-[#F1F2FF] px-6 py-4 text-[#3839B4]"
+                    className="w-1/4 bg-indigo-500/15 px-7 py-4 text-teal-200"
                   >
                     {content.matrixHeaders.edufocus}
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#ECEFF8]">
+              <tbody className="divide-y divide-white/[0.07]">
                 {content.rows.map((row) => (
                   <tr key={row.criterion} className="align-top">
                     <th
                       scope="row"
-                      className="px-6 py-4 font-bold leading-relaxed text-[#181E34]"
+                      className="px-7 py-5 font-bold leading-relaxed text-white"
                     >
                       {row.criterion}
                     </th>
-                    <td className="px-5 py-4 leading-relaxed text-[#5A637C]">
-                      <span className="flex items-start gap-2">
+                    <td className="px-5 py-5 leading-relaxed text-slate-400">
+                      <span className="flex items-start gap-2.5">
                         <MinusCircle
-                          className="mt-0.5 h-4 w-4 shrink-0 text-[#98A1B8]"
+                          className="mt-0.5 h-4 w-4 shrink-0 text-slate-500"
                           aria-hidden="true"
                         />
                         <span>{row.manual}</span>
                       </span>
                     </td>
-                    <td className="px-5 py-4 leading-relaxed text-[#5A637C]">
-                      <span className="flex items-start gap-2">
+                    <td className="px-5 py-5 leading-relaxed text-slate-300">
+                      <span className="flex items-start gap-2.5">
                         <AlertTriangle
-                          className="mt-0.5 h-4 w-4 shrink-0 text-[#D97706]"
+                          className="mt-0.5 h-4 w-4 shrink-0 text-amber-400"
                           aria-hidden="true"
                         />
                         <span>{row.spyware}</span>
                       </span>
                     </td>
-                    <td className="bg-[#F8F8FF] px-6 py-4 font-semibold leading-relaxed text-[#25285E]">
-                      <span className="flex items-start gap-2">
+                    <td className="bg-indigo-500/[0.08] px-7 py-5 font-semibold leading-relaxed text-white">
+                      <span className="flex items-start gap-2.5">
                         <CheckCircle2
-                          className="mt-0.5 h-4 w-4 shrink-0 text-[#0EA5A4]"
+                          className="mt-0.5 h-4 w-4 shrink-0 text-teal-300"
                           aria-hidden="true"
                         />
                         <span>{row.edufocus}</span>

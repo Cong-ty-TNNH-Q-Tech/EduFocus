@@ -10,21 +10,23 @@ export function WorkflowSection({ content }: WorkflowSectionProps) {
     <section
       id="cach-hoat-dong"
       aria-labelledby="workflow-heading"
-      className="border-t border-[#E4E8F4] bg-[#F6F8FC] py-20 sm:py-24"
+      className="relative py-24 sm:py-28"
     >
+      <div className="section-divider-glow mx-auto mb-20 max-w-5xl" aria-hidden="true" />
+
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="max-w-3xl">
-          <div className="inline-flex items-center gap-2 rounded-full bg-[#E6FAF8] px-3.5 py-1 text-xs font-extrabold uppercase tracking-wider text-[#0F766E]">
+          <div className="inline-flex items-center gap-2 rounded-full border border-teal-400/30 bg-teal-500/10 px-3.5 py-1.5 text-xs font-extrabold uppercase tracking-wider text-teal-300">
             <Route className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{content.kicker}</span>
           </div>
           <h2
             id="workflow-heading"
-            className="mt-4 text-2xl font-extrabold tracking-tight text-[#141827] sm:text-4xl"
+            className="mt-4 text-3xl font-extrabold leading-[1.14] tracking-[-0.025em] text-white sm:text-4xl lg:text-[2.65rem]"
           >
             {content.heading}
           </h2>
-          <p className="mt-3 text-base leading-relaxed text-[#525A72]">
+          <p className="mt-4 text-base leading-relaxed text-slate-300 sm:text-lg">
             {content.description}
           </p>
         </div>
@@ -33,32 +35,32 @@ export function WorkflowSection({ content }: WorkflowSectionProps) {
           {content.steps.map((step) => (
             <li
               key={step.step}
-              className="shadow-card-subtle flex flex-col justify-between rounded-3xl border border-[#E2E6F3] bg-white p-5 sm:p-6"
+              className="glass-surface glass-surface-hover flex flex-col justify-between rounded-3xl p-6"
             >
               <div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-[#4F46E5] to-[#0EA5A4] font-mono text-sm font-extrabold text-white shadow-sm">
+                  <span className="inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-indigo-500 to-teal-500 font-mono text-sm font-extrabold text-white shadow-lg shadow-indigo-500/25">
                     {step.step}
                   </span>
-                  <span className="rounded-full bg-[#F2F4FB] px-2.5 py-1 text-[10.5px] font-bold text-[#525A73]">
+                  <span className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[11px] font-semibold text-slate-300">
                     {step.actor}
                   </span>
                 </div>
 
-                <h3 className="mt-4 text-base font-extrabold text-[#161B2E]">
+                <h3 className="mt-5 text-lg font-extrabold text-white">
                   {step.title}
                 </h3>
-                <p className="mt-2 text-xs leading-relaxed text-[#535C75]">
+                <p className="mt-2.5 text-sm leading-relaxed text-slate-300">
                   {step.description}
                 </p>
               </div>
 
-              <div className="mt-5 rounded-xl border border-[#E8ECF7] bg-[#F8FAFE] p-3 text-[11px] leading-relaxed text-[#414963]">
+              <div className="mt-6 rounded-2xl border border-white/[0.07] bg-[#070B18] p-3.5 text-xs leading-relaxed text-slate-300">
                 <CheckCircle2
-                  className="mr-1.5 inline h-3.5 w-3.5 text-[#0EA5A4]"
+                  className="mr-1.5 inline h-3.5 w-3.5 text-teal-300"
                   aria-hidden="true"
                 />
-                <span className="font-medium">{step.technicalNote}</span>
+                <span>{step.technicalNote}</span>
               </div>
             </li>
           ))}

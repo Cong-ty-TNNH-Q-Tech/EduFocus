@@ -17,48 +17,50 @@ export function PrivacyEthicsSection({ content }: PrivacyEthicsSectionProps) {
     <section
       id="quyen-rieng-tu"
       aria-labelledby="privacy-heading"
-      className="bg-obsidian-mesh relative py-20 text-white sm:py-24"
+      className="relative py-24 sm:py-28"
     >
+      <div className="section-divider-glow mx-auto mb-20 max-w-5xl" aria-hidden="true" />
+
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="max-w-3xl">
-          <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/8 px-3.5 py-1 text-xs font-extrabold uppercase tracking-wider text-[#93C5FD]">
+          <div className="inline-flex items-center gap-2 rounded-full border border-indigo-400/30 bg-indigo-500/10 px-3.5 py-1.5 text-xs font-extrabold uppercase tracking-wider text-indigo-300">
             <Scale className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{content.kicker}</span>
           </div>
           <h2
             id="privacy-heading"
-            className="mt-4 text-2xl font-extrabold tracking-tight text-white sm:text-4xl"
+            className="mt-4 text-3xl font-extrabold leading-[1.14] tracking-[-0.025em] text-white sm:text-4xl lg:text-[2.65rem]"
           >
             {content.heading}
           </h2>
-          <p className="mt-3 text-base leading-relaxed text-white/75">
+          <p className="mt-4 text-base leading-relaxed text-slate-300 sm:text-lg">
             {content.description}
           </p>
         </div>
 
-        <div className="mt-12 grid gap-6 lg:grid-cols-2">
+        <div className="mt-12 grid gap-8 lg:grid-cols-2">
           {/* Privacy Commitments */}
-          <div className="rounded-3xl border border-[#5EEAD4]/25 bg-white/[0.05] p-6 backdrop-blur-sm sm:p-8">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
-              <h3 className="flex items-center gap-2.5 text-lg font-extrabold text-white">
-                <ShieldCheck className="h-5 w-5 text-[#5EEAD4]" aria-hidden="true" />
+          <div className="glass-surface rounded-3xl border-teal-400/25 p-7 sm:p-9">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-5">
+              <h3 className="flex items-center gap-2.5 text-xl font-extrabold text-white">
+                <ShieldCheck className="h-6 w-6 text-teal-300" aria-hidden="true" />
                 <span>{content.commitmentsTitle}</span>
               </h3>
-              <span className="rounded-full bg-[#0EA5A4]/25 px-3 py-1 font-mono text-[10.5px] font-bold text-[#5EEAD4]">
+              <span className="rounded-full bg-teal-500/15 px-3 py-1 font-mono text-xs font-bold text-teal-300 ring-1 ring-teal-400/30">
                 {content.commitmentsBadge}
               </span>
             </div>
 
-            <ul className="mt-6 space-y-4">
+            <ul className="mt-6 space-y-5">
               {content.commitments.map((item) => (
-                <li key={item.title} className="flex items-start gap-3">
+                <li key={item.title} className="flex items-start gap-3.5">
                   <CheckCircle2
-                    className="mt-0.5 h-4 w-4 shrink-0 text-[#5EEAD4]"
+                    className="mt-1 h-4 w-4 shrink-0 text-teal-300"
                     aria-hidden="true"
                   />
                   <div>
-                    <p className="text-sm font-bold text-white">{item.title}</p>
-                    <p className="mt-1 text-xs leading-relaxed text-white/72">
+                    <p className="text-base font-bold text-white">{item.title}</p>
+                    <p className="mt-1 text-sm leading-relaxed text-slate-300">
                       {item.detail}
                     </p>
                   </div>
@@ -68,27 +70,27 @@ export function PrivacyEthicsSection({ content }: PrivacyEthicsSectionProps) {
           </div>
 
           {/* Honest Scientific Boundaries */}
-          <div className="rounded-3xl border border-[#FBBF24]/25 bg-white/[0.05] p-6 backdrop-blur-sm sm:p-8">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
-              <h3 className="flex items-center gap-2.5 text-lg font-extrabold text-white">
-                <AlertCircle className="h-5 w-5 text-[#FCD34D]" aria-hidden="true" />
+          <div className="glass-surface rounded-3xl border-amber-400/25 p-7 sm:p-9">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-5">
+              <h3 className="flex items-center gap-2.5 text-xl font-extrabold text-white">
+                <AlertCircle className="h-6 w-6 text-amber-300" aria-hidden="true" />
                 <span>{content.limitsTitle}</span>
               </h3>
-              <span className="rounded-full bg-[#F59E0B]/20 px-3 py-1 font-mono text-[10.5px] font-bold text-[#FDE68A]">
+              <span className="rounded-full bg-amber-500/15 px-3 py-1 font-mono text-xs font-bold text-amber-300 ring-1 ring-amber-400/30">
                 {content.limitsBadge}
               </span>
             </div>
 
-            <ul className="mt-6 space-y-4">
+            <ul className="mt-6 space-y-5">
               {content.limits.map((item) => (
-                <li key={item.title} className="flex items-start gap-3">
+                <li key={item.title} className="flex items-start gap-3.5">
                   <AlertCircle
-                    className="mt-0.5 h-4 w-4 shrink-0 text-[#FCD34D]"
+                    className="mt-1 h-4 w-4 shrink-0 text-amber-300"
                     aria-hidden="true"
                   />
                   <div>
-                    <p className="text-sm font-bold text-white">{item.title}</p>
-                    <p className="mt-1 text-xs leading-relaxed text-white/72">
+                    <p className="text-base font-bold text-white">{item.title}</p>
+                    <p className="mt-1 text-sm leading-relaxed text-slate-300">
                       {item.detail}
                     </p>
                   </div>
@@ -105,11 +107,11 @@ export function PrivacyEthicsSection({ content }: PrivacyEthicsSectionProps) {
               key={doc.href}
               href={doc.href}
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 rounded-2xl border border-white/15 bg-white/8 px-4 py-2.5 text-xs font-bold text-white/90 transition-colors hover:border-white/35 hover:bg-white/14"
+              className="inline-flex items-center gap-2.5 rounded-2xl border border-white/12 bg-white/[0.05] px-4 py-3 text-xs font-bold text-slate-200 transition-all hover:border-indigo-400/45 hover:bg-white/[0.1] hover:text-white"
             >
-              <FileCheck2 className="h-4 w-4 text-[#7EEAE0]" aria-hidden="true" />
+              <FileCheck2 className="h-4 w-4 text-teal-300" aria-hidden="true" />
               <span>{doc.label}</span>
-              <ExternalLink className="h-3.5 w-3.5 text-white/55" aria-hidden="true" />
+              <ExternalLink className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
             </a>
           ))}
         </div>
