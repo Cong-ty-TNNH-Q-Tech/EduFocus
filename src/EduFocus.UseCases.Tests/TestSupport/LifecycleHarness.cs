@@ -47,8 +47,18 @@ internal sealed class LifecycleHarness
             Audits,
             Correlation,
             Logger,
-            Clock);
+            Clock,
+            stopRemoteCommandsAsync: (_, _) =>
+            {
+                RemoteCommandStopCalls++;
+                EngineRemoveCountAtRemoteStop = Engine.RemoveCount;
+                return Task.CompletedTask;
+            });
     }
+
+    public int RemoteCommandStopCalls { get; private set; }
+
+    public int EngineRemoveCountAtRemoteStop { get; private set; }
 
     public FakeAppSettingsRepository Settings { get; } = new();
 

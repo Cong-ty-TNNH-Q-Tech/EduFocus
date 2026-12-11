@@ -47,6 +47,7 @@ public sealed class AppLifecycleService : IAppLifecycleUseCase
     private readonly ProtectionHostModeOptions _hostMode;
     private readonly IAttentionEventRepository? _attentionEvents;
     private readonly IWatchdogRuntimePort? _watchdogRuntime;
+    private readonly Func<TimeSpan, CancellationToken, Task>? _stopRemoteCommandsAsync;
 
     public AppLifecycleService(
         IParentModeUseCase parentMode,
@@ -63,7 +64,8 @@ public sealed class AppLifecycleService : IAppLifecycleUseCase
         TimeProvider timeProvider,
         ProtectionHostModeOptions? hostMode = null,
         IAttentionEventRepository? attentionEvents = null,
-        IWatchdogRuntimePort? watchdogRuntime = null)
+        IWatchdogRuntimePort? watchdogRuntime = null,
+        Func<TimeSpan, CancellationToken, Task>? stopRemoteCommandsAsync = null)
     {
         _parentMode = parentMode ?? throw new ArgumentNullException(nameof(parentMode));
         _protection = protection ?? throw new ArgumentNullException(nameof(protection));
@@ -80,6 +82,7 @@ public sealed class AppLifecycleService : IAppLifecycleUseCase
         _hostMode = hostMode ?? new ProtectionHostModeOptions();
         _attentionEvents = attentionEvents;
         _watchdogRuntime = watchdogRuntime;
+        _stopRemoteCommandsAsync = stopRemoteCommandsAsync;
     }
 
     public async Task<AppExitResult> ExitWithPinAsync(
@@ -234,6 +237,24 @@ public sealed class AppLifecycleService : IAppLifecycleUseCase
         ParentAuthResult login,
         CancellationToken cancellationToken)
     {
+        if (_stopRemoteCommandsAsync is not null)
+        {
+            try
+            {
+                await _stopRemoteCommandsAsync(TimeSpan.FromSeconds(2), cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger.Warning(
+                    LogCategories.Cloud,
+                    $"Could not stop remote command worker before clean exit ({ex.GetType().Name}).");
+            }
+        }
+
         var disable = await _protection.DisableForExitAsync(cancellationToken);
         var warnings = new List<string>(disable.Warnings);
         var now = UtcNow();

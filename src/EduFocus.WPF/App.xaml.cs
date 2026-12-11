@@ -7,6 +7,7 @@ using EduFocus.Infrastructure;
 using EduFocus.Infrastructure.Attention;
 using EduFocus.Infrastructure.Attention.Camera;
 using EduFocus.Infrastructure.Cloud;
+using EduFocus.Infrastructure.Logging;
 using EduFocus.Infrastructure.Protection.Certificates;
 using EduFocus.Infrastructure.ServiceControl;
 using EduFocus.Infrastructure.Watchdog;
@@ -126,6 +127,8 @@ public partial class App : Application
                 Services.GetRequiredService<ScheduleSchedulerService>().Start();
                 Services.GetRequiredService<RetentionSchedulerService>().Start();
             }
+
+            _ = Task.Run(() => Services.GetService<UpdaterService>()?.CleanupStaleStagingDirectories());
 
             _startupCompleted = true;
         }
@@ -434,7 +437,24 @@ public partial class App : Application
         services.AddSingleton(new DataDeletionOptions());
         services.AddSingleton<IPrivacySettingsUseCase, PrivacySettingsService>();
         services.AddSingleton<IDataDeletionUseCase, DataDeletionService>();
-        services.AddSingleton<IAppLifecycleUseCase, AppLifecycleService>();
+        services.AddSingleton<IAppLifecycleUseCase>(provider => new AppLifecycleService(
+            provider.GetRequiredService<IParentModeUseCase>(),
+            provider.GetRequiredService<IProtectionUseCase>(),
+            provider.GetRequiredService<IStudySessionRepository>(),
+            provider.GetRequiredService<IStudySessionHeartbeatUseCase>(),
+            provider.GetRequiredService<IActivityUseCase>(),
+            provider.GetRequiredService<IAttentionPipelineUseCase>(),
+            provider.GetRequiredService<IAttentionMonitorUseCase>(),
+            provider.GetRequiredService<IAppSettingsRepository>(),
+            provider.GetRequiredService<IAuditLogRepository>(),
+            provider.GetRequiredService<ICorrelationContext>(),
+            provider.GetRequiredService<IAppLogger>(),
+            provider.GetRequiredService<TimeProvider>(),
+            provider.GetRequiredService<ProtectionHostModeOptions>(),
+            provider.GetRequiredService<IAttentionEventRepository>(),
+            provider.GetRequiredService<IWatchdogRuntimePort>(),
+            stopRemoteCommandsAsync: (timeout, ct) =>
+                provider.GetService<CloudCommandWorker>()?.StopAsync(timeout, ct) ?? Task.CompletedTask));
         services.AddSingleton<DatabaseBootstrapper>();
 
         services.AddSingleton(UpdaterTrustOptions.FromAssemblyMetadata());
@@ -626,16 +646,21 @@ public partial class App : Application
             logger.Warning(LogCategories.Watchdog, $"Graceful watchdog stop threw {ex.GetType().Name}.");
         }
 
-        if (!stopped)
+        // Always sweep residual EduFocus processes even if RequestStopAsync returned true,
+        // because a newly spawned process may not yet own Global\EduFocus_Watchdog_Mutex
+        // while still holding edufocus.db open during DELETEUSERDATA=1 uninstall (#166).
+        var allTerminated = ForceTerminateOtherEduFocusProcesses(logger);
+        if (!allTerminated)
         {
-            stopped = ForceTerminateOtherEduFocusProcesses(logger);
-            if (!stopped)
-            {
-                exitCode = 1;
-                logger.Warning(
-                    LogCategories.Watchdog,
-                    "The watchdog process did not stop within the wait time during uninstall.");
-            }
+            stopped = false;
+            exitCode = 1;
+            logger.Warning(
+                LogCategories.Watchdog,
+                "One or more EduFocus processes did not stop within the wait time during uninstall.");
+        }
+        else
+        {
+            stopped = true;
         }
 
         var runtimeFiles = provider.GetRequiredService<WatchdogRuntimeFiles>();
@@ -907,6 +932,10 @@ public partial class App : Application
     {
         var services = new ServiceCollection();
         services.AddInfrastructureServices();
+        services.AddSingleton(new FileLoggerOptions
+        {
+            DirectoryPath = Path.Combine(Path.GetTempPath(), "EduFocus", "maintenance-logs"),
+        });
         return services.BuildServiceProvider();
     }
 
@@ -968,6 +997,16 @@ public partial class App : Application
                         services.GetService<TrayIconService>()?.Dispose();
                 }
                 catch { }
+
+                if (_startupCompleted && services.GetService<CloudCommandWorker>() is { } commandWorker)
+                {
+                    try
+                    {
+                        Task.Run(() => commandWorker.StopAsync(TimeSpan.FromSeconds(2)))
+                            .Wait(TimeSpan.FromSeconds(3));
+                    }
+                    catch { /* best effort remote command worker stop before final outbox drain */ }
+                }
 
                 if (_startupCompleted && services.GetService<CloudSyncWorker>() is { } syncWorker)
                 {

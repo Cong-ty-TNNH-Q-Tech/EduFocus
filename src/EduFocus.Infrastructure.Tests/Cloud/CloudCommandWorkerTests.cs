@@ -230,6 +230,40 @@ public sealed class CloudCommandWorkerTests
         harness.Audits.Entries.Should().ContainSingle(a => a.EventType == AuditEventType.CloudSyncFailed);
     }
 
+    [Fact]
+    public async Task StopAsync_cancels_in_flight_poll_and_blocks_subsequent_commands()
+    {
+        var harness = new Harness();
+        var pollStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        harness.Sync.CustomPollAsync = async ct =>
+        {
+            pollStarted.TrySetResult(true);
+            await Task.Delay(TimeSpan.FromSeconds(30), ct);
+            return null;
+        };
+
+        harness.Worker.Start();
+        await pollStarted.Task.WaitAsync(TimeSpan.FromSeconds(3));
+
+        await harness.Worker.StopAsync(TimeSpan.FromSeconds(2));
+
+        harness.Sync.CustomPollAsync = null;
+        harness.Sync.PendingCommands.Enqueue(new CloudRemoteCommand(
+            Guid.NewGuid(),
+            DesktopDeviceId,
+            MobileDeviceId,
+            CloudRemoteCommandKind.EnableProtection,
+            Start,
+            Start.AddMinutes(5),
+            Start));
+
+        var afterStop = await harness.Worker.RunOnceAsync();
+        afterStop.Status.Should().Be(CloudCommandStepStatus.Unlinked);
+        harness.Protection.EnableCalls.Should().Be(0);
+
+        harness.Worker.Dispose();
+    }
+
     private sealed class Harness
     {
         public Harness(bool linked = true)
@@ -429,6 +463,8 @@ public sealed class CloudCommandWorkerTests
 
         public CloudSyncException? PollFailure { get; set; }
 
+        public Func<CancellationToken, Task<CloudRemoteCommand?>>? CustomPollAsync { get; set; }
+
         public int PollCalls { get; private set; }
 
         public List<(Guid CommandId, CloudRemoteCommandResult Result)> ReportedResults { get; } = [];
@@ -440,6 +476,9 @@ public sealed class CloudCommandWorkerTests
             CancellationToken cancellationToken = default)
         {
             PollCalls++;
+            if (CustomPollAsync is not null)
+                return CustomPollAsync(cancellationToken);
+
             if (PollFailure is not null)
                 throw PollFailure;
 

@@ -133,6 +133,30 @@ public sealed class FileLoggerTests : IDisposable
         File.Exists(recentPath).Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("relative\\appdata")]
+    [InlineData(@"C:\Windows\system32\config\systemprofile\AppData\Local")]
+    public void ResolveDefaultDirectory_falls_back_to_temp_for_missing_unrooted_or_systemprofile_appdata(string? localAppData)
+    {
+        var tempDir = Path.GetFullPath(Path.Combine(_root, "temp-fallback"));
+        var resolved = FileLoggerOptions.ResolveDefaultDirectory(localAppData, tempDir);
+
+        resolved.Should().Be(Path.Combine(tempDir, "EduFocus", "logs"));
+    }
+
+    [Fact]
+    public void ResolveDefaultDirectory_uses_user_local_appdata_when_present()
+    {
+        var userLocal = Path.GetFullPath(Path.Combine(_root, "UserLocalAppData"));
+        var tempDir = Path.GetFullPath(Path.Combine(_root, "temp-fallback"));
+
+        var resolved = FileLoggerOptions.ResolveDefaultDirectory(userLocal, tempDir);
+        resolved.Should().Be(Path.Combine(userLocal, "EduFocus", "logs"));
+    }
+
     private FileLogger CreateLogger(long fileSizeLimitBytes = FileLoggerOptions.DefaultFileSizeLimitBytes) =>
         new(
             new FileLoggerOptions

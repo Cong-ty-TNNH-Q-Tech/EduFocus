@@ -77,6 +77,7 @@ public sealed class CloudCommandWorker : IDisposable
 
     private CancellationTokenSource? _cts;
     private Task? _loop;
+    private bool _stopped;
     private bool _disposed;
     private int _consecutiveErrors;
     private DateTime? _authFailedAtUtc;
@@ -128,20 +129,75 @@ public sealed class CloudCommandWorker : IDisposable
     {
         lock (_lifecycleLock)
         {
-            if (_disposed || _loop is not null)
+            if (_disposed || _stopped || _loop is not null)
                 return;
 
-            _cts = new CancellationTokenSource();
-            var token = _cts.Token;
-            _loop = Task.Run(() => RunLoopAsync(token), CancellationToken.None);
+            var loopCts = new CancellationTokenSource();
+            _cts = loopCts;
+            _loop = Task.Run(() => RunLoopAsync(loopCts), CancellationToken.None);
+        }
+    }
+
+    /// <summary>
+    /// Cancels any in-flight command long-poll and waits up to <paramref name="timeout"/>
+    /// for the worker loop to exit so no remote command can toggle protection during shutdown (#166).
+    /// </summary>
+    public async Task StopAsync(TimeSpan timeout, CancellationToken cancellationToken = default)
+    {
+        CancellationTokenSource? cts;
+        Task? loopTask;
+        lock (_lifecycleLock)
+        {
+            _stopped = true;
+            cts = _cts;
+            loopTask = _loop;
+            _cts = null;
+            _loop = null;
+        }
+
+        if (cts is not null)
+        {
+            try
+            {
+                cts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }
+
+        WakeSignalBestEffort();
+
+        if (loopTask is null || timeout <= TimeSpan.Zero)
+            return;
+
+        using var budgetCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        budgetCts.CancelAfter(timeout);
+        try
+        {
+            await loopTask.WaitAsync(budgetCts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            _logger.Warning(
+                LogCategories.Cloud,
+                $"Cloud command worker loop faulted during stop ({ex.GetType().Name}).");
         }
     }
 
     public void NotifyLinkChanged()
     {
-        if (_disposed)
+        if (_disposed || _stopped)
             return;
 
+        WakeSignalBestEffort();
+    }
+
+    private void WakeSignalBestEffort()
+    {
         try
         {
             if (_signal.CurrentCount == 0)
@@ -157,6 +213,9 @@ public sealed class CloudCommandWorker : IDisposable
 
     public async Task<CloudCommandStepResult> RunOnceAsync(CancellationToken cancellationToken = default)
     {
+        if (_stopped || _disposed)
+            return new CloudCommandStepResult(CloudCommandStepStatus.Unlinked, IdleUnlinkedDelay);
+
         if (!await _gate.WaitAsync(0, cancellationToken).ConfigureAwait(false))
             return new CloudCommandStepResult(CloudCommandStepStatus.NoCommand, TimeSpan.Zero);
 
@@ -227,14 +286,18 @@ public sealed class CloudCommandWorker : IDisposable
     public void Dispose()
     {
         CancellationTokenSource? cts;
+        Task? loopTask;
         lock (_lifecycleLock)
         {
             if (_disposed)
                 return;
 
             _disposed = true;
+            _stopped = true;
             cts = _cts;
+            loopTask = _loop;
             _cts = null;
+            _loop = null;
         }
 
         if (cts is not null)
@@ -246,53 +309,72 @@ public sealed class CloudCommandWorker : IDisposable
             catch (ObjectDisposedException)
             {
             }
-        }
 
-        try
-        {
-            _signal.Release();
-        }
-        catch
-        {
-        }
-    }
-
-    private async Task RunLoopAsync(CancellationToken cancellationToken)
-    {
-        while (!cancellationToken.IsCancellationRequested)
-        {
-            try
+            if (loopTask is null)
             {
-                var step = await RunOnceAsync(cancellationToken).ConfigureAwait(false);
-                if (step.NextDelay > TimeSpan.Zero)
-                {
-                    if (step.Status is CloudCommandStepStatus.Unlinked or CloudCommandStepStatus.PausedForAuth)
-                    {
-                        await _signal.WaitAsync(step.NextDelay, cancellationToken).ConfigureAwait(false);
-                    }
-                    else
-                    {
-                        await _delay(step.NextDelay, cancellationToken).ConfigureAwait(false);
-                    }
-                }
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception ex)
-            {
-                _logger.Warning(
-                    LogCategories.Cloud,
-                    $"Cloud command worker loop encountered an unexpected error ({ex.GetType().Name}).");
                 try
                 {
-                    await _delay(ErrorBackoffs[0], cancellationToken).ConfigureAwait(false);
+                    cts.Dispose();
                 }
-                catch (OperationCanceledException)
+                catch (ObjectDisposedException)
+                {
+                }
+            }
+        }
+
+        WakeSignalBestEffort();
+    }
+
+    private async Task RunLoopAsync(CancellationTokenSource loopCts)
+    {
+        var cancellationToken = loopCts.Token;
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                try
+                {
+                    var step = await RunOnceAsync(cancellationToken).ConfigureAwait(false);
+                    if (step.NextDelay > TimeSpan.Zero)
+                    {
+                        if (step.Status is CloudCommandStepStatus.Unlinked or CloudCommandStepStatus.PausedForAuth)
+                        {
+                            await _signal.WaitAsync(step.NextDelay, cancellationToken).ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            await _delay(step.NextDelay, cancellationToken).ConfigureAwait(false);
+                        }
+                    }
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
                     break;
                 }
+                catch (Exception ex)
+                {
+                    _logger.Warning(
+                        LogCategories.Cloud,
+                        $"Cloud command worker loop encountered an unexpected error ({ex.GetType().Name}).");
+                    try
+                    {
+                        await _delay(ErrorBackoffs[0], cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        break;
+                    }
+                }
+            }
+        }
+        finally
+        {
+            try
+            {
+                loopCts.Dispose();
+            }
+            catch (ObjectDisposedException)
+            {
             }
         }
     }
@@ -409,6 +491,10 @@ public sealed class CloudCommandWorker : IDisposable
 
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_stopped || _disposed)
+                throw new OperationCanceledException(cancellationToken);
+
             using var authScope = _authorizer.BeginRemoteCommand(command.Id, command.RequestedByDeviceId);
             operationResult = enableRequested
                 ? await _protection.EnableAsync(cancellationToken).ConfigureAwait(false)

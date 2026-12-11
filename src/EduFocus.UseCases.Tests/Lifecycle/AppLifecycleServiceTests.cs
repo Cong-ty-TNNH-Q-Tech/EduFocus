@@ -306,4 +306,21 @@ public sealed class AppLifecycleServiceTests
         harness.Sessions.Sessions.Should().ContainSingle()
             .Which.Status.Should().Be(StudySessionStatus.Completed);
     }
+
+    [Fact]
+    public async Task Clean_exit_stops_remote_command_worker_before_removing_protection_while_wrong_pin_does_not()
+    {
+        var harness = await LifecycleHarness.WithPinAsync();
+        await harness.EnableProtectionAsync();
+
+        var wrong = await harness.Lifecycle.ExitWithPinAsync("000000");
+        wrong.CanExit.Should().BeFalse();
+        harness.RemoteCommandStopCalls.Should().Be(0);
+
+        var ok = await harness.Lifecycle.ExitWithPinAsync(LifecycleHarness.Pin);
+        ok.CanExit.Should().BeTrue();
+        harness.RemoteCommandStopCalls.Should().Be(1);
+        harness.EngineRemoveCountAtRemoteStop.Should().Be(0, "remote commands must be stopped before protection is disabled");
+        harness.Engine.RemoveCount.Should().Be(1);
+    }
 }
