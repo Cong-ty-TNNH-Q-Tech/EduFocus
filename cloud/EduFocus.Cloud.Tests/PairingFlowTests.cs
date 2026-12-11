@@ -158,6 +158,38 @@ public sealed class PairingFlowTests
         Assert.Equal(HttpStatusCode.NotFound, otherSession.StatusCode);
     }
 
+    [Fact]
+    public async Task Delete_self_revokes_token_and_cancels_unclaimed_pairing_session()
+    {
+        var connectionString = Environment.GetEnvironmentVariable(TestDbVariable);
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            return;
+        }
+
+        await ResetDatabaseAsync(connectionString);
+        await using var factory = new CloudApiFactory(connectionString);
+        using var anonymous = factory.CreateClient();
+
+        var createResponse = await anonymous.PostAsJsonAsync(
+            "/v1/pairing/sessions",
+            new CreatePairingSessionRequest("Student PC", "windows"));
+        var session = (await createResponse.Content.ReadFromJsonAsync<PairingSessionResponse>(Json))!;
+
+        using var desktop = CreateAuthenticatedClient(factory, session.DesktopToken);
+        var revokeSelf = await desktop.DeleteAsync("/v1/devices/self");
+        Assert.Equal(HttpStatusCode.OK, revokeSelf.StatusCode);
+
+        // Token is immediately invalid
+        Assert.Equal(HttpStatusCode.Unauthorized, (await desktop.GetAsync("/v1/link/status")).StatusCode);
+
+        // Unclaimed pairing code can no longer be claimed
+        var claimAttempt = await anonymous.PostAsJsonAsync(
+            "/v1/pairing/claim",
+            new ClaimPairingRequest(session.Code, "Parent phone", "android", SessionId: session.SessionId.ToString("D")));
+        Assert.NotEqual(HttpStatusCode.OK, claimAttempt.StatusCode);
+    }
+
     private static HttpClient CreateAuthenticatedClient(CloudApiFactory factory, string token)
     {
         var client = factory.CreateClient();

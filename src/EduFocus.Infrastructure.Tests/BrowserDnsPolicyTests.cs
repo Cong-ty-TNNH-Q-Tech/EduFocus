@@ -158,6 +158,37 @@ public sealed class BrowserDnsPolicyTests : IDisposable
         nullEntry.Should().Throw<ArgumentException>();
     }
 
+    [Fact]
+    public async Task Defaults_include_brave_and_firefox_and_dword_policy_roundtrips()
+    {
+        BrowserDnsPolicyTarget.Defaults.Select(target => target.Name)
+            .Should().Contain(["Chrome", "Edge", "Brave", "Firefox"]);
+
+        var bravePath = _rootPath + @"\Policies\Brave";
+        var firefoxPath = _rootPath + @"\Policies\Firefox\DNSOverHTTPS";
+        WriteValue(firefoxPath, RegistryView.Registry64, "Enabled", 1, RegistryValueKind.DWord);
+
+        var options = _options with
+        {
+            Targets =
+            [
+                new("Brave", bravePath),
+                new("Firefox", firefoxPath, BrowserDnsPolicyOptions.FirefoxPolicyValueName, 0, RegistryValueKind.DWord)
+            ]
+        };
+        var policy = new BrowserDnsPolicy(options, _logger);
+
+        var applyWarnings = await policy.ApplyAsync();
+        applyWarnings.Should().BeEmpty();
+        ReadString(bravePath, RegistryView.Registry64).Should().Be("off");
+        ReadValue(firefoxPath, RegistryView.Registry64, "Enabled").Should().Be(0);
+
+        var restoreWarnings = await policy.RestoreAsync();
+        restoreWarnings.Should().BeEmpty();
+        ReadString(bravePath, RegistryView.Registry64).Should().BeNull();
+        ReadValue(firefoxPath, RegistryView.Registry64, "Enabled").Should().Be(1);
+    }
+
     public void Dispose()
     {
         foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })

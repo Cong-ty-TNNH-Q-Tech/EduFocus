@@ -18,6 +18,8 @@ internal sealed class FakeCloudSyncPort : ICloudSyncPort
 
     public List<(Guid DeviceId, string Token)> RevokedDevices { get; } = [];
 
+    public List<string> RevokedSelfTokens { get; } = [];
+
     public int DeleteFamilyCalls { get; private set; }
 
     public CloudPairingSession Session { get; set; } = CreatePendingSession();
@@ -111,6 +113,20 @@ internal sealed class FakeCloudSyncPort : ICloudSyncPort
     {
         Calls.Add("revoke-device");
         RevokedDevices.Add((deviceId, desktopToken));
+
+        if (UnlinkFailure is not null)
+            throw UnlinkFailure;
+
+        return Task.CompletedTask;
+    }
+
+    public Task RevokeCurrentDeviceAsync(
+        Uri cloudBaseUrl,
+        string desktopToken,
+        CancellationToken cancellationToken = default)
+    {
+        Calls.Add("revoke-self");
+        RevokedSelfTokens.Add(desktopToken);
 
         if (UnlinkFailure is not null)
             throw UnlinkFailure;

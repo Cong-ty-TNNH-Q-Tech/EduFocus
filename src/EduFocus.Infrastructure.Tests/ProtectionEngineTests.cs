@@ -107,6 +107,56 @@ public sealed class ProtectionEngineTests
     }
 
     [Fact]
+    public async Task Apply_emits_warning_when_stored_domains_exceed_max_limit()
+    {
+        for (var i = 0; i < 5_001; i++)
+        {
+            _rules.Rules.Add(BlockRule.Create(
+                RuleType.Domain,
+                RuleMatchType.Suffix,
+                $"site{i}.example.com",
+                BlockRuleCategory.Custom,
+                BlockRuleEffect.Block,
+                Now));
+        }
+
+        await using var engine = CreateEngine();
+        var warnings = await engine.ApplyAsync();
+
+        warnings.Should().Contain(ProtectionEngine.DomainLimitExceededWarning);
+        _hosts.Applied.Should().HaveCount(10_000);
+        _logger.Messages.Should().Contain(message => message.Contains("exceeds the hosts limit"));
+    }
+
+    [Fact]
+    public async Task Allow_suffix_rule_exempts_blocked_subdomains()
+    {
+        _rules.Rules.AddRange(
+        [
+            BlockRule.Create(
+                RuleType.Domain,
+                RuleMatchType.Exact,
+                "portal.school.edu.vn",
+                BlockRuleCategory.Custom,
+                BlockRuleEffect.Block,
+                Now),
+            BlockRule.Create(
+                RuleType.Domain,
+                RuleMatchType.Suffix,
+                "school.edu.vn",
+                BlockRuleCategory.Study,
+                BlockRuleEffect.Allow,
+                Now),
+            Rule(RuleType.Domain, "tiktok.com")
+        ]);
+
+        await using var engine = CreateEngine();
+        await engine.ApplyAsync();
+
+        _hosts.Applied.Should().Equal("tiktok.com");
+    }
+
+    [Fact]
     public async Task Apply_returns_warning_when_block_page_port_is_busy()
     {
         _rules.Rules.Add(Rule(RuleType.Domain, "chatgpt.com"));

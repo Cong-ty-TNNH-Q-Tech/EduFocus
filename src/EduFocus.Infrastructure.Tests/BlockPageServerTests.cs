@@ -291,6 +291,28 @@ public sealed class BlockPageServerTests
     }
 
     [Fact]
+    public async Task Suffix_rules_and_ports_are_honored_while_allow_rules_take_precedence()
+    {
+        await using var server = CreateServer();
+        server.ConfigureDomainRules(
+            blockedSuffixDomains: ["youtube.com"],
+            allowedExactDomains: ["music.youtube.com"],
+            allowedSuffixDomains: ["edu.youtube.com"]);
+        var start = await server.StartAsync(["youtube.com", "www.youtube.com"]);
+
+        var mobileSubdomain = await SendAsync(start.Port, Request("GET", "m.youtube.com:8080"));
+        var allowedExact = await SendAsync(start.Port, Request("GET", "music.youtube.com:8080"));
+        var allowedSuffix = await SendAsync(start.Port, Request("GET", "lecture.edu.youtube.com"));
+        var invalidPort = await SendAsync(start.Port, Request("GET", "youtube.com:70000"));
+
+        mobileSubdomain.StatusCode.Should().Be(200);
+        mobileSubdomain.Body.Should().Contain("m.youtube.com");
+        allowedExact.StatusCode.Should().Be(404);
+        allowedSuffix.StatusCode.Should().Be(404);
+        invalidPort.StatusCode.Should().Be(404);
+    }
+
+    [Fact]
     public async Task Update_domains_while_running_affects_next_requests()
     {
         await using var server = CreateServer();

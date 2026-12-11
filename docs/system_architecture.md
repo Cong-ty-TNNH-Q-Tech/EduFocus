@@ -725,13 +725,13 @@ Thứ tự:
 - Ghi `BlockedAttempt` với `ObservedVia = ProcessWatcher`; debounce 30 giây theo process.
 - Kill process có thể làm mất dữ liệu chưa lưu; UI phải thông báo và giới hạn này phải được ghi trong known limitations.
 
-> **Triển khai watcher (issue #23):** MVP dùng polling `Process.GetProcesses()` mỗi 2 giây qua seam
-> `IProcessController` (chưa cần WMI eventing); chỉ process có `MainWindowHandle` khác 0 mới được xử
-> lý. Tên process được chuẩn hóa (bỏ path/`.exe`, lowercase) và so khớp **exact**; allowlist thắng
+> **Triển khai watcher (issue #23, cập nhật #156):** MVP dùng polling `Process.GetProcesses()` mỗi 2 giây qua seam
+> `IProcessController`; chỉ process người dùng có cửa sổ (`MainWindowHandle` khác 0, hoặc interactive session `SessionId > 0` khi chạy dưới Windows Service) mới được xử lý nhằm bảo đảm an toàn cho daemon/driver nền không cửa sổ.
+> Tên process và metadata PE (`FileVersionInfo.OriginalFilename`/`InternalName`, được cache theo `(exePath, lastWriteUtc)`) đều được chuẩn hóa (bỏ path/`.exe`, lowercase) và so khớp **exact** để chống đổi tên file `.exe` đơn giản; allowlist thắng
 > blocklist. Watcher bỏ qua PID ≤ 4, chính EduFocus và danh sách process hệ thống quan trọng
 > (`explorer`, `lsass`, `svchost`…). `WM_CLOSE` qua `CloseMainWindow()` + chờ tối đa 2 giây; hết hạn
 > thì `Kill(entireProcessTree: true)`. Kết quả `ClosedGracefully`/`Killed`/`Failed` được phát qua
-> `ProcessBlockedObservation`; watcher tự debounce 30 giây theo tên process bằng monotonic clock và
+> `ProcessBlockedObservation`; watcher tự debounce 30 giây theo `(tên rule, PID)` bằng monotonic clock và
 > `ProtectionEngine` (issue #24) debounce trung tâm trước khi ghi `BlockedAttempt`. Lỗi đóng/kill hoặc
 > handler không làm dừng vòng polling; log không ghi window title, path hay nội dung tài liệu.
 >
@@ -747,27 +747,27 @@ Thứ tự:
 > động và tăng `BlockedAttemptCount`; lỗi ghi DB chỉ log và không làm dừng adapter. Không lưu window
 > title/path.
 >
-> **Triển khai Secure DNS (bổ sung sau issue #22):** `BrowserDnsPolicy` là adapter của
+> **Triển khai Secure DNS (bổ sung sau issue #22, mở rộng #156):** `BrowserDnsPolicy` là adapter của
 > `IBrowserDnsPolicyPort`, chạy **trước** hosts vì browser có thể đã resolve qua DoH trước khi hosts
-> được đọc (và policy có hiệu lực ngay cả khi bật lại bảo vệ). Apply idempotent: nếu backup đã tồn tại
-> thì không ghi đè bằng giá trị `off` của chính EduFocus. Giá trị policy lạ (không phải
-> `String`/`ExpandString`) bị coi là lỗi để restore không phá policy do quản trị viên đặt; xóa value
+> được đọc (và policy có hiệu lực ngay cả khi bật lại bảo vệ). Mặc định áp dụng cho **Chrome, Edge, Brave** (`DnsOverHttpsMode = "off"`, `REG_SZ`) và **Firefox** (`SOFTWARE\Policies\Mozilla\Firefox\DNSOverHTTPS\Enabled = 0`, `REG_DWORD`). Apply idempotent: nếu backup đã tồn tại
+> thì không ghi đè bằng giá trị vô hiệu hóa của chính EduFocus. Giá trị policy không khớp kiểu dữ liệu kỳ vọng bị coi là lỗi để restore không phá policy do quản trị viên đặt; xóa value
 > chỉ diễn ra khi backup ghi nhận trước đó không có value. Abort khi hosts lỗi khôi phục policy; remove
 > và uninstall khôi phục policy kèm cảnh báo nếu một target/view thất bại.
 
 ### 6.4. Hạn chế đã biết
 
-- DoH/DoT, VPN, proxy có thể bypass hosts. Chrome/Edge được tắt Secure DNS bằng machine policy khi bảo
-  vệ ON (xem §4.1/§6.3); Firefox DoH/DoT riêng, VPN, proxy, browser khác và ứng dụng tự resolve DNS vẫn
+- DoH/DoT, VPN, proxy có thể bypass hosts. Chrome, Edge, Brave và Firefox được tắt Secure DNS bằng machine policy khi bảo
+  vệ ON (xem §4.1/§6.3); trình duyệt portable/bên thứ ba không đọc Windows Group Policy, VPN, proxy và ứng dụng tự resolve DNS vẫn
   có thể bypass. Browser đang chạy phải khởi động lại mới áp policy.
-- Hosts không tạo log truy cập HTTPS; không thể đếm đầy đủ blocked attempts.
-- Trang chặn HTTPS cần CA cục bộ được tin cậy: Chrome/Edge và ứng dụng dùng kho Windows thấy trang;
-  Firefox mặc định dùng root store riêng nên hiện cảnh báo chứng chỉ, và ứng dụng pin certificate hoặc
+- Giới hạn tệp hosts tối đa `10.000` hostname hiệu lực: `BlockRuleService` chặn thêm/bật rule vượt ngưỡng và `ProtectionEngine` phát cảnh báo tường minh nếu dữ liệu lưu trữ vượt giới hạn (không cắt bớt âm thầm). Rule domain `Suffix` mở rộng `domain` + `www.domain` trong hosts (vì Windows hosts không hỗ trợ wildcard `*.domain`), đồng thời `BlockPageServer` hỗ trợ khớp hậu tố + cấp chứng chỉ SNI cho mọi subdomain và Browser Extension chặn đầy đủ mọi subdomain/URL.
+- Hosts không tạo log truy cập HTTPS; không thể đếm đầy đủ blocked attempts nếu không qua block page hoặc extension.
+- Trang chặn HTTPS cần CA cục bộ được tin cậy: Chrome/Edge/Brave và ứng dụng dùng kho Windows thấy trang;
+  Firefox mặc định dùng root store riêng nên hiện cảnh báo chứng chỉ trừ khi bật `ImportEnterpriseRoots`, và ứng dụng pin certificate hoặc
   browser khác có thể không thấy trang. Nếu CA không sẵn sàng/cổng 443 bận, HTTPS quay lại báo lỗi
   kết nối; root CA là trust anchor phạm vi máy nên admin/SYSTEM có thể lợi dụng (giới hạn đã biết).
-- UI Protection phải hiển thị cảnh báo thường trực: chặn web chỉ áp dụng domain exact; DoH/VPN/proxy có thể bypass và blocked attempts HTTPS không được ghi nhận đầy đủ.
-- Browser extension (post-MVP) giải quyết URL/path và logging chính xác hơn.
-- Process watcher dựa trên tên/đường dẫn process; app đổi tên, chạy portable hoặc khởi động/thoát quá nhanh có thể không bị phát hiện.
+- UI Protection hiển thị cảnh báo minh bạch về phạm vi chặn hosts và khả năng bypass qua DoH/VPN/proxy.
+- Browser extension bổ sung chặn URL/path, mọi subdomain và logging chính xác hơn.
+- Process watcher khớp theo cả `ProcessName` lẫn metadata PE (`OriginalFilename`/`InternalName`), nhưng binary tự biên dịch không có version resource, tiến trình không cửa sổ (bị bỏ qua có chủ đích để bảo vệ dịch vụ nền hệ thống) hoặc khởi động/thoát quá nhanh vẫn có thể không bị đóng.
 - Engine debounce 30 giây cho cùng domain/tên app nên nhiều lần thử liên tiếp chỉ ghi một `BlockedAttempt`; writer ghi bất đồng bộ nên attempt cuối có thể mất nếu app thoát đột ngột.
 - Thay đổi rule khi Protection ON chưa tự áp dụng lại engine; cần tắt/bật hoặc khởi động lại.
 - Học sinh có admin có thể sửa hosts/tắt app; không chống được.

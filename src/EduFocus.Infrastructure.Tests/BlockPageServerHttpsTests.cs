@@ -118,6 +118,37 @@ public sealed class BlockPageServerHttpsTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task Https_listener_issues_certificate_for_subdomain_matching_blocked_suffix_rule()
+    {
+        var server = await CreateServerAsync(trustAuthority: true);
+
+        await using (server)
+        {
+            server.ConfigureDomainRules(
+                blockedSuffixDomains: ["youtube.com"],
+                allowedExactDomains: ["kids.youtube.com"],
+                allowedSuffixDomains: []);
+            await server.StartAsync(["youtube.com", "www.youtube.com"]);
+
+            var blockedSubdomain = await SendOverTlsAsync(
+                server.HttpsPort,
+                "m.youtube.com",
+                "m.youtube.com:443");
+
+            blockedSubdomain.Response.StatusCode.Should().Be(200);
+            blockedSubdomain.Response.Body.Should().Contain("m.youtube.com");
+            var san = blockedSubdomain.Certificate!.Extensions
+                .OfType<X509SubjectAlternativeNameExtension>()
+                .Single();
+            san.EnumerateDnsNames().Should().Contain("m.youtube.com");
+
+            var allowedHandshake = async () =>
+                await SendOverTlsAsync(server.HttpsPort, "kids.youtube.com", "kids.youtube.com");
+            await allowedHandshake.Should().ThrowAsync<Exception>();
+        }
+    }
+
     public void Dispose()
     {
         _authority?.Dispose();

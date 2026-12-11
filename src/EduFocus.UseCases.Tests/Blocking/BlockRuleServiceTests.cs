@@ -137,4 +137,50 @@ public sealed class BlockRuleServiceTests
         deleted.Should().BeTrue();
         harness.Rules.Rules.Should().NotContain(r => r.Id.Value == custom.Rule.Id);
     }
+
+    [Fact]
+    public async Task AddCustom_and_SetEnabled_reject_exceeding_effective_domain_limit()
+    {
+        var harness = new BlockingHarness();
+        harness.Authenticate();
+        var now = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        // 5,000 suffix rules expand to 10,000 hosts (base + www.<base>).
+        for (var i = 0; i < 5_000; i++)
+        {
+            harness.Rules.Rules.Add(EduFocus.Domain.Entities.BlockRule.Create(
+                RuleType.Domain,
+                RuleMatchType.Suffix,
+                $"site{i}.example.com",
+                BlockRuleCategory.Custom,
+                BlockRuleEffect.Block,
+                now));
+        }
+
+        var addOverLimit = () => harness.Service.AddCustomAsync(
+            new EduFocus.Ports.DTOs.CreateBlockRuleRequest(
+                RuleType.Domain,
+                "overflow.example.com",
+                BlockRuleCategory.Custom,
+                BlockRuleEffect.Block));
+
+        await addOverLimit.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*10*000*");
+
+        var disabledRule = EduFocus.Domain.Entities.BlockRule.Create(
+            RuleType.Domain,
+            RuleMatchType.Exact,
+            "disabled-extra.example.com",
+            BlockRuleCategory.Custom,
+            BlockRuleEffect.Block,
+            now,
+            isEnabled: false);
+        harness.Rules.Rules.Add(disabledRule);
+
+        var enableOverLimit = () => harness.Service.SetEnabledAsync(disabledRule.Id.Value, true);
+
+        await enableOverLimit.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*10*000*");
+        disabledRule.IsEnabled.Should().BeFalse();
+    }
 }

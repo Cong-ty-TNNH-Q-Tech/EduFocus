@@ -317,6 +317,41 @@ public sealed class HostsFileBlockerTests : IDisposable
         _logger.Messages.Should().NotContain(message => message.Contains("chatgpt.com"));
     }
 
+    [Fact]
+    public async Task Unclosed_start_marker_followed_by_user_entries_and_later_end_marker_preserves_user_entries()
+    {
+        var malformed =
+            SampleHosts +
+            HostsFileBlocker.StartMarker + "\r\n" +
+            "127.0.0.1 old-blocked.com\r\n" +
+            "192.168.1.50 intranet.company.local\r\n" +
+            "# user comment that must survive\r\n" +
+            "127.0.0.1 localhost\r\n" +
+            HostsFileBlocker.StartMarker + "\r\n" +
+            "127.0.0.1 second-old.com\r\n" +
+            HostsFileBlocker.EndMarker + "\r\n";
+        WriteHosts(malformed);
+
+        var blocker = CreateBlocker();
+        await blocker.ApplyAsync(["chatgpt.com"]);
+
+        var textAfterApply = ReadHostsText();
+        textAfterApply.Should().Contain("192.168.1.50 intranet.company.local");
+        textAfterApply.Should().Contain("# user comment that must survive");
+        textAfterApply.Should().Contain("127.0.0.1 chatgpt.com");
+        textAfterApply.Should().NotContain("old-blocked.com");
+        textAfterApply.Should().NotContain("second-old.com");
+        textAfterApply.Split([HostsFileBlocker.StartMarker], StringSplitOptions.None).Should().HaveCount(2);
+        textAfterApply.Split([HostsFileBlocker.EndMarker], StringSplitOptions.None).Should().HaveCount(2);
+        _logger.Warnings.Should().Contain(message => message.Contains("Malformed EduFocus markers"));
+
+        await blocker.RestoreAsync();
+        var textAfterRestore = ReadHostsText();
+        textAfterRestore.Should().Contain("192.168.1.50 intranet.company.local");
+        textAfterRestore.Should().Contain("# user comment that must survive");
+        textAfterRestore.Should().NotContain("EDUFOCUS BLOCK");
+    }
+
     public void Dispose()
     {
         try

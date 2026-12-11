@@ -131,6 +131,23 @@ public sealed class ProtectionServiceTests
     }
 
     [Fact]
+    public async Task Disabling_when_settings_off_but_engine_still_active_reconciles_cleanup()
+    {
+        var harness = new ProtectionHarness();
+        harness.Session.Authenticate();
+        harness.SettingsRow.ProtectionEnabled.Should().BeFalse();
+        harness.Engine.IsActive = true;
+
+        var result = await harness.Service.DisableAsync();
+
+        result.Changed.Should().BeTrue();
+        result.Status.IsEnabled.Should().BeFalse();
+        harness.Engine.ReconcileCount.Should().Be(1);
+        harness.Engine.LastReconcileActive.Should().BeFalse();
+        harness.Engine.IsActive.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Engine_apply_failure_keeps_protection_off()
     {
         var harness = new ProtectionHarness();

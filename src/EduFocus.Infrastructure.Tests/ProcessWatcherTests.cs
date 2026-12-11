@@ -191,6 +191,26 @@ public sealed class ProcessWatcherTests
     }
 
     [Fact]
+    public async Task Renamed_executable_is_blocked_via_original_file_name_unless_allowlisted()
+    {
+        _controller.SetProcesses(
+            new ProcessSnapshot(610, "study-notes", HasMainWindow: true, OriginalFileName: "Discord.exe"),
+            new ProcessSnapshot(611, "allowed-copy", HasMainWindow: true, OriginalFileName: "Steam.exe"));
+        var reader = Track(out var watcher);
+
+        await using (watcher)
+        {
+            await watcher.StartAsync(["discord", "steam"], ["steam"]);
+
+            var observation = await NextAsync(reader);
+
+            observation.ProcessName.Should().Be("discord");
+            observation.ProcessId.Should().Be(610);
+            _controller.CloseCalls.Should().Equal(610);
+        }
+    }
+
+    [Fact]
     public async Task Debounces_repeated_attempts_until_clock_advances()
     {
         _controller.SetProcesses(new ProcessSnapshot(700, "chrome", HasMainWindow: true));

@@ -476,6 +476,44 @@ public sealed class CloudLinkServiceTests
         text.Should().NotContain(FakeCloudSyncPort.PairingCode);
     }
 
+    [Fact]
+    public async Task Unlink_with_null_desktop_device_id_revokes_current_token_on_server()
+    {
+        var harness = CloudLinkHarness.Create();
+        await harness.Service.AcceptConsentAsync();
+        await harness.Service.EnableAsync(CloudLinkHarness.Options());
+
+        // Right after EnableAsync (before mobile claim), DesktopDeviceId is null while DesktopToken is active.
+        harness.Links.Stored!.DesktopDeviceId.Should().BeNull();
+        harness.Links.Stored.DesktopToken.Should().Be(FakeCloudSyncPort.DesktopToken);
+
+        await harness.Service.UnlinkAsync(deleteCloudData: false);
+
+        harness.Sync.RevokedSelfTokens.Should().ContainSingle()
+            .Which.Should().Be(FakeCloudSyncPort.DesktopToken);
+        harness.Links.Stored.IsEnabled.Should().BeFalse();
+        harness.Links.Stored.DesktopToken.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Unlink_with_null_desktop_device_id_keeps_link_when_server_revoke_fails()
+    {
+        var harness = CloudLinkHarness.Create();
+        await harness.Service.AcceptConsentAsync();
+        await harness.Service.EnableAsync(CloudLinkHarness.Options());
+        harness.Sync.UnlinkFailure = new CloudSyncException(
+            CloudErrorCodes.Network,
+            "Không kết nối được tới máy chủ cloud.",
+            isNetworkError: true);
+
+        var act = () => harness.Service.UnlinkAsync(deleteCloudData: false);
+        await act.Should().ThrowAsync<CloudSyncException>();
+
+        harness.Sync.RevokedSelfTokens.Should().ContainSingle();
+        harness.Links.Stored!.IsEnabled.Should().BeTrue();
+        harness.Links.Stored.DesktopToken.Should().Be(FakeCloudSyncPort.DesktopToken);
+    }
+
     private static void QueueEvent(CloudLinkHarness harness) =>
         harness.Outbox.Items.Add(CloudOutboxEvent.Create(
             Guid.NewGuid().ToString("D"),

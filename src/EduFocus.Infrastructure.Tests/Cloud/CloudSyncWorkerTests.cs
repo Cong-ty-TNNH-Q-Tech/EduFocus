@@ -397,6 +397,42 @@ public sealed class CloudSyncWorkerTests
         item.NextAttemptAtUtc.Should().Be(harness.Time.UtcNow.UtcDateTime + CloudSyncWorker.MaxBackoff);
     }
 
+    [Fact]
+    public async Task FlushAndStopAsync_drains_due_outbox_events_before_exit()
+    {
+        var harness = new Harness();
+        harness.Worker.Start();
+        await Task.Delay(50);
+
+        var finalSummary = NewEvent(Start.AddSeconds(5));
+        await harness.Outbox.AddAsync(finalSummary);
+
+        await harness.Worker.FlushAndStopAsync(TimeSpan.FromSeconds(2));
+
+        finalSummary.SentAtUtc.Should().NotBeNull();
+        harness.Sync.Batches.Should().NotBeEmpty();
+    }
+
+    [Fact]
+    public async Task Concurrent_start_notify_and_dispose_never_throws_ObjectDisposedException()
+    {
+        for (var i = 0; i < 25; i++)
+        {
+            var harness = new Harness();
+            await harness.Outbox.AddAsync(NewEvent(Start));
+            harness.Worker.Start();
+
+            var notifyTask = Task.Run(() =>
+            {
+                for (var j = 0; j < 10; j++)
+                    harness.Worker.NotifyNewEvent();
+            });
+            var disposeTask = Task.Run(() => harness.Worker.Dispose());
+
+            await Task.WhenAll(notifyTask, disposeTask);
+        }
+    }
+
     private static CloudOutboxEvent NewEvent(DateTime createdAtUtc) =>
         CloudOutboxEvent.Create(Guid.NewGuid().ToString("D"), "daily_summary", Payload, createdAtUtc);
 
