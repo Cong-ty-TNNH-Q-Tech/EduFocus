@@ -256,6 +256,35 @@ public sealed class SessionReportViewModelTests
         Assert.True(viewModel.ShowEmptyState);
     }
 
+    [Fact]
+    public async Task LoadByReportIdAsync_paginates_past_first_200_sessions_and_notifies_ShowEmptyState_on_error()
+    {
+        var harness = new ScreenHarness();
+        var targetReportId = Guid.NewGuid();
+        var targetSessionId = Guid.NewGuid();
+
+        var allSummaries = Enumerable.Range(0, 245)
+            .Select(i => TestSummaries.Session(
+                LocalDate,
+                reportId: i == 240 ? targetReportId : Guid.NewGuid(),
+                sessionId: i == 240 ? targetSessionId : Guid.NewGuid()))
+            .ToList();
+        harness.Api.SessionReportSummaries = allSummaries;
+        harness.Api.SessionReportDetailResult = Detail(targetSessionId, "PaginatedApp.exe");
+
+        var viewModel = harness.SessionReport();
+        await viewModel.LoadByReportIdAsync(targetReportId);
+
+        Assert.Equal(2, harness.Api.SessionReportRequests.Count);
+        Assert.True(viewModel.HasReport);
+        Assert.Equal("PaginatedApp.exe", Assert.Single(viewModel.Apps).Name);
+
+        var notifiedProps = new List<string?>();
+        viewModel.PropertyChanged += (_, args) => notifiedProps.Add(args.PropertyName);
+        viewModel.ErrorMessage = "Lỗi thử nghiệm";
+        Assert.Contains(nameof(SessionReportViewModel.ShowEmptyState), notifiedProps);
+    }
+
     private static SessionReportDetailDto Detail() =>
         new(
             ReportId,

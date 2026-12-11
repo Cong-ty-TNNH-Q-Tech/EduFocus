@@ -26,6 +26,8 @@ public sealed partial class OverviewViewModel(
     private readonly Func<TimeSpan, CancellationToken, Task> _delay = delay ?? Task.Delay;
     private CancellationTokenSource? _rateLimitCts;
     private RemoteCommandKind? _lastFailedCommandKind;
+    private Guid? _displayedFamilyId;
+    private bool _isAuthorizingCommand;
 
     [ObservableProperty] private bool _isLoading;
     [ObservableProperty] private bool _isRefreshing;
@@ -83,6 +85,7 @@ public sealed partial class OverviewViewModel(
     public bool CanSendProtectionCommand =>
         appState.IsLinked
         && !IsCommandInFlight
+        && !_isAuthorizingCommand
         && RateLimitRemainingSeconds <= 0
         && TargetDesktopDeviceId != Guid.Empty;
 
@@ -200,6 +203,9 @@ public sealed partial class OverviewViewModel(
         {
             if (!appState.IsLinked)
             {
+                _displayedFamilyId = null;
+                IsShowingCachedData = false;
+                CachedBannerText = string.Empty;
                 CancelRateLimitCountdown();
                 ResetProtectionCard();
                 Apply(null, zone);
@@ -207,12 +213,25 @@ public sealed partial class OverviewViewModel(
             }
 
             var familyId = appState.FamilyId;
+            if (_displayedFamilyId != familyId)
+            {
+                _displayedFamilyId = familyId;
+                IsShowingCachedData = false;
+                CachedBannerText = string.Empty;
+                CancelRateLimitCountdown();
+                ResetProtectionCard();
+                Apply(null, zone);
+            }
+
             var daysTask = data.GetDailyAsync(today, today);
             var protectionOutcome = await TryLoadProtectionStateAsync();
             var days = await daysTask;
 
             if (!appState.IsLinked || appState.FamilyId != familyId)
             {
+                _displayedFamilyId = appState.IsLinked ? appState.FamilyId : null;
+                IsShowingCachedData = false;
+                CachedBannerText = string.Empty;
                 ResetProtectionCard();
                 Apply(null, zone);
                 return;
@@ -341,28 +360,57 @@ public sealed partial class OverviewViewModel(
     {
         if (!appState.IsLinked
             || IsCommandInFlight
+            || _isAuthorizingCommand
             || RateLimitRemainingSeconds > 0
             || TargetDesktopDeviceId == Guid.Empty)
         {
             return;
         }
 
-        if (kind == RemoteCommandKind.DisableProtection)
-        {
-            if (protectionAuth is null || !await protectionAuth.AuthorizeDisableAsync(DesktopDisplayName))
-                return;
-        }
-        else
-        {
-            if (protectionAuth is not null && !await protectionAuth.ConfirmEnableAsync(DesktopDisplayName))
-                return;
-        }
-
-        if (!appState.IsLinked || TargetDesktopDeviceId == Guid.Empty || IsCommandInFlight)
-            return;
-
+        // Pin target family and desktop device before opening confirmation/biometric dialogs
+        // so background refreshes or re-pairing while the dialog is open cannot redirect the command (#167).
         var familyId = appState.FamilyId;
         var targetDeviceId = TargetDesktopDeviceId;
+        var targetDesktopName = DesktopDisplayName;
+        var previousCanRetry = CanRetryCommand;
+
+        _isAuthorizingCommand = true;
+        CanRetryCommand = false;
+        NotifyProtectionComputedProperties();
+
+        var authorized = false;
+        try
+        {
+            if (kind == RemoteCommandKind.DisableProtection)
+            {
+                authorized = protectionAuth is not null
+                    && await protectionAuth.AuthorizeDisableAsync(targetDesktopName);
+            }
+            else
+            {
+                authorized = protectionAuth is null
+                    || await protectionAuth.ConfirmEnableAsync(targetDesktopName);
+            }
+        }
+        finally
+        {
+            _isAuthorizingCommand = false;
+            if (!authorized && !IsCommandInFlight)
+            {
+                CanRetryCommand = previousCanRetry;
+            }
+
+            NotifyProtectionComputedProperties();
+        }
+
+        if (!authorized
+            || !appState.IsLinked
+            || appState.FamilyId != familyId
+            || TargetDesktopDeviceId != targetDeviceId
+            || IsCommandInFlight)
+        {
+            return;
+        }
 
         IsCommandInFlight = true;
         _lastFailedCommandKind = null;

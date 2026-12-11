@@ -80,6 +80,8 @@ internal sealed class FakeRemoteProtectionAuthService : IRemoteProtectionAuthSer
 
     public bool AuthorizeDisableResult { get; set; } = true;
 
+    public Func<string, Task<bool>>? AuthorizeDisableHandler { get; set; }
+
     public int ConfirmEnableCalls { get; private set; }
 
     public int AuthorizeDisableCalls { get; private set; }
@@ -99,6 +101,9 @@ internal sealed class FakeRemoteProtectionAuthService : IRemoteProtectionAuthSer
         CancellationToken cancellationToken = default)
     {
         AuthorizeDisableCalls++;
+        if (AuthorizeDisableHandler is not null)
+            return AuthorizeDisableHandler(desktopName);
+
         return Task.FromResult(AuthorizeDisableResult);
     }
 

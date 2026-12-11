@@ -46,12 +46,34 @@ public sealed partial class NotificationsViewModel(
     private string _timeZoneId = TimeZoneInfo.Local.Id;
     private bool _securityAlertBypassQuietHours = true;
     private int _loadGeneration;
+    private Guid? _displayedFamilyId;
+    private bool _applyingPreferences;
+    private bool _preferencesDirty;
     private List<NotificationItem> _loaded = [];
 
     partial void OnErrorMessageChanged(string value) => OnPropertyChanged(nameof(HasError));
 
     partial void OnPreferencesStatusChanged(string value) =>
         OnPropertyChanged(nameof(HasPreferencesStatus));
+
+    partial void OnAttentionAlertChanged(bool value) => MarkPreferencesDirty();
+    partial void OnDailySummaryChanged(bool value) => MarkPreferencesDirty();
+    partial void OnProtectionOffChanged(bool value) => MarkPreferencesDirty();
+    partial void OnSecurityAlertChanged(bool value) => MarkPreferencesDirty();
+    partial void OnBlockedAttemptChanged(bool value) => MarkPreferencesDirty();
+    partial void OnActivityAlertChanged(bool value) => MarkPreferencesDirty();
+    partial void OnSessionActivityReportChanged(bool value) => MarkPreferencesDirty();
+    partial void OnQuietStartChanged(TimeSpan value) => MarkPreferencesDirty();
+    partial void OnQuietEndChanged(TimeSpan value) => MarkPreferencesDirty();
+    partial void OnDailySummaryTimeChanged(TimeSpan value) => MarkPreferencesDirty();
+
+    private void MarkPreferencesDirty()
+    {
+        if (!_applyingPreferences && CanEditPreferences)
+        {
+            _preferencesDirty = true;
+        }
+    }
 
     public async Task LoadAsync()
     {
@@ -169,7 +191,11 @@ public sealed partial class NotificationsViewModel(
             {
                 if (!appState.IsLinked)
                 {
+                    _displayedFamilyId = null;
+                    _preferencesDirty = false;
                     _nextBefore = null;
+                    IsShowingCachedData = false;
+                    CachedBannerText = string.Empty;
                     CanEditPreferences = false;
                     PreferencesStatus = string.Empty;
                     PreferencesStatusIsError = false;
@@ -178,10 +204,25 @@ public sealed partial class NotificationsViewModel(
                 }
 
                 var familyId = appState.FamilyId;
+                if (_displayedFamilyId != familyId)
+                {
+                    _displayedFamilyId = familyId;
+                    _preferencesDirty = false;
+                    _nextBefore = null;
+                    IsShowingCachedData = false;
+                    CachedBannerText = string.Empty;
+                    CanEditPreferences = false;
+                    ApplyPage([], replace: true);
+                }
+
                 var page = await data.GetNotificationsAsync(PageSize, before: null);
                 if (!appState.IsLinked || appState.FamilyId != familyId)
                 {
+                    _displayedFamilyId = appState.IsLinked ? appState.FamilyId : null;
+                    _preferencesDirty = false;
                     _nextBefore = null;
+                    IsShowingCachedData = false;
+                    CachedBannerText = string.Empty;
                     ApplyPage([], replace: true);
                     return;
                 }
@@ -215,8 +256,12 @@ public sealed partial class NotificationsViewModel(
                 }
             }
 
-            if (appState.IsLinked)
+            if (appState.IsLinked
+                && !IsSavingPreferences
+                && (!CanEditPreferences || !_preferencesDirty || refresh))
+            {
                 await LoadPreferencesAsync();
+            }
         }
         finally
         {
@@ -254,21 +299,30 @@ public sealed partial class NotificationsViewModel(
 
     private void ApplyPreferences(NotificationPreferencesDto preferences)
     {
-        _timeZoneId = string.IsNullOrWhiteSpace(preferences.TimeZoneId)
-            ? appState.TimeZone ?? TimeZoneInfo.Local.Id
-            : preferences.TimeZoneId;
+        _applyingPreferences = true;
+        try
+        {
+            _timeZoneId = string.IsNullOrWhiteSpace(preferences.TimeZoneId)
+                ? appState.TimeZone ?? TimeZoneInfo.Local.Id
+                : preferences.TimeZoneId;
 
-        AttentionAlert = preferences.AttentionAlert;
-        DailySummary = preferences.DailySummary;
-        ProtectionOff = preferences.ProtectionOff;
-        SecurityAlert = preferences.SecurityAlert;
-        BlockedAttempt = preferences.BlockedAttempt;
-        ActivityAlert = preferences.ActivityAlert;
-        SessionActivityReport = preferences.SessionActivityReport;
-        QuietStart = TimeOf(preferences.QuietStartMinutes);
-        QuietEnd = TimeOf(preferences.QuietEndMinutes);
-        DailySummaryTime = TimeOf(preferences.DailySummaryMinutes);
-        _securityAlertBypassQuietHours = preferences.SecurityAlertBypassQuietHours;
+            AttentionAlert = preferences.AttentionAlert;
+            DailySummary = preferences.DailySummary;
+            ProtectionOff = preferences.ProtectionOff;
+            SecurityAlert = preferences.SecurityAlert;
+            BlockedAttempt = preferences.BlockedAttempt;
+            ActivityAlert = preferences.ActivityAlert;
+            SessionActivityReport = preferences.SessionActivityReport;
+            QuietStart = TimeOf(preferences.QuietStartMinutes);
+            QuietEnd = TimeOf(preferences.QuietEndMinutes);
+            DailySummaryTime = TimeOf(preferences.DailySummaryMinutes);
+            _securityAlertBypassQuietHours = preferences.SecurityAlertBypassQuietHours;
+            _preferencesDirty = false;
+        }
+        finally
+        {
+            _applyingPreferences = false;
+        }
     }
 
     private void ApplyPage(IReadOnlyList<NotificationDto> notifications, bool replace)

@@ -62,6 +62,8 @@ internal sealed class FakeParentDataService : IParentDataService
 
     public IReadOnlyList<DailySummaryDto> DailyResult { get; set; } = [];
 
+    public Func<DateOnly, DateOnly, CancellationToken, Task<IReadOnlyList<DailySummaryDto>>>? DailyHandler { get; set; }
+
     public List<NotificationListResponse> NotificationPages { get; } = [];
 
     public NotificationPreferencesDto PreferencesResult { get; set; } = DefaultPreferences();
@@ -86,6 +88,9 @@ internal sealed class FakeParentDataService : IParentDataService
         CancellationToken cancellationToken = default)
     {
         DailyRequests.Add((from, to));
+        if (DailyHandler is not null)
+            return DailyHandler(from, to, cancellationToken);
+
         return DailyError is null
             ? Task.FromResult(DailyResult)
             : Task.FromException<IReadOnlyList<DailySummaryDto>>(DailyError);
@@ -126,6 +131,24 @@ internal sealed class FakeParentDataService : IParentDataService
         return SessionReportListError is null
             ? Task.FromResult(SessionReportSummaries)
             : Task.FromException<IReadOnlyList<SessionReportSummaryDto>>(SessionReportListError);
+    }
+
+    public Task<IReadOnlyList<SessionReportSummaryDto>> GetSessionReportsPageAsync(
+        DateOnly from,
+        DateOnly to,
+        int limit,
+        int offset,
+        CancellationToken cancellationToken = default)
+    {
+        SessionReportRequests.Add((from, to));
+        if (SessionReportListError is not null)
+            return Task.FromException<IReadOnlyList<SessionReportSummaryDto>>(SessionReportListError);
+
+        IReadOnlyList<SessionReportSummaryDto> page = SessionReportSummaries
+            .Skip(offset)
+            .Take(limit)
+            .ToList();
+        return Task.FromResult(page);
     }
 
     public Task<SessionReportDetailDto> GetSessionReportAsync(

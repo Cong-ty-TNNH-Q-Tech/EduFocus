@@ -61,8 +61,14 @@ public sealed partial class SessionReportViewModel(
 
     public bool CanDelete => HasReport && !IsLoading && !IsDeleting;
 
-    partial void OnErrorMessageChanged(string value) =>
+    public const int LookupPageSize = 200;
+    public const int MaxLookupPages = 10;
+
+    partial void OnErrorMessageChanged(string value)
+    {
         OnPropertyChanged(nameof(HasError));
+        OnPropertyChanged(nameof(ShowEmptyState));
+    }
 
     partial void OnHasReportChanged(bool value)
     {
@@ -170,11 +176,24 @@ public sealed partial class SessionReportViewModel(
                 var today = FamilyCalendar.Today(
                     clock?.Invoke() ?? DateTimeOffset.UtcNow,
                     appState.TimeZone);
-                var summaries = await data.GetSessionReportsAsync(today.AddDays(-30), today);
-                if (generation != _loadGeneration)
-                    return;
+                var from = today.AddDays(-30);
+                SessionReportSummaryDto? summary = null;
 
-                var summary = summaries.FirstOrDefault(report => report.Id == id);
+                for (var pageIndex = 0; pageIndex < MaxLookupPages; pageIndex++)
+                {
+                    var summaries = await data.GetSessionReportsPageAsync(
+                        from,
+                        today,
+                        LookupPageSize,
+                        pageIndex * LookupPageSize);
+                    if (generation != _loadGeneration)
+                        return;
+
+                    summary = summaries.FirstOrDefault(report => report.Id == id);
+                    if (summary is not null || summaries.Count < LookupPageSize)
+                        break;
+                }
+
                 if (summary is null)
                 {
                     ClearReport();

@@ -309,4 +309,45 @@ public sealed class ReportsViewModelTests
         Assert.IsType<ReportDayItem>(viewModel.ReportItems[1]);
         Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2));
     }
+
+    [Fact]
+    public async Task Switching_range_while_loading_supersedes_inflight_load_and_cached_fallback_filters_to_range()
+    {
+        var harness = new ScreenHarness();
+        var sevenDayStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        harness.Api.DailyHandler = async (from, to, ct) =>
+        {
+            if (to.DayNumber - from.DayNumber + 1 == ReportsViewModel.RangeDays)
+            {
+                sevenDayStarted.TrySetResult();
+                await Task.Delay(TimeSpan.FromSeconds(10), ct);
+            }
+
+            return [TestSummaries.Daily(ScreenHarness.Today.AddDays(-20), studySeconds: 2400)];
+        };
+
+        var viewModel = harness.Reports();
+        var initialLoad = viewModel.LoadAsync();
+        await sevenDayStarted.Task;
+
+        await viewModel.SetRangeDaysAsync(ReportsViewModel.ExtendedRangeDays);
+        await initialLoad;
+
+        Assert.True(viewModel.IsThirtyOneDayRange);
+        Assert.Single(viewModel.Days);
+        Assert.Equal(ScreenHarness.Today.AddDays(-20), viewModel.Days[0].Date);
+
+        // Offline fallback in 7-day range must filter out cached days older than 7 days.
+        harness.Cache.SaveDaily([
+            TestSummaries.Daily(ScreenHarness.Today, studySeconds: 1800),
+            TestSummaries.Daily(ScreenHarness.Today.AddDays(-20), studySeconds: 2400),
+        ]);
+        harness.Api.DailyHandler = null;
+        harness.Api.DailyError = new HttpRequestException("offline");
+
+        await viewModel.SetRangeDaysAsync(ReportsViewModel.RangeDays);
+        Assert.True(viewModel.IsShowingCachedData);
+        Assert.Single(viewModel.Days);
+        Assert.Equal(ScreenHarness.Today, viewModel.Days[0].Date);
+    }
 }

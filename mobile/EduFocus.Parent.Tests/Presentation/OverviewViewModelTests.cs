@@ -459,6 +459,42 @@ public sealed class OverviewViewModelTests
         Assert.True(viewModel.IsProtectionActive);
         Assert.Equal("Nguồn: Theo lịch", viewModel.ProtectionSourceText);
         Assert.Contains("10:00 17/11/2026", viewModel.CachedBannerText);
+
+        // Unlinking clears cached banner and protection card immediately.
+        harness.State.IsLinked = false;
+        await viewModel.LoadAsync();
+        Assert.False(viewModel.IsShowingCachedData);
+        Assert.Equal(string.Empty, viewModel.CachedBannerText);
+        Assert.False(viewModel.HasProtectionCard);
+    }
+
+    [Fact]
+    public async Task Biometric_prompt_blocks_reentrant_commands_and_aborts_if_family_changes_mid_auth()
+    {
+        var harness = new ScreenHarness();
+        var desktopId = Guid.NewGuid();
+        harness.Api.ProtectionStateResult = ActiveProtection(desktopId, enabled: true);
+
+        var viewModel = harness.Overview();
+        await viewModel.LoadAsync();
+
+        var authTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        harness.ProtectionAuth.AuthorizeDisableHandler = _ => authTcs.Task;
+
+        var firstCommand = viewModel.ToggleProtectionCommand.ExecuteAsync(null);
+        Assert.False(viewModel.CanSendProtectionCommand);
+
+        // Concurrent tap while biometric dialog is open must be ignored.
+        await viewModel.RetryProtectionCommand.ExecuteAsync(null);
+        Assert.Equal(1, harness.ProtectionAuth.AuthorizeDisableCalls);
+
+        // Simulate family re-pairing while the biometric prompt was open -> command must abort safely.
+        harness.State.FamilyId = Guid.NewGuid();
+        authTcs.SetResult(true);
+        await firstCommand;
+
+        Assert.Empty(harness.Api.CreatedCommands);
+        Assert.True(viewModel.CanSendProtectionCommand);
     }
 
     private static ProtectionStateDto ActiveProtection(

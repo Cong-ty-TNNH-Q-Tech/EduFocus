@@ -283,4 +283,24 @@ public sealed class NotificationsViewModelTests
         Assert.False(viewModel.IsRefreshing);
         Assert.False(viewModel.HasError);
     }
+
+    [Fact]
+    public async Task Background_reload_preserves_unsaved_preference_edits_until_explicit_refresh()
+    {
+        var harness = new ScreenHarness();
+        var viewModel = harness.Notifications();
+        await viewModel.LoadAsync();
+
+        // Parent toggles DailySummary off without pressing Save yet.
+        viewModel.DailySummary = false;
+
+        // Incoming push triggers LoadAsync() -> unsaved toggle must be preserved.
+        await viewModel.LoadAsync();
+        Assert.False(viewModel.DailySummary);
+
+        // Explicit pull-to-refresh reloads clean preferences from server.
+        viewModel.IsRefreshing = true;
+        await viewModel.RefreshCommand.ExecuteAsync(null);
+        Assert.True(viewModel.DailySummary);
+    }
 }

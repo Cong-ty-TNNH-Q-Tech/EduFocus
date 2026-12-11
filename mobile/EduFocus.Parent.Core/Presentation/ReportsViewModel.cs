@@ -58,6 +58,9 @@ public sealed partial class ReportsViewModel(
     public string ChartPillText => $"{SelectedRangeDays} ngày";
 
     private DateOnly? _selectedDate;
+    private Guid? _displayedFamilyId;
+    private CancellationTokenSource? _activeLoadCts;
+    private int _loadGeneration;
 
     partial void OnSelectedRangeDaysChanged(int value)
     {
@@ -75,7 +78,7 @@ public sealed partial class ReportsViewModel(
 
     public async Task LoadAsync(DateOnly? focusDate = null, CancellationToken cancellationToken = default)
     {
-        if (IsLoading || IsRefreshing)
+        if ((IsLoading || IsRefreshing) && focusDate is null)
             return;
 
         await LoadCoreAsync(refresh: false, focusDate, cancellationToken);
@@ -90,14 +93,11 @@ public sealed partial class ReportsViewModel(
     public async Task SetRangeDaysAsync(int days, CancellationToken cancellationToken = default)
     {
         var normalized = days >= ExtendedRangeDays ? ExtendedRangeDays : RangeDays;
-        if (SelectedRangeDays == normalized && (HasDays || HasSessions || IsLoading))
+        if (SelectedRangeDays == normalized && (HasDays || HasSessions || IsLoading || IsRefreshing))
             return;
 
         SelectedRangeDays = normalized;
-        if (!IsLoading && !IsRefreshing)
-        {
-            await LoadCoreAsync(refresh: false, _selectedDate, cancellationToken);
-        }
+        await LoadCoreAsync(refresh: false, _selectedDate, cancellationToken);
     }
 
     [RelayCommand]
@@ -135,10 +135,22 @@ public sealed partial class ReportsViewModel(
 
     private async Task LoadCoreAsync(bool refresh, DateOnly? focusDate, CancellationToken cancellationToken)
     {
+        var generation = ++_loadGeneration;
+        _activeLoadCts?.Cancel();
+        _activeLoadCts?.Dispose();
+        using var loadCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        _activeLoadCts = loadCts;
+        var effectiveToken = loadCts.Token;
+
         if (refresh)
+        {
+            IsLoading = false;
             IsRefreshing = true;
+        }
         else
+        {
             IsLoading = true;
+        }
 
         var rangeDays = SelectedRangeDays >= ExtendedRangeDays ? ExtendedRangeDays : RangeDays;
         var zone = FamilyCalendar.Resolve(appState.TimeZone);
@@ -152,14 +164,26 @@ public sealed partial class ReportsViewModel(
         {
             if (!appState.IsLinked)
             {
+                _displayedFamilyId = null;
+                IsShowingCachedData = false;
+                CachedBannerText = string.Empty;
                 ApplyDays([], today, focusDate);
                 ApplySessions([]);
                 return;
             }
 
             var familyId = appState.FamilyId;
-            var daysTask = data.GetDailyAsync(from, today, cancellationToken);
-            var sessionsTask = data.GetSessionReportsAsync(from, today, cancellationToken);
+            if (_displayedFamilyId != familyId)
+            {
+                _displayedFamilyId = familyId;
+                IsShowingCachedData = false;
+                CachedBannerText = string.Empty;
+                ApplyDays([], today, focusDate: null);
+                ApplySessions([]);
+            }
+
+            var daysTask = data.GetDailyAsync(from, today, effectiveToken);
+            var sessionsTask = data.GetSessionReportsAsync(from, today, effectiveToken);
 
             IReadOnlyList<DailySummaryDto> days = [];
             IReadOnlyList<SessionReportSummaryDto> sessions = [];
@@ -184,16 +208,29 @@ public sealed partial class ReportsViewModel(
                 sessionsError = exception;
             }
 
+            if (generation != _loadGeneration)
+                return;
+
+            if ((daysError is OperationCanceledException || sessionsError is OperationCanceledException)
+                && effectiveToken.IsCancellationRequested
+                && !cancellationToken.IsCancellationRequested)
+            {
+                return;
+            }
+
             var unauthorized = (daysError is not null && CloudErrors.IsUnauthorized(daysError))
                 || (sessionsError is not null && CloudErrors.IsUnauthorized(sessionsError));
             if (unauthorized)
             {
-                await session.HandleUnauthorizedAsync();
+                await session.HandleUnauthorizedAsync(CancellationToken.None);
                 ErrorMessage = CloudErrors.SessionExpired;
             }
 
             if (!appState.IsLinked || appState.FamilyId != familyId)
             {
+                _displayedFamilyId = appState.IsLinked ? appState.FamilyId : null;
+                IsShowingCachedData = false;
+                CachedBannerText = string.Empty;
                 ApplyDays([], today, focusDate);
                 ApplySessions([]);
                 return;
@@ -201,7 +238,7 @@ public sealed partial class ReportsViewModel(
 
             if (daysError is null)
             {
-                cache.SaveDaily(days);
+                cache.MergeDaily(days);
                 IsShowingCachedData = false;
                 CachedBannerText = string.Empty;
                 ApplyDays(days, today, focusDate);
@@ -211,10 +248,13 @@ public sealed partial class ReportsViewModel(
                 ErrorMessage = CloudErrors.Describe(daysError);
                 if (cache.TryGetDaily(out var cached, out var savedAt))
                 {
+                    var filteredCached = cached
+                        .Where(d => d.LocalDate >= from && d.LocalDate <= today)
+                        .ToList();
                     IsShowingCachedData = true;
                     CachedBannerText =
                         $"Đang xem dữ liệu lưu lúc {VietnameseFormat.DateTimeLocal(savedAt, zone)}.";
-                    ApplyDays(cached, today, focusDate);
+                    ApplyDays(filteredCached, today, focusDate);
                 }
                 else
                 {
@@ -235,18 +275,27 @@ public sealed partial class ReportsViewModel(
                 ApplySessions([]);
             }
         }
+        catch (OperationCanceledException) when (generation != _loadGeneration && !cancellationToken.IsCancellationRequested)
+        {
+        }
         catch (Exception exception)
         {
+            if (generation != _loadGeneration)
+                return;
+
             if (CloudErrors.IsUnauthorized(exception))
-                await session.HandleUnauthorizedAsync();
+                await session.HandleUnauthorizedAsync(CancellationToken.None);
 
             ErrorMessage = CloudErrors.Describe(exception);
             if (appState.IsLinked && cache.TryGetDaily(out var cached, out var savedAt))
             {
+                var filteredCached = cached
+                    .Where(d => d.LocalDate >= from && d.LocalDate <= today)
+                    .ToList();
                 IsShowingCachedData = true;
                 CachedBannerText =
                     $"Đang xem dữ liệu lưu lúc {VietnameseFormat.DateTimeLocal(savedAt, zone)}.";
-                ApplyDays(cached, today, focusDate);
+                ApplyDays(filteredCached, today, focusDate);
             }
             else
             {
@@ -260,8 +309,14 @@ public sealed partial class ReportsViewModel(
         }
         finally
         {
-            IsLoading = false;
-            IsRefreshing = false;
+            if (ReferenceEquals(_activeLoadCts, loadCts))
+                _activeLoadCts = null;
+
+            if (generation == _loadGeneration)
+            {
+                IsLoading = false;
+                IsRefreshing = false;
+            }
         }
     }
 
@@ -294,7 +349,7 @@ public sealed partial class ReportsViewModel(
         var selection =
             (focusDate is { } focus ? Days.FirstOrDefault(d => d.Date == focus) : null)
             ?? Days.FirstOrDefault(d => d.IsToday)
-            ?? Days.FirstOrDefault();
+            ?? (Days.Count > 0 ? Days[0] : null);
 
         if (selection is null)
         {
