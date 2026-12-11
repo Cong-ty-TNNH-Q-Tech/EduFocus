@@ -24,6 +24,10 @@ public static class DeviceEndpoints
             .RequireAuthorization()
             .RequireRateLimiting(RateLimitPolicies.Token);
 
+        group.MapDelete("/self", RevokeSelfAsync)
+            .RequireAuthorization()
+            .RequireRateLimiting(RateLimitPolicies.Token);
+
         group.MapDelete("/{deviceId:guid}", RevokeDeviceAsync)
             .RequireAuthorization(AuthorizationPolicies.FamilyAdmin)
             .RequireRateLimiting(RateLimitPolicies.Token);
@@ -113,6 +117,18 @@ public static class DeviceEndpoints
 
         return Results.Ok(new RotateDeviceTokenResponse(token, now));
     }
+
+    private static Task<IResult> RevokeSelfAsync(
+        CloudDbContext db,
+        PushStreamRegistry streams,
+        HttpContext httpContext,
+        CancellationToken cancellationToken) =>
+        RevokeDeviceAsync(
+            httpContext.User.DeviceId(),
+            db,
+            streams,
+            httpContext,
+            cancellationToken);
 
     private static async Task<IResult> RevokeDeviceAsync(
         Guid deviceId,

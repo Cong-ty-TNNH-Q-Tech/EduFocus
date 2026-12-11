@@ -873,6 +873,16 @@ public partial class App : Application
                 }
                 catch { }
 
+                if (_startupCompleted && services.GetService<CloudSyncWorker>() is { } syncWorker)
+                {
+                    try
+                    {
+                        Task.Run(() => syncWorker.FlushAndStopAsync(TimeSpan.FromSeconds(2)))
+                            .Wait(TimeSpan.FromSeconds(3));
+                    }
+                    catch { /* best effort final outbox drain */ }
+                }
+
                 Task.Run(() => services.DisposeAsync().AsTask()).Wait(TimeSpan.FromSeconds(5));
             }
         }

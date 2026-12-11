@@ -36,6 +36,12 @@ public interface ICloudSyncPort
         Guid deviceId,
         CancellationToken cancellationToken = default);
 
+    Task RevokeCurrentDeviceAsync(
+        Uri cloudBaseUrl,
+        string desktopToken,
+        CancellationToken cancellationToken = default) =>
+        Task.CompletedTask;
+
     Task DeleteFamilyAsync(
         Uri cloudBaseUrl,
         string desktopToken,

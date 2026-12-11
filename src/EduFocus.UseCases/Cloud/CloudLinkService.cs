@@ -332,10 +332,17 @@ public sealed class CloudLinkService : ICloudLinkUseCase
                 {
                     await _sync.RevokeDeviceAsync(baseUrl, token, deviceId, cancellationToken).ConfigureAwait(false);
                 }
+                else
+                {
+                    await _sync.RevokeCurrentDeviceAsync(baseUrl, token, cancellationToken).ConfigureAwait(false);
+                }
             }
-            catch (CloudSyncException ex) when (ex.Code == CloudErrorCodes.NotFound || ex.StatusCode == 404)
+            catch (CloudSyncException ex) when (
+                ex.Code == CloudErrorCodes.NotFound
+                || ex.Code == CloudErrorCodes.Unauthorized
+                || ex.StatusCode is 401 or 404)
             {
-                // The family or device is already gone on the server.
+                // The family, device, or bearer token is already revoked on the server.
             }
             catch (CloudSyncException ex)
             {

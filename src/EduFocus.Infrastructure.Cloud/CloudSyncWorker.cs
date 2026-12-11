@@ -41,6 +41,7 @@ public sealed class CloudSyncWorker : ICloudOutboxNotifier, IDisposable
     private readonly bool _allowInsecureDevelopmentEndpoints;
 
     private CancellationTokenSource? _cts;
+    private Task? _loopTask;
     private DateTime? _authFailedAtUtc;
     private bool _failureAudited;
     private bool _disposed;
@@ -77,9 +78,9 @@ public sealed class CloudSyncWorker : ICloudOutboxNotifier, IDisposable
             if (_disposed || _cts is not null)
                 return;
 
-            _cts = new CancellationTokenSource();
-            var token = _cts.Token;
-            _ = Task.Run(() => RunLoopAsync(token), CancellationToken.None);
+            var cts = new CancellationTokenSource();
+            _cts = cts;
+            _loopTask = Task.Run(() => RunLoopAsync(cts), CancellationToken.None);
         }
     }
 
@@ -109,40 +110,7 @@ public sealed class CloudSyncWorker : ICloudOutboxNotifier, IDisposable
 
         try
         {
-            // Trim before the link check so a disabled or unlinked queue is
-            // still bounded and years-old rows never linger indefinitely.
-            var trimmed = await _outbox
-                .TrimAsync(UtcNow(), CloudOutboxLimits.MaxPendingEvents, CloudOutboxLimits.MaxEventAge, cancellationToken)
-                .ConfigureAwait(false);
-            if (trimmed > 0)
-            {
-                _logger.Warning(
-                    LogCategories.Cloud,
-                    $"Cloud outbox removed {trimmed} oldest event(s) to stay within limits.");
-            }
-
-            var link = await _links.GetAsync(cancellationToken).ConfigureAwait(false);
-            if (link is null
-                || !link.IsEnabled
-                || !link.IsLinked
-                || string.IsNullOrEmpty(link.DesktopToken))
-            {
-                return;
-            }
-
-            if (_authFailedAtUtc is { } pausedAt && link.UpdatedAtUtc <= pausedAt)
-                return;
-
-            if (!Uri.TryCreate(link.CloudBaseUrl, UriKind.Absolute, out var baseUrl)
-                || !string.IsNullOrEmpty(baseUrl.UserInfo)
-                || !CloudSyncClient.IsAllowedCloudEndpoint(baseUrl, _allowInsecureDevelopmentEndpoints))
-            {
-                await RecordLinkErrorAsync(link, "Địa chỉ cloud không hợp lệ.", cancellationToken)
-                    .ConfigureAwait(false);
-                return;
-            }
-
-            await DrainAsync(link, baseUrl, cancellationToken).ConfigureAwait(false);
+            await RunOnceLockedAsync(cancellationToken).ConfigureAwait(false);
         }
         finally
         {
@@ -150,9 +118,15 @@ public sealed class CloudSyncWorker : ICloudOutboxNotifier, IDisposable
         }
     }
 
-    public void Dispose()
+    /// <summary>
+    /// Stops background polling and attempts a bounded final drain of due outbox
+    /// events before process exit. Safe to call multiple times or concurrently
+    /// with <see cref="Dispose"/>.
+    /// </summary>
+    public async Task FlushAndStopAsync(TimeSpan timeout, CancellationToken cancellationToken = default)
     {
         CancellationTokenSource? cts;
+        Task? loopTask;
         lock (_lifecycleLock)
         {
             if (_disposed)
@@ -160,16 +134,148 @@ public sealed class CloudSyncWorker : ICloudOutboxNotifier, IDisposable
 
             _disposed = true;
             cts = _cts;
+            loopTask = _loopTask;
             _cts = null;
+            _loopTask = null;
         }
 
-        // Exiting never waits for a final flush.
         if (cts is not null)
         {
-            cts.Cancel();
-            cts.Dispose();
+            try
+            {
+                cts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
         }
 
+        WakeSignalBestEffort();
+
+        if (timeout <= TimeSpan.Zero)
+        {
+            if (loopTask is null)
+                cts?.Dispose();
+            return;
+        }
+
+        using var budgetCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        budgetCts.CancelAfter(timeout);
+
+        if (loopTask is not null)
+        {
+            try
+            {
+                await loopTask.WaitAsync(budgetCts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                TryLogError("Cloud sync worker loop faulted during shutdown.", ex);
+            }
+        }
+        else
+        {
+            cts?.Dispose();
+        }
+
+        var acquired = false;
+        try
+        {
+            await _gate.WaitAsync(budgetCts.Token).ConfigureAwait(false);
+            acquired = true;
+            await RunOnceLockedAsync(budgetCts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            TryLogError("Cloud sync worker final flush failed.", ex);
+        }
+        finally
+        {
+            if (acquired)
+                _gate.Release();
+        }
+    }
+
+    private async Task RunOnceLockedAsync(CancellationToken cancellationToken)
+    {
+        // Trim before the link check so a disabled or unlinked queue is
+        // still bounded and years-old rows never linger indefinitely.
+        var trimmed = await _outbox
+            .TrimAsync(UtcNow(), CloudOutboxLimits.MaxPendingEvents, CloudOutboxLimits.MaxEventAge, cancellationToken)
+            .ConfigureAwait(false);
+        if (trimmed > 0)
+        {
+            _logger.Warning(
+                LogCategories.Cloud,
+                $"Cloud outbox removed {trimmed} oldest event(s) to stay within limits.");
+        }
+
+        var link = await _links.GetAsync(cancellationToken).ConfigureAwait(false);
+        if (link is null
+            || !link.IsEnabled
+            || !link.IsLinked
+            || string.IsNullOrEmpty(link.DesktopToken))
+        {
+            return;
+        }
+
+        if (_authFailedAtUtc is { } pausedAt && link.UpdatedAtUtc <= pausedAt)
+            return;
+
+        if (!Uri.TryCreate(link.CloudBaseUrl, UriKind.Absolute, out var baseUrl)
+            || !string.IsNullOrEmpty(baseUrl.UserInfo)
+            || !CloudSyncClient.IsAllowedCloudEndpoint(baseUrl, _allowInsecureDevelopmentEndpoints))
+        {
+            await RecordLinkErrorAsync(link, "Địa chỉ cloud không hợp lệ.", cancellationToken)
+                .ConfigureAwait(false);
+            return;
+        }
+
+        await DrainAsync(link, baseUrl, cancellationToken).ConfigureAwait(false);
+    }
+
+    public void Dispose()
+    {
+        CancellationTokenSource? cts;
+        Task? loopTask;
+        lock (_lifecycleLock)
+        {
+            if (_disposed)
+                return;
+
+            _disposed = true;
+            cts = _cts;
+            loopTask = _loopTask;
+            _cts = null;
+            _loopTask = null;
+        }
+
+        if (cts is not null)
+        {
+            try
+            {
+                cts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+
+            if (loopTask is null)
+                cts.Dispose();
+        }
+
+        WakeSignalBestEffort();
+    }
+
+    private void WakeSignalBestEffort()
+    {
         try
         {
             _signal.Release();
@@ -182,35 +288,43 @@ public sealed class CloudSyncWorker : ICloudOutboxNotifier, IDisposable
         }
     }
 
-    private async Task RunLoopAsync(CancellationToken token)
+    private async Task RunLoopAsync(CancellationTokenSource cts)
     {
-        while (!token.IsCancellationRequested)
+        var token = cts.Token;
+        try
         {
-            try
+            while (!token.IsCancellationRequested)
             {
-                await RunOnceAsync(token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (token.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception ex)
-            {
-                TryLogError("Cloud sync worker pass failed.", ex);
-            }
+                try
+                {
+                    await RunOnceAsync(token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    TryLogError("Cloud sync worker pass failed.", ex);
+                }
 
-            try
-            {
-                await _signal.WaitAsync(PollInterval, token).ConfigureAwait(false);
+                try
+                {
+                    await _signal.WaitAsync(PollInterval, token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+                catch (ObjectDisposedException)
+                {
+                    break;
+                }
             }
-            catch (OperationCanceledException)
-            {
-                break;
-            }
-            catch (ObjectDisposedException)
-            {
-                break;
-            }
+        }
+        finally
+        {
+            cts.Dispose();
         }
     }
 

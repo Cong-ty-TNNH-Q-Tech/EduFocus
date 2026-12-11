@@ -226,6 +226,23 @@ public sealed class CloudSyncClient : ICloudSyncPort
             .ConfigureAwait(false);
     }
 
+    public async Task RevokeCurrentDeviceAsync(
+        Uri cloudBaseUrl,
+        string desktopToken,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(cloudBaseUrl);
+        ArgumentException.ThrowIfNullOrWhiteSpace(desktopToken);
+
+        await SendAndReadOperationAsync(
+                HttpMethod.Delete,
+                BuildUri(cloudBaseUrl, "v1/devices/self"),
+                body: null,
+                desktopToken,
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
+
     public async Task DeleteFamilyAsync(
         Uri cloudBaseUrl,
         string desktopToken,
