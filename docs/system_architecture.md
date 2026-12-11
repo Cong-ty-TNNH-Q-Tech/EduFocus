@@ -603,11 +603,12 @@ service báo phiên đang giám sát.
 **Phân định quyền sở hữu:** `ProtectionEnabled` trong DB vẫn là nguồn sự thật, nhưng chỉ service
 được đổi giá trị này trong service mode. Lệnh phụ huynh trực tiếp (`enable`, `disable`, `disable-for-exit`, `reload-rules`)
 yêu cầu UI đã mở Parent Mode; `ServiceControlClient` kiểm tra `IParentAuthorizer` **trước khi gửi**
-và service mở `ServiceRequestAuthorizer.BeginAuthorizedCommand()` chỉ cho các lệnh đó. Lệnh điều khiển từ xa
-từ ứng dụng phụ huynh đã ghép nối (`remote-enable`, `remote-disable`) do `CloudCommandWorker` chuyển tiếp
-qua cùng named pipe kèm `(commandId, requestedByDeviceId)`; `ServiceCommandHandler` kiểm tra hai định danh
-khác rỗng và mở scope ngắn hạn `ServiceRequestAuthorizer.BeginRemoteCommand(commandId, requestedByDeviceId)`
-để `ProtectionService` ghi nhận `ProtectionSource.Remote` cùng audit `RemoteProtectionCommand` ([ADR-22](./adr/ADR-22-remote-protection-control.md)).
+và service mở `ServiceRequestAuthorizer.BeginAuthorizedCommand()` chỉ cho các lệnh đó. Trong service mode,
+chính `EduFocus.Service` sở hữu `ServiceCloudCoordinator` (`CloudCommandWorker` + `CloudSyncWorker` + các producer
+đọc DB như `protection_state`, `daily_summary`, `blocked_attempt`, `security_alert`, `session_activity_report`) để nhận
+lệnh bật/tắt từ xa và đồng bộ outbox ngay cả khi cửa sổ WPF đã đóng hoặc user logoff (#172); UI chỉ gửi tín hiệu đánh thức
+không đặc quyền `wake-cloud` khi hoàn tất ghép nối hoặc ghi sự kiện camera/foreground vào outbox, đồng thời `ServiceStatusPoller`
+nhận `LastRemoteCommandId` qua `ProtectionServiceInfo` để hiển thị banner minh bạch và thông báo khay cho học sinh ([ADR-22](./adr/ADR-22-remote-protection-control.md)).
 PIN không bao giờ đi qua pipe. Lệnh
 hệ thống (`reconcile`, `enable-for-schedule`, `disable-for-schedule`) do service tự chạy theo lịch.
 Client xác minh tiến trình server đúng là `EduFocus.Service.exe` trong thư mục cài; server xác
@@ -1112,14 +1113,14 @@ Trạng thái lưu trong `AppSettings.ProtectionEnabled`; session active lưu tr
 ### 10.1. Cloud relay tùy chọn và điều khiển bảo vệ từ xa (Phase 8)
 
 ```text
-EduFocus.WPF ◄──(HTTPS: outbox efd_ / long-poll commands)──► EduFocus Cloud API ◄──(HTTPS + WSS /v1/push/stream)──► Parent (Android)
+EduFocus.Service (MSI) / EduFocus.WPF (Standalone) ◄──(HTTPS: outbox efd_ / long-poll commands)──► EduFocus Cloud API ◄──(HTTPS + WSS /v1/push/stream)──► Parent (Android)
      │  outbox SQLite (batch ≤50) + CloudExecutedCommands         │ SQLite (file)                                        │
      ├─ uplink: daily_summary, attention_alert,                   ├─ pairing, ingest, commands (TTL 5m),                 ├─ tổng quan & bật/tắt bảo vệ
      │  protection_off, security_alert, blocked_attempt,          │  protection state, preferences, reports              │  (sinh trắc học khi tắt),
      │  activity_event, session_activity_report,                  └─ push: WSS trực tiếp (chính)                         └─ báo cáo 7/31 ngày, phiên học,
      │  protection_state                                             + Web Push/UnifiedPush (fallback tùy chọn)             thông báo & xóa dữ liệu
      └─ downlink: CloudCommandWorker → BeginRemoteCommand
-        (named pipe remote-enable/remote-disable hoặc in-app)
+        (trực tiếp trong EduFocus.Service hoặc standalone WPF)
 ```
 
 - **Quyết định:** [ADR-20](./adr/ADR-20-optional-cloud-relay.md),
@@ -1153,12 +1154,11 @@ EduFocus.WPF ◄──(HTTPS: outbox efd_ / long-poll commands)──► EduFocu
   bật (mặc định sau khi ghép nối). Không gửi URL đầy đủ, domain có query, window title, sample thô, dữ
   liệu camera, PIN hay recovery code.
 - **Downlink điều khiển bảo vệ từ xa ([ADR-22](./adr/ADR-22-remote-protection-control.md)):**
-  `CloudCommandWorker` long-poll `GET /v1/commands/pending?wait=25` bằng token `efd_` (scope `control`),
+  `CloudCommandWorker` (chạy thường trú trong Windows Service `EduFocusProtection` ở bản cài MSI để nhận lệnh kể cả khi UI đóng, hoặc chạy trong `EduFocus.WPF` ở bản standalone) long-poll `GET /v1/commands/pending?wait=25` bằng token `efd_` (scope `control`),
   kiểm tra TTL **5 phút** bằng đồng hồ đơn điệu neo theo `serverTimeUtc`, kiểm tra chống trùng trong bảng
-  `CloudExecutedCommands` (giữ 30 ngày), thực thi trong scope `BeginRemoteCommand(commandId, requestedByDeviceId)`
-  (qua IPC `remote-enable`/`remote-disable` ở service mode hoặc trực tiếp ở standalone), tạo
-  `ScheduleOverrideUntilUtc` khi tắt trong khung giờ lịch, hiển thị banner trên `MainWindow` + thông báo
-  tray cho học sinh, ghi audit `RemoteProtectionCommand` và báo kết quả idempotent qua
+  `CloudExecutedCommands` (giữ 30 ngày), thực thi trong scope `BeginRemoteCommand(commandId, requestedByDeviceId)`, tạo
+  `ScheduleOverrideUntilUtc` khi tắt trong khung giờ lịch, đồng bộ nhận diện lệnh sang `ServiceStatusPoller` để hiển thị banner trên `MainWindow` + thông báo
+  tray cho học sinh khi UI mở, ghi audit `RemoteProtectionCommand` và báo kết quả idempotent qua
   `POST /v1/commands/{id}/result`.
 - **Outbox:** bảng SQLite `CloudOutbox`, `ClientEventId` duy nhất, ingest idempotent, retry backoff
   1 → 60 phút, giới hạn 5.000 sự kiện/7 ngày; đánh dấu gửi/dọn cục bộ sau khi server xác nhận.

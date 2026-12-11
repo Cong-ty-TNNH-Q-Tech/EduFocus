@@ -28,9 +28,10 @@ EduFocus là ứng dụng desktop **local-first** dành cho phụ huynh giám s�
 - Truy cập webcam để ước lượng trạng thái tập trung (nếu bật).
 - Từ issue #46, bản cài đặt chạy protection trong **Windows Service** `EduFocusProtection`
   (`EduFocus.Service.exe`, LocalSystem, auto-start) do MSI cài. Service sở hữu engine (hosts, block
-  page, process watcher), heartbeat, session, lịch và retention; UI chỉ mở camera/activity trong user
-  session và điều khiển qua named pipe. Service dừng → SCM restart 3 lần cách nhau 60 giây (reset sau
-  1 ngày); UI đóng không làm dừng protection.
+  page, process watcher), heartbeat, session, lịch, retention và (khi phụ huynh bật Cloud Relay — #172)
+  `CloudCommandWorker`/`CloudSyncWorker` để nhận lệnh bật/tắt từ xa và đẩy sự kiện outbox kể cả khi UI đã đóng;
+  UI chỉ mở camera/activity trong user session và điều khiển qua named pipe. Service dừng → SCM restart 3 lần cách nhau 60 giây (reset sau
+  1 ngày); UI đóng không làm dừng protection hay làm mất kết nối điều khiển từ xa.
 - Bản chạy từ source/Debug không có marker service (`HKLM\SOFTWARE\EduFocus\ServiceMode`) dùng
   watchdog thường trú (`EduFocus.exe --watchdog`, heartbeat 5 giây, stale 30 giây) được hai scheduled
   task (đăng nhập + mỗi phút) giám sát; app thường được khởi động lại trong ≤ 30 giây, còn watchdog bị
