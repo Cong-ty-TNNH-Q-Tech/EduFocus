@@ -62,7 +62,7 @@ public sealed class DashboardPrivacyCopyTests
         var subtitle = AppVersionInfo.BuildPrivacyNoticeSubtitle(typeof(AppVersionInfo).Assembly);
         var footer = AppVersionInfo.BuildOnboardingFooter(typeof(AppVersionInfo).Assembly);
 
-        subtitle.Should().Contain("Thông báo phiên bản 2.3");
+        subtitle.Should().Contain("Thông báo phiên bản 2.4");
         subtitle.Should().NotStartWith("EduFocus 2.0.0 ·");
         footer.Should().Contain("Windows 10/11");
         footer.Should().NotBe("EduFocus 2.0 · Windows 10/11");

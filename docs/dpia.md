@@ -2,13 +2,13 @@
 
 | Trường | Giá trị |
 |---|---|
-| Phiên bản hồ sơ | 2.3 |
-| Ngày lập | 2026-11-17 · cập nhật 2026-12-07 |
-| Issue | [#44](https://github.com/Cong-ty-TNNH-Q-Tech/EduFocus/issues/44), cập nhật Phase 8 [#77](https://github.com/Cong-ty-TNNH-Q-Tech/EduFocus/issues/77) |
+| Phiên bản hồ sơ | 2.4 |
+| Ngày lập | 2026-11-17 · cập nhật 2026-12-11 |
+| Issue | [#44](https://github.com/Cong-ty-TNNH-Q-Tech/EduFocus/issues/44), cập nhật Phase 8 [#77](https://github.com/Cong-ty-TNNH-Q-Tech/EduFocus/issues/77), điều khiển bảo vệ từ xa [#146](https://github.com/Cong-ty-TNNH-Q-Tech/EduFocus/issues/146) / [#150](https://github.com/Cong-ty-TNNH-Q-Tech/EduFocus/issues/150) |
 | Người chịu trách nhiệm | Nguyễn Thành Trung — Product/Release owner |
 | Tư vấn pháp lý | Luật sư/DPO bên ngoài — **cần chỉ định và ký duyệt trước phát hành thương mại** |
-| Trạng thái | Hoàn chỉnh về kỹ thuật; sẵn sàng cho rà soát pháp lý (đã bổ sung cloud relay và chia sẻ hoạt động theo phiên) |
-| Tài liệu liên quan | [privacy-notice.md](./privacy-notice.md), [cloud-backend.md](./cloud-backend.md), [ADR-20](./adr/ADR-20-optional-cloud-relay.md), [ADR-21](./adr/ADR-21-session-activity-sharing.md), [ba_document.md](./ba_document.md) §10.2, [database_schema.md](./database_schema.md) §14/§16/§18, [security-e2e-checklist.md](./security-e2e-checklist.md), [spikes/net10-ef10-dpia-evaluation.md](./spikes/net10-ef10-dpia-evaluation.md) |
+| Trạng thái | Hoàn chỉnh về kỹ thuật; sẵn sàng cho rà soát pháp lý (đã bổ sung cloud relay, chia sẻ hoạt động theo phiên và điều khiển bảo vệ từ xa) |
+| Tài liệu liên quan | [privacy-notice.md](./privacy-notice.md), [cloud-backend.md](./cloud-backend.md), [ADR-20](./adr/ADR-20-optional-cloud-relay.md), [ADR-21](./adr/ADR-21-session-activity-sharing.md), [ADR-22](./adr/ADR-22-remote-protection-control.md), [ba_document.md](./ba_document.md) §10.2, [database_schema.md](./database_schema.md) §14/§16/§18, [security-e2e-checklist.md](./security-e2e-checklist.md), [spikes/net10-ef10-dpia-evaluation.md](./spikes/net10-ef10-dpia-evaluation.md) |
 
 > Tài liệu này là đánh giá kỹ thuật phục vụ tuân thủ, **không phải tư vấn pháp lý** và không thay
 > thế hồ sơ nộp cơ quan có thẩm quyền. Trước khi phát hành thương mại, luật sư/DPO phải rà soát,
@@ -27,12 +27,14 @@ trên máy của con. Sản phẩm gồm:
 - **Attention (tùy chọn):** camera được mở trong phiên để ước lượng trạng thái tập trung; không lưu
   ảnh/video/landmark/embedding.
 - **Báo cáo và dữ liệu:** dashboard, báo cáo ngày/tuần/tháng, xuất CSV, retention và xóa dữ liệu.
-- **Cloud relay tùy chọn (Phase 8):** khi phụ huynh chủ động ghép nối điện thoại, desktop gửi bảy
-  loại sự kiện tổng hợp qua HTTPS tới backend ASP.NET Core/SQLite; backend gửi Web Push qua
-  UnifiedPush distributor (ví dụ ntfy) tới app .NET MAUI Android của phụ huynh. Trong đó, hai loại
+- **Cloud relay tùy chọn (Phase 8):** khi phụ huynh chủ động ghép nối điện thoại, desktop gửi tám
+  loại sự kiện tổng hợp qua HTTPS tới backend ASP.NET Core/SQLite và nhận lệnh bật/tắt bảo vệ từ xa
+  có TTL 5 phút qua long-poll `GET /v1/commands/pending`; backend đẩy thông báo tới app .NET MAUI Android
+  của phụ huynh. Trong tám loại sự kiện, hai loại
   liên quan tên ứng dụng/website (`activity_event`, `session_activity_report`) được gửi mặc định
-  sau khi ghép nối; phụ huynh có thể tắt **Chia sẻ hoạt động theo phiên** trong Parent Mode. Cloud
-  mặc định tắt.
+  sau khi ghép nối; phụ huynh có thể tắt **Chia sẻ hoạt động theo phiên** trong Parent Mode. Tắt bảo vệ
+  từ xa bắt buộc xác thực sinh trắc học hoặc khóa màn hình cục bộ trên Android mỗi lần (không truyền hay lưu
+  dữ liệu sinh trắc học hoặc mã PIN lên cloud). Cloud mặc định tắt.
 
 **Luồng dữ liệu:** camera/foreground/hệ thống → xử lý trong tiến trình trên máy → SQLite
 `%ProgramData%\EduFocus` → UI/báo cáo/CSV do phụ huynh mở. Khi cloud bật: outbox SQLite → HTTPS →
@@ -97,7 +99,8 @@ của phụ huynh, nhắc phụ huynh thông báo cho trẻ, không hỗ trợ g
 | Cloud — cảnh báo | loại `attention_alert`/`protection_off`/`security_alert`/`blocked_attempt`/`activity_alert`, thời điểm, thời lượng, lý do, ngày địa phương | Desktop (sự kiện) | Push và danh sách cảnh báo | SQLite (`SyncEvents`, `Notifications`) | Sync event 7 ngày; notification 30 ngày | Backend, app phụ huynh | UnifiedPush/ntfy (metadata + payload mã hóa) | Trung bình |
 | Cloud — hoạt động phiên (công tắc riêng, bật mặc định khi ghép nối) | tên ứng dụng/website đã làm sạch, số giây, phân loại, ngày/thời gian phiên, trạng thái/nguồn phiên, cờ truncated | Desktop (tổng hợp từ `ActivitySamples`) | Báo cáo hoạt động trên điện thoại và cảnh báo hoạt động mới | SQLite (`SyncEvents`, `SessionReports`, `SessionReportActivities`, `Notifications`) | Sync event 7 ngày; báo cáo 30 ngày; notification 30 ngày | Backend, app phụ huynh đã ghép nối | UnifiedPush/ntfy (metadata + payload mã hóa, nội dung push chung) | **Cao** (tên app/website có thể gợi ý chủ đề riêng tư) |
 | Cloud — push và preference | UnifiedPush endpoint, khóa công khai Web Push, quiet hours, loại thông báo bật/tắt, log gửi | Mobile/desktop | Gửi đúng thông báo, tôn trọng quiet hours | SQLite (`PushRegistrations`, `NotificationPreferences`, `Notifications`) | Theo thiết bị; log 30 ngày | Backend, app phụ huynh | UnifiedPush/ntfy | Trung bình |
-| Cloud — audit | actor, action, thời điểm, metadata không chứa token/PIN | Backend | Truy vết ghép nối/thu hồi/xóa | SQLite (`CloudAuditLogs`) | 365 ngày | Backend/điều tra | Không | Thấp–trung bình |
+| Cloud — điều khiển bảo vệ từ xa và trạng thái | `kind` (`enable_protection`/`disable_protection`), `targetDeviceId`, `requestedByDeviceId`, timestamps tạo/giao/hoàn tất/hết hạn 5 phút, mã kết quả; trạng thái bảo vệ `enabled`, `source`, `scheduleOverrideUntilUtc`, `changedAtUtc` | App phụ huynh (lệnh) và desktop (trạng thái + kết quả) | Bật/tắt bảo vệ từ xa không cần gửi PIN, đồng bộ trạng thái lên điện thoại | SQLite cloud (`Commands`, `DeviceProtectionStates`) và SQLite cục bộ (`CloudExecutedCommands`) | Lệnh 30 ngày; trạng thái theo vòng đời thiết bị/gia đình | Backend, desktop và app phụ huynh cùng gia đình | Không | Trung bình (chỉ metadata điều khiển, không chứa PIN hay sinh trắc học) |
+| Cloud — audit | actor, action, thời điểm, metadata không chứa token/PIN | Backend | Truy vết ghép nối/thu hồi/xóa/lệnh điều khiển từ xa | SQLite (`CloudAuditLogs`) | 365 ngày | Backend/điều tra | Không | Thấp–trung bình |
 
 **Không có trong data map:** frame/ảnh/video/audio, landmark/embedding khuôn mặt, clipboard, nội dung
 trang, lịch sử duyệt đầy đủ, vị trí, danh bạ, email, dữ liệu sinh trắc học. Cloud **không** nhận URL
@@ -133,9 +136,9 @@ quyền truy cập DB cục bộ trên máy tính và không nhận dữ liệu 
   ngắt kết nối trên desktop (dừng outbox, thu hồi token) hoặc xóa gia đình trên app mobile.
 - Kiểm tra cập nhật mặc định tắt; khi bật, UI nêu rõ GitHub thấy IP và không có dữ liệu học tập
   được gửi.
-- **Cloud là consent riêng:** màn hình ghép nối nêu rõ bảy loại dữ liệu có thể gửi đi, distributor
-  UnifiedPush/ntfy là bên thứ ba, retention cloud và cách ngắt/xóa; phụ huynh phải xác nhận đã đọc
-  privacy notice bản 2.3 và xác thực PIN. Không có đường bật cloud từ onboarding hoặc mặc định.
+- **Cloud là consent riêng:** màn hình ghép nối nêu rõ tám loại dữ liệu có thể gửi đi, khả năng bật/tắt
+  bảo vệ từ xa, cơ chế vận chuyển thông báo đẩy, retention cloud và cách ngắt/xóa; phụ huynh phải xác nhận đã đọc
+  privacy notice bản 2.4 và xác thực PIN. Không có đường bật cloud từ onboarding hoặc mặc định.
 - **Chia sẻ hoạt động là công tắc riêng thứ hai:** bật mặc định khi ghép nối và đồng ý cloud; UI nêu
   rõ tên ứng dụng/website (không URL/tiêu đề) sẽ được gửi và lưu 30 ngày. Tắt công tắc hoặc ngắt kết
   nối dừng gửi ngay; có thể xóa từng báo cáo hoặc toàn bộ gia đình.
@@ -192,6 +195,7 @@ Thang điểm: Khả năng (L) và Tác động (I) 1–5; mức = L×I (1–6 t
 | R20 | Lạm dụng ingest/DoS hoặc spam thông báo | 3 | 3 | 9 | Batch ≤ 50/64 KB, rate limit theo token/IP, dedupe và quiet hours, cảnh báo bất thường; tắt thông báo không ảnh hưởng bảo vệ cục bộ | Thấp–trung bình |
 | R21 | Phụ huynh hiểu nhầm thông báo là bằng chứng tuyệt đối | 3 | 3 | 9 | Nội dung "ước lượng", hiển thị coverage/độ tin cậy, không kết luận thay phụ huynh | Trung bình |
 | R22 | Tên ứng dụng/website trong report cloud tiết lộ chủ đề riêng tư của trẻ | 3 | 4 | 12 | Công tắc riêng bật mặc định khi ghép nối và có thể tắt; chỉ gửi tên đã làm sạch/truncate, không URL/title; lưu 30 ngày; xóa từng report/gia đình; push chỉ có câu chung; nêu rõ trong privacy notice/DPIA | Trung bình — phụ thuộc lựa chọn của phụ huynh |
+| R23 | Điện thoại phụ huynh để quên khi đang mở khóa hoặc lộ token `efm_` dẫn đến tắt bảo vệ từ xa trái phép | 2 | 4 | 8 | Tắt bảo vệ bắt buộc xác thực hệ điều hành (`BiometricPrompt` / khóa màn hình Android) mới mỗi lần, không lưu PIN trên điện thoại/cloud; TTL lệnh 5 phút + chống chỉnh đồng hồ bằng monotonic clock; giới hạn 10 lệnh/giờ/thiết bị; banner + thông báo tray minh bạch cho học sinh trên máy tính; phát push `protection_off` tới tất cả điện thoại đã ghép nối; thu hồi thiết bị tức thì | Thấp–trung bình |
 | R16 | Lạm dụng root CA cục bộ để mạo danh website trên máy | 1 | 4 | 4 | Khóa riêng CA bảo vệ bằng DPAPI `LocalMachine` + ACL Administrators/SYSTEM; chỉ cài public root khi bảo vệ ON; gỡ trust khi OFF/uninstall; leaf chỉ phát cho domain đang bị chặn, không có IPC ký tùy ý; ghi rõ giới hạn admin/SYSTEM trong SECURITY | Thấp — cần quyền admin/SYSTEM hoặc đọc được file khóa |
 
 Rủi ro cao nhất còn lại là R1/R2/R5 (truy cập gia đình, CSV, đồng thuận), R19 (distributor
@@ -257,6 +261,8 @@ trong báo cáo công khai.
 | Cloud pairing | Job retention backend | 24 giờ | `PairingSessions` hết hạn/bị claim |
 | Cloud sync event | Job retention backend | 7 ngày | Chỉ để chống trùng `ClientEventId` |
 | Cloud notification | Job retention backend | 30 ngày | Log gửi, gồm suppressed |
+| Cloud command & local dedupe | Job retention backend (`Jobs:CommandDays`) & `CloudCommandWorker` | 30 ngày | `Commands` (cloud) và `CloudExecutedCommands` (desktop); xóa cascade khi xóa gia đình |
+| Cloud protection state | Upsert latest-wins theo thiết bị | Theo vòng đời liên kết | `DeviceProtectionStates`; xóa cascade khi thu hồi thiết bị hoặc xóa gia đình |
 | Cloud session report | Job retention backend | 30 ngày | `SessionReports` + `SessionReportActivities`; xóa theo cascade; xóa riêng qua API |
 | Cloud daily summary | Job retention backend | 180 ngày | Upsert latest-wins theo ngày |
 | Cloud audit | Job retention backend | 365 ngày | Không chứa token/PIN |
@@ -266,8 +272,8 @@ Xóa toàn bộ dữ liệu trong Parent Mode xóa sample → event → blocked 
 theo batch 500, giữ settings/PIN/audit và dữ liệu phiên đang chạy, chạy `VACUUM` best-effort và ghi
 audit `DataDeleted`. Lỗi từng bảng được báo rõ, không báo thành công giả.
 
-**Xóa dữ liệu cloud:** `DELETE /v1/family` với `X-Confirm: XÓA` xóa cascade gia đình, thiết bị, token,
-push registration, tóm tắt, notification và sync event, sau đó thu hồi mọi token còn lại; desktop
+**Xóa dữ liệu cloud:** `DELETE /v1/family` với body `{"confirmation":"XÓA"}` xóa cascade gia đình, thiết bị, token,
+push registration, tóm tắt, báo cáo hoạt động phiên, lệnh điều khiển từ xa (`Commands`), trạng thái bảo vệ (`DeviceProtectionStates`), notification và sync event, sau đó thu hồi mọi token còn lại; desktop
 nhận `401` ở lần sync kế tiếp và tự tắt cloud. Ngắt kết nối chỉ dừng gửi/thu hồi token desktop, không
 xóa dữ liệu cloud — UI phải phân biệt rõ hai thao tác.
 
@@ -284,7 +290,7 @@ xóa dữ liệu cloud — UI phải phân biệt rõ hai thao tác.
 
 | Vai trò | Tên | Ngày | Kết luận |
 |---|---|---|---|
-| Product/Release owner | Nguyễn Thành Trung | 2026-12-07 | Hoàn chỉnh về kỹ thuật cho Phase 8 và chia sẻ hoạt động theo phiên, chờ rà soát pháp lý (gồm chuyển dữ liệu qua UnifiedPush/ntfy) |
+| Product/Release owner | Nguyễn Thành Trung | 2026-12-11 | Hoàn chỉnh về kỹ thuật cho Phase 8, chia sẻ hoạt động theo phiên và điều khiển bảo vệ từ xa (ADR-22), chờ rà soát pháp lý |
 | Kỹ thuật bảo mật | | | |
 | Tư vấn pháp lý/DPO | | | |
 | Quản lý phát hành | | | |

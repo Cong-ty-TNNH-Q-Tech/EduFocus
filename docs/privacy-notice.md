@@ -1,24 +1,25 @@
 # Thông báo quyền riêng tư — EduFocus
 
-Phiên bản 2.3 · Ngày hiệu lực: 2026-12-07 · Áp dụng cho bản EduFocus phát hành sau 2.6.0
+Phiên bản 2.4 · Ngày hiệu lực: 2026-12-11 · Áp dụng cho bản EduFocus phát hành sau 2.6.3
 
 EduFocus là ứng dụng học tập chạy trên máy tính Windows, do phụ huynh thiết lập và quản lý.
 Thông báo này giải thích EduFocus xử lý dữ liệu gì, vì sao, lưu ở đâu, lưu bao lâu, ai có thể
 truy cập và phụ huynh/học sinh có những quyền gì. Thông báo được hiển thị trước khi bật giám sát
 trong lần thiết lập đầu tiên và luôn mở lại được từ Parent Mode.
 
-Từ phiên bản 2.1.0, EduFocus có thêm **cloud relay tùy chọn** để gửi thông báo đẩy tới điện thoại
-phụ huynh. Cloud **mặc định tắt**; nếu phụ huynh không ghép nối điện thoại, ứng dụng hoạt động hoàn
-toàn cục bộ như bản 2.0.0. Khi bật, bảy loại sự kiện tổng hợp có thể rời khỏi máy (mục 6.1). Từ bản
-phát hành sau 2.6.0, hai loại trong đó (cảnh báo hoạt động và báo cáo hoạt động phiên) được gửi mặc
-định sau khi ghép nối; phụ huynh có thể tắt **Chia sẻ hoạt động theo phiên** bất kỳ lúc nào.
+Từ phiên bản 2.1.0, EduFocus có thêm **cloud relay tùy chọn** để gửi thông báo đẩy, xem báo cáo tóm
+tắt và (từ bản phát hành sau 2.6.3) bật/tắt bảo vệ từ xa từ điện thoại phụ huynh. Cloud **mặc định tắt**;
+nếu phụ huynh không ghép nối điện thoại, ứng dụng hoạt động hoàn toàn cục bộ như bản 2.0.0. Khi bật,
+tám loại sự kiện tổng hợp có thể rời khỏi máy (mục 6.1). Từ bản phát hành sau 2.6.0, hai loại trong đó
+(cảnh báo hoạt động và báo cáo hoạt động phiên) được gửi mặc định sau khi ghép nối; phụ huynh có thể
+tắt **Chia sẻ hoạt động theo phiên** bất kỳ lúc nào.
 
 ## 1. Tóm tắt
 
 - Mặc định, EduFocus xử lý dữ liệu **trên chính máy tính đã cài đặt** và không gửi dữ liệu học tập ra
-  ngoài. Phụ huynh có thể **tự bật** cloud relay để nhận thông báo trên điện thoại; khi bật, bảy loại
-  sự kiện tổng hợp có thể được gửi tới backend (mục 6.1). Tên ứng dụng/website được gửi mặc định
-  sau khi ghép nối; phụ huynh có thể tắt riêng **Chia sẻ hoạt động theo phiên**.
+  ngoài. Phụ huynh có thể **tự bật** cloud relay để nhận thông báo và điều khiển bật/tắt bảo vệ trên điện
+  thoại; khi bật, tám loại sự kiện tổng hợp có thể được gửi tới backend (mục 6.1). Tên ứng dụng/website
+  được gửi mặc định sau khi ghép nối; phụ huynh có thể tắt riêng **Chia sẻ hoạt động theo phiên**.
 - **Không lưu ảnh, video, âm thanh hoặc khung hình webcam.** Khung hình camera chỉ tồn tại trong
   bộ nhớ trong thời gian ngắn để ước lượng trạng thái tập trung rồi bị xóa.
 - **Không nhận diện danh tính, không phân tích cảm xúc, không tạo dữ liệu sinh trắc học.**
@@ -85,16 +86,21 @@ tại khi phụ huynh chủ động bật:
 - **Khóa mã hóa DB:** 32 byte ngẫu nhiên dùng để mã hóa cơ sở dữ liệu, được Windows DPAPI bảo vệ
   trong `%ProgramData%\EduFocus\edufocus.key`. Khóa không phải PIN/mật khẩu, không nằm dạng văn bản
   thường và không dùng được trên máy khác.
-- **Dữ liệu cloud (tùy chọn, chỉ khi bật):** bảy loại sự kiện (`daily_summary` gồm phút học, phút tập
+- **Dữ liệu cloud (tùy chọn, chỉ khi bật):** tám loại sự kiện (`daily_summary` gồm phút học, phút tập
   trung ước lượng, số lần xao nhãng, số lần bị chặn, độ phủ camera, phút lớp trực tuyến;
-  `attention_alert` gồm loại và thời lượng; `protection_off` gồm thời điểm/lý do; `security_alert` gồm
-  loại và thời điểm; `blocked_attempt` chỉ gồm ngày địa phương; `activity_event` gồm tên ứng
-  dụng/website đã làm sạch, phân loại học/xao nhãng/trung tính/không rõ, loại nguồn và thời điểm;
-  `session_activity_report` gồm tên ứng dụng/website đã làm sạch kèm số giây, thời gian bắt
-  đầu/kết thúc phiên, trạng thái, nguồn phiên và thời lượng theo dõi), tên thiết bị, nền tảng,
+  `attention_alert` gồm loại và thời lượng; `protection_off` gồm thời điểm và nguồn tắt `parent`/`exit`/`remote`;
+  `security_alert` gồm loại và thời điểm; `blocked_attempt` chỉ gồm ngày địa phương; `activity_event`
+  gồm tên ứng dụng/website đã làm sạch, phân loại học/xao nhãng/trung tính/không rõ, loại nguồn và
+  thời điểm; `session_activity_report` gồm tên ứng dụng/website đã làm sạch kèm số giây, thời gian bắt
+  đầu/kết thúc phiên, trạng thái, nguồn phiên và thời lượng theo dõi; `protection_state` gồm cờ bật/tắt
+  bảo vệ hiện tại, nguồn `none`/`manual`/`schedule`/`remote`, thời điểm tạm hoãn lịch và thời điểm thay đổi),
+  metadata lệnh điều khiển bảo vệ từ xa (`enable_protection` / `disable_protection`, mã định danh thiết bị
+  yêu cầu và thiết bị đích, thời điểm tạo/giao/hoàn tất/hết hạn 5 phút và mã kết quả), tên thiết bị, nền tảng,
   UnifiedPush endpoint và khóa công khai Web Push, token truy cập cloud (server chỉ lưu hash),
   preference thông báo và log thông báo đã phát. Hai loại `activity_*` được gửi mặc định sau khi ghép
-  nối; phụ huynh có thể tắt **Chia sẻ hoạt động theo phiên** bất kỳ lúc nào. Không gửi URL đầy đủ,
+  nối; phụ huynh có thể tắt **Chia sẻ hoạt động theo phiên** bất kỳ lúc nào. Khi tắt bảo vệ từ xa trên điện
+  thoại, bước xác thực sinh trắc học hoặc khóa màn hình do hệ điều hành Android xử lý cục bộ trên điện thoại;
+  ứng dụng và cloud không nhận dữ liệu sinh trắc học hay mật khẩu khóa máy. Không gửi URL đầy đủ,
   query/fragment, tiêu đề cửa sổ, nội dung trang, tên tiến trình, mẫu hoạt động thô, dữ liệu camera,
   PIN, mã khôi phục hay ghi chú phụ huynh.
 
@@ -122,7 +128,7 @@ Dữ liệu được xử lý để:
 - hiển thị cho phụ huynh thời gian học, mức độ tập trung ước lượng và hoạt động trên máy;
 - thực thi danh sách chặn web/ứng dụng và lịch bảo vệ do phụ huynh cấu hình;
 - tạo báo cáo ngày/tuần/tháng và bản xuất CSV do phụ huynh yêu cầu;
-- gửi thông báo đẩy, báo cáo tóm tắt và — khi chia sẻ hoạt động đang bật (mặc định sau khi ghép
+- gửi thông báo đẩy, báo cáo tóm tắt, đồng bộ trạng thái bảo vệ, chuyển lệnh bật/tắt bảo vệ từ xa và — khi chia sẻ hoạt động đang bật (mặc định sau khi ghép
   nối) — báo cáo tên ứng dụng/website theo phiên tới điện thoại phụ huynh đã ghép nối (chỉ khi bật cloud);
 - vận hành an toàn: xác thực PIN, chống dò mã, phục hồi sau crash, lưu trữ và xóa dữ liệu.
 
@@ -181,8 +187,10 @@ và biện pháp bảo vệ nằm trong [dpia.md](./dpia.md).
   hoặc khi distributor báo endpoint không còn hợp lệ.
 - Nội dung push được mã hóa Web Push (RFC8291) và chỉ gồm mã loại, ngày và mã thông báo; app mobile
   tự dựng câu tiếng Việt chung. Chi tiết học tập chỉ được tải qua API khi phụ huynh mở app.
-- Backend ghi audit thao tác ghép nối/thu hồi/xóa nhưng không lưu PIN, mã khôi phục, token thô hay
-  nội dung học tập chi tiết.
+- Backend ghi audit thao tác ghép nối/thu hồi/xóa và vòng đời lệnh bật/tắt bảo vệ từ xa (`CommandCreated`,
+  `CommandDelivered`, `CommandCompleted`, `CommandExpired`) nhưng không lưu PIN, mã khôi phục, dữ liệu sinh
+  trắc học, token thô hay nội dung học tập chi tiết. Lệnh từ xa có thời hạn tối đa **5 phút**, không bao giờ
+  áp dụng trễ khi máy tính ngoại tuyến quá hạn, và luôn hiển thị thông báo minh bạch cho học sinh trên máy tính.
 - Backend có thể tự host: khi đó chủ máy chủ tự chịu trách nhiệm TLS, backup, retention và nghĩa vụ
   dữ liệu cá nhân; tài liệu vận hành ở [cloud-backend.md](./cloud-backend.md).
 
@@ -215,9 +223,8 @@ và biện pháp bảo vệ nằm trong [dpia.md](./dpia.md).
 - Phụ huynh có thể ngắt kết nối hoặc xóa dữ liệu cloud bất kỳ lúc nào (mục 9–10).
 - **Giới hạn đã biết:** push phụ thuộc distributor UnifiedPush (ví dụ ntfy) và kết nối Web Push; độ
   trễ do mạng và chính sách tiết kiệm pin của Android. App mobile xem dữ liệu desktop đã đồng bộ,
-  gồm báo cáo hoạt động phiên khi chia sẻ hoạt động đang bật (mặc định sau khi ghép nối); không có
-  URL hay tiêu đề cửa sổ và không
-  điều khiển từ xa (không sửa blocklist, không bật/tắt bảo vệ). Gỡ ứng dụng không tự xóa dữ liệu
+  gồm trạng thái bảo vệ và báo cáo hoạt động phiên khi chia sẻ hoạt động đang bật (mặc định sau khi ghép nối); không có
+  URL hay tiêu đề cửa sổ, và chỉ hỗ trợ bật/tắt bảo vệ từ xa với hạn hiệu lực 5 phút (yêu cầu sinh trắc học hoặc khóa màn hình điện thoại khi tắt; không sửa blocklist, không xem màn hình). Gỡ ứng dụng không tự xóa dữ liệu
   cloud; phụ huynh phải dùng "Xóa dữ liệu trên cloud" trên app mobile.
 
 ## 8. Thời hạn lưu
@@ -232,7 +239,9 @@ và biện pháp bảo vệ nằm trong [dpia.md](./dpia.md).
 - Bản xuất CSV: giữ cho tới khi phụ huynh tự xóa; EduFocus không tự xóa tệp bên ngoài DB.
 - Dữ liệu của phiên đang hoạt động không bị retention xóa.
 - **Dữ liệu cloud (khi bật):** pairing session **24 giờ**; sync event thô để chống trùng **7 ngày**;
-  log thông báo **30 ngày**; báo cáo hoạt động phiên **30 ngày**; tóm tắt ngày **180 ngày**; audit
+  log thông báo **30 ngày**; lệnh điều khiển bảo vệ từ xa (`Commands` trên cloud và `CloudExecutedCommands`
+  chống trùng trên máy tính) **30 ngày**; báo cáo hoạt động phiên **30 ngày**; tóm tắt ngày **180 ngày**;
+  trạng thái bảo vệ mới nhất của thiết bị giữ theo vòng đời liên kết thiết bị; audit
   cloud **365 ngày**. Xóa gia đình trên app mobile xóa ngay toàn bộ dữ liệu cloud, không chờ hết
   hạn; từng báo cáo hoạt động phiên cũng có thể xóa riêng trên app.
 
@@ -275,7 +284,7 @@ phụ huynh xác nhận điều này trong onboarding và không hỗ trợ giá
   xóa thủ công.
 - **Dữ liệu cloud:** xóa ngay khi phụ huynh chọn "Xóa dữ liệu cloud" trên app mobile và gõ `XÓA`
   (backend cascade toàn bộ gia đình, thiết bị, token, push registration, tóm tắt, báo cáo hoạt động
-  phiên và thông báo). Từng báo cáo hoạt động phiên có thể xóa riêng trong màn hình báo cáo. Ngắt
+  phiên, lệnh điều khiển từ xa, trạng thái bảo vệ và thông báo). Từng báo cáo hoạt động phiên có thể xóa riêng trong màn hình báo cáo. Ngắt
   kết nối trên desktop chỉ dừng gửi và thu hồi token desktop; để xóa toàn bộ, phụ huynh dùng app
   mobile hoặc gửi yêu cầu qua kênh ở mục 12. Xóa cloud không thể hoàn tác.
 - **Dữ liệu cloud do bên tự host:** chủ máy chủ chịu trách nhiệm thực hiện yêu cầu xóa theo chính
@@ -304,7 +313,9 @@ Khi dữ liệu, mục đích hoặc cách chia sẻ thay đổi, EduFocus cập
 bản và hiển thị lại trong onboarding/bản phát hành tương ứng. Bản 2.1 (2026-11-25) thay FCM bằng
 UnifiedPush/ntfy; bản 2.2 (2026-12-07) bổ sung chia sẻ hoạt động theo phiên như một lựa chọn riêng,
 mặc định tắt; bản 2.3 (2026-12-07) chuyển chia sẻ hoạt động theo phiên sang bật mặc định khi ghép
-nối và phụ huynh có thể tắt bất kỳ lúc nào. Phụ huynh phải xác nhận lại thông báo trước khi bật
+nối và phụ huynh có thể tắt bất kỳ lúc nào; bản 2.4 (2026-12-11) bổ sung đồng bộ trạng thái bảo vệ
+(`protection_state`) và điều khiển bật/tắt bảo vệ từ xa có TTL 5 phút (yêu cầu xác thực sinh trắc học/khóa
+màn hình cục bộ khi tắt, không gửi hay lưu PIN trên cloud). Phụ huynh phải xác nhận lại thông báo trước khi bật
 cloud lần đầu. Bản đang áp dụng được cài kèm tại `docs/privacy-notice.md` trong thư mục cài đặt
 và trong ứng dụng tại mục "Thông báo quyền riêng tư".
 
