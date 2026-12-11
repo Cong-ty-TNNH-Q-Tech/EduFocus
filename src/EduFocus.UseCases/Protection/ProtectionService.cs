@@ -733,10 +733,13 @@ public sealed class ProtectionService : IProtectionUseCase
     {
         try
         {
-            await _engine.ApplyAsync(CancellationToken.None);
+            var warnings = await _engine.ApplyAsync(CancellationToken.None);
+            SetDegradedFromEngineWarnings(warnings);
         }
         catch (Exception ex)
         {
+            _isEngineDegraded = true;
+            _degradedReason = EngineApplyWarning;
             _logger.Error(LogCategories.Protection, "Protection rollback could not reapply the engine.", ex);
         }
     }
@@ -1006,7 +1009,8 @@ public sealed class ProtectionService : IProtectionUseCase
     {
         var enabled = settings?.ProtectionEnabled == true;
         var monitoring = settings?.MonitoringEnabled == true;
-        var degraded = _isEngineDegraded || (enabled && _engine.IsActive == false);
+        var degraded = _isEngineDegraded
+            || (enabled && (_engine.IsActive == false || _engine.IsPartiallyActive));
         var reason = degraded ? (_degradedReason ?? EngineApplyWarning) : null;
 
         return new ProtectionStatus(enabled, active?.StartedAtUtc, monitoring, degraded, reason);

@@ -66,9 +66,28 @@ public sealed class ProtectionEngine : IProtectionEnginePort, IAsyncDisposable
     private Channel<AttemptRecord>? _queue;
     private Task? _writer;
     private volatile bool _accepting;
-    private volatile bool _active;
+    private volatile bool _hostsApplied;
+    private volatile bool _rulesConfigured;
+    private volatile bool _blockPagePortBusy;
+    private volatile bool _dnsPolicyApplied;
+    private volatile bool _caTrustApplied;
 
-    public bool? IsActive => _active;
+    private bool IsAttemptPipelineRunning =>
+        _accepting && Volatile.Read(ref _queue) is not null && _writer is not null;
+
+    private bool HasActiveEnforcement =>
+        _hostsApplied || (_rulesConfigured && (_watcher.IsRunning || _blockPage.IsRunning));
+
+    public bool IsFullyActive =>
+        _hostsApplied
+        && _rulesConfigured
+        && _watcher.IsRunning
+        && (_blockPage.IsRunning || _blockPagePortBusy)
+        && IsAttemptPipelineRunning;
+
+    public bool IsPartiallyActive => HasActiveEnforcement && !IsFullyActive;
+
+    public bool? IsActive => HasActiveEnforcement;
 
     public ProtectionEngine(
         IBlockRuleRepository rules,
@@ -142,7 +161,7 @@ public sealed class ProtectionEngine : IProtectionEnginePort, IAsyncDisposable
         {
             if (shouldBeActive)
             {
-                return _active
+                return IsFullyActive
                     ? await ReloadRulesCoreAsync(cancellationToken).ConfigureAwait(false)
                     : await ApplyCoreAsync(cancellationToken).ConfigureAwait(false);
             }
@@ -176,8 +195,11 @@ public sealed class ProtectionEngine : IProtectionEnginePort, IAsyncDisposable
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            return _active
-                ? await ReloadRulesCoreAsync(cancellationToken).ConfigureAwait(false)
+            if (IsFullyActive)
+                return await ReloadRulesCoreAsync(cancellationToken).ConfigureAwait(false);
+
+            return IsPartiallyActive
+                ? await ApplyCoreAsync(cancellationToken).ConfigureAwait(false)
                 : [];
         }
         finally
@@ -260,8 +282,10 @@ public sealed class ProtectionEngine : IProtectionEnginePort, IAsyncDisposable
 
     private async Task<IReadOnlyList<string>> ApplyCoreAsync(CancellationToken cancellationToken)
     {
-        if (_active)
+        if (IsFullyActive)
             return [];
+
+        var repairingPartialState = HasActiveEnforcement;
 
         var nowUtc = _timeProvider.GetUtcNow().UtcDateTime;
         EffectiveRules effective;
@@ -278,16 +302,25 @@ public sealed class ProtectionEngine : IProtectionEnginePort, IAsyncDisposable
             throw new ProtectionEngineException("apply", "Could not load block rules.", ex);
         }
 
-        var queue = Channel.CreateUnbounded<AttemptRecord>(new UnboundedChannelOptions
+        var queue = Volatile.Read(ref _queue);
+        if (!IsAttemptPipelineRunning || queue is null)
         {
-            SingleReader = true,
-            SingleWriter = false
-        });
+            var staleQueue = Interlocked.Exchange(ref _queue, null);
+            var staleWriter = _writer;
+            _writer = null;
+            await DrainAsync(staleQueue, staleWriter).ConfigureAwait(false);
 
-        _queue = queue;
-        _writer = Task.Run(() => WriteLoopAsync(queue.Reader));
-        _accepting = true;
-        _lastRecorded.Clear();
+            queue = Channel.CreateUnbounded<AttemptRecord>(new UnboundedChannelOptions
+            {
+                SingleReader = true,
+                SingleWriter = false
+            });
+
+            _queue = queue;
+            _writer = Task.Run(() => WriteLoopAsync(queue.Reader));
+            _accepting = true;
+            _lastRecorded.Clear();
+        }
 
         var warnings = new List<string>();
         if (effective.IsDomainListTruncated)
@@ -298,89 +331,121 @@ public sealed class ProtectionEngine : IProtectionEnginePort, IAsyncDisposable
                 $"Blocked domain count ({effective.TotalDomainCount}) exceeds the hosts limit ({MaxDomains}); truncated to {MaxDomains}.");
         }
 
-        try
+        if (!_dnsPolicyApplied)
         {
-            // Secure DNS must be off before traffic is pointed at loopback,
-            // otherwise a Chromium browser can resolve the real address.
-            warnings.AddRange(
-                await ApplyBrowserDnsPolicyAsync(cancellationToken).ConfigureAwait(false));
-        }
-        catch (OperationCanceledException)
-        {
-            await AbortApplyAsync(queue).ConfigureAwait(false);
-            throw;
+            try
+            {
+                // Secure DNS must be off before traffic is pointed at loopback,
+                // otherwise a Chromium browser can resolve the real address.
+                warnings.AddRange(
+                    await ApplyBrowserDnsPolicyAsync(cancellationToken).ConfigureAwait(false));
+                _dnsPolicyApplied = true;
+            }
+            catch (OperationCanceledException)
+            {
+                if (!repairingPartialState)
+                    await AbortApplyAsync(queue).ConfigureAwait(false);
+                throw;
+            }
         }
 
         // The HTTPS listener is only started when the root is trusted, so the
         // trust step must finish before the block page binds port 443.
-        try
+        if (!_caTrustApplied)
         {
-            warnings.AddRange(
-                await EnsureCertificateAuthorityAsync(cancellationToken).ConfigureAwait(false));
-        }
-        catch (OperationCanceledException)
-        {
-            await AbortApplyAsync(queue).ConfigureAwait(false);
-            throw;
+            try
+            {
+                warnings.AddRange(
+                    await EnsureCertificateAuthorityAsync(cancellationToken).ConfigureAwait(false));
+                _caTrustApplied = true;
+            }
+            catch (OperationCanceledException)
+            {
+                if (!repairingPartialState)
+                    await AbortApplyAsync(queue).ConfigureAwait(false);
+                throw;
+            }
         }
 
-        BlockPageStartResult page;
         try
         {
             _blockPage.ConfigureDomainRules(
                 effective.BlockedSuffixDomains,
                 effective.AllowedExactDomains,
                 effective.AllowedSuffixDomains);
-            page = await _blockPage
-                .StartAsync(effective.Domains, cancellationToken)
-                .ConfigureAwait(false);
+
+            if (_blockPage.IsRunning)
+            {
+                _blockPage.UpdateDomains(effective.Domains);
+                _blockPagePortBusy = false;
+            }
+            else
+            {
+                var page = await _blockPage
+                    .StartAsync(effective.Domains, cancellationToken)
+                    .ConfigureAwait(false);
+                _blockPagePortBusy = !page.Started;
+
+                if (!page.Started)
+                {
+                    warnings.Add(page.Warning
+                        ?? "Block page không khả dụng; trạng thái bảo vệ vẫn được giữ.");
+                }
+                else if (!string.IsNullOrWhiteSpace(page.Warning))
+                {
+                    warnings.Add(page.Warning);
+                }
+            }
         }
         catch (OperationCanceledException)
         {
-            await AbortApplyAsync(queue).ConfigureAwait(false);
+            if (!repairingPartialState)
+                await AbortApplyAsync(queue).ConfigureAwait(false);
             throw;
         }
         catch (Exception ex)
         {
-            await AbortApplyAsync(queue).ConfigureAwait(false);
+            if (!repairingPartialState)
+                await AbortApplyAsync(queue).ConfigureAwait(false);
             throw new ProtectionEngineException(
                 "apply",
                 "Could not start the block page listener.",
                 ex);
         }
 
-        if (!page.Started)
-        {
-            warnings.Add(page.Warning
-                ?? "Block page không khả dụng; trạng thái bảo vệ vẫn được giữ.");
-        }
-        else if (!string.IsNullOrWhiteSpace(page.Warning))
-        {
-            warnings.Add(page.Warning);
-        }
-
         try
         {
             await _hosts.ApplyAsync(effective.Domains, cancellationToken).ConfigureAwait(false);
-            await _watcher
-                .StartAsync(effective.BlockedApps, effective.AllowedApps, cancellationToken)
-                .ConfigureAwait(false);
+            _hostsApplied = true;
+
+            if (_watcher.IsRunning)
+            {
+                _watcher.UpdateRules(effective.BlockedApps, effective.AllowedApps);
+            }
+            else
+            {
+                await _watcher
+                    .StartAsync(effective.BlockedApps, effective.AllowedApps, cancellationToken)
+                    .ConfigureAwait(false);
+            }
         }
         catch (OperationCanceledException)
         {
-            await AbortApplyAsync(queue).ConfigureAwait(false);
+            if (!repairingPartialState)
+                await AbortApplyAsync(queue).ConfigureAwait(false);
             throw;
         }
         catch (Exception ex)
         {
-            await AbortApplyAsync(queue).ConfigureAwait(false);
+            if (!repairingPartialState)
+                await AbortApplyAsync(queue).ConfigureAwait(false);
             throw new ProtectionEngineException(
                 "apply",
                 "Could not apply the hosts file or the process watcher.",
                 ex);
         }
 
-        _active = true;
+        _rulesConfigured = true;
         _logger.Info(
             LogCategories.Protection,
             $"Protection engine applied: {effective.Domains.Count} blocked domains, " +
@@ -391,6 +456,8 @@ public sealed class ProtectionEngine : IProtectionEnginePort, IAsyncDisposable
     private async Task AbortApplyAsync(Channel<AttemptRecord> queue)
     {
         _accepting = false;
+        _rulesConfigured = false;
+        _blockPagePortBusy = false;
 
         await TryAsync(() => _watcher.UpdateRules([], []), "clear watcher rules").ConfigureAwait(false);
         await TryAsync(() => _watcher.StopAsync(CancellationToken.None), "stop the process watcher")
@@ -402,12 +469,23 @@ public sealed class ProtectionEngine : IProtectionEnginePort, IAsyncDisposable
         }, "clear block page domains").ConfigureAwait(false);
         await TryAsync(() => _blockPage.StopAsync(CancellationToken.None), "stop the block page listener")
             .ConfigureAwait(false);
-        await TryAsync(() => _hosts.RestoreAsync(CancellationToken.None), "restore the hosts file")
+        await TryAsync(
+                async () =>
+                {
+                    await _hosts.RestoreAsync(CancellationToken.None).ConfigureAwait(false);
+                    _hostsApplied = false;
+                },
+                "restore the hosts file")
             .ConfigureAwait(false);
         await RestoreBrowserDnsPolicyAsync(CancellationToken.None).ConfigureAwait(false);
+        _dnsPolicyApplied = false;
         await TryAsync(
-                async () => await RemoveCertificateAuthorityTrustAsync(CancellationToken.None)
-                    .ConfigureAwait(false),
+                async () =>
+                {
+                    await RemoveCertificateAuthorityTrustAsync(CancellationToken.None)
+                        .ConfigureAwait(false);
+                    _caTrustApplied = false;
+                },
                 "remove the block-page root certificate")
             .ConfigureAwait(false);
 
@@ -420,10 +498,11 @@ public sealed class ProtectionEngine : IProtectionEnginePort, IAsyncDisposable
     private async Task<IReadOnlyList<string>> RemoveCoreAsync(CancellationToken cancellationToken)
     {
         _accepting = false;
+        _rulesConfigured = false;
+        _blockPagePortBusy = false;
 
-        var queue = _queue;
+        var queue = Interlocked.Exchange(ref _queue, null);
         var writer = _writer;
-        _queue = null;
         _writer = null;
 
         var warnings = new List<string>();
@@ -488,6 +567,7 @@ public sealed class ProtectionEngine : IProtectionEnginePort, IAsyncDisposable
             try
             {
                 await _hosts.RestoreAsync(cancellationToken).ConfigureAwait(false);
+                _hostsApplied = false;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -499,23 +579,26 @@ public sealed class ProtectionEngine : IProtectionEnginePort, IAsyncDisposable
                 hostsFailure = ex;
             }
 
-            warnings.AddRange(
-                await RestoreBrowserDnsPolicyAsync(CancellationToken.None).ConfigureAwait(false));
-
-            // Protection is OFF and the HTTPS listener has stopped, so the root no
-            // longer needs to be trusted on this machine.
-            warnings.AddRange(
-                await RemoveCertificateAuthorityTrustAsync(CancellationToken.None).ConfigureAwait(false));
-
-            _active = false;
-
             if (hostsFailure is not null)
             {
+                // Hosts entries still redirect domains to loopback; keep IsActive = true
+                // (partially active / degraded) and retain DNS/CA state until hosts restores
+                // or Apply/Reconcile repairs the stopped adapters (#176).
                 throw new ProtectionEngineException(
                     "remove",
                     "Could not restore the hosts file; protection stays ON.",
                     hostsFailure);
             }
+
+            warnings.AddRange(
+                await RestoreBrowserDnsPolicyAsync(CancellationToken.None).ConfigureAwait(false));
+            _dnsPolicyApplied = false;
+
+            // Protection is OFF and the HTTPS listener has stopped, so the root no
+            // longer needs to be trusted on this machine.
+            warnings.AddRange(
+                await RemoveCertificateAuthorityTrustAsync(CancellationToken.None).ConfigureAwait(false));
+            _caTrustApplied = false;
 
             _logger.Info(LogCategories.Protection, "Protection engine removed.");
             return warnings;

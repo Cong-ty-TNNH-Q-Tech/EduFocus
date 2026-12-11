@@ -11,6 +11,8 @@ public interface IProtectionEnginePort
 {
     bool? IsActive => null;
 
+    bool IsPartiallyActive => false;
+
     Task<IReadOnlyList<string>> ApplyAsync(CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<string>> RemoveAsync(CancellationToken cancellationToken = default);
