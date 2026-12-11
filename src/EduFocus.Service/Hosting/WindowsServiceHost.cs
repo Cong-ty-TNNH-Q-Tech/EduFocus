@@ -49,8 +49,9 @@ public sealed class WindowsServiceHost
     private const uint WtsSessionLock = 0x00000007;
     private const uint WtsSessionUnlock = 0x00000008;
 
-    private const uint WaitHintMs = 30_000;
+    public const uint WaitHintMs = 45_000;
 
+    private static readonly TimeSpan CheckpointInterval = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(25);
 
     private readonly ServiceProvider _provider;
@@ -139,9 +140,19 @@ public sealed class WindowsServiceHost
 
     private async Task StartRuntimeAsync()
     {
+        var checkpoint = 2;
+        using var checkpointCts = new CancellationTokenSource();
+        var checkpointLoop = AdvancePendingCheckpointsAsync(
+            CheckpointInterval,
+            () => Volatile.Read(ref _stopRequested) == 0 && Volatile.Read(ref _stopStarted) == 0,
+            next => ReportStatus(ServiceStartPending, controlsAccepted: 0, checkpoint: next),
+            () => (uint)Interlocked.Increment(ref checkpoint),
+            checkpointCts.Token);
+
         try
         {
             await _runtime.StartAsync(_stop.Token).ConfigureAwait(false);
+            await StopCheckpointLoopAsync(checkpointCts, checkpointLoop).ConfigureAwait(false);
 
             if (Volatile.Read(ref _stopRequested) != 0)
             {
@@ -156,6 +167,7 @@ public sealed class WindowsServiceHost
         }
         catch (Exception ex)
         {
+            await StopCheckpointLoopAsync(checkpointCts, checkpointLoop).ConfigureAwait(false);
             _logger.Error(LogCategories.App, "The protection service runtime failed to start.", ex);
             await DisposeProviderOnceAsync().ConfigureAwait(false);
             Volatile.Write(ref _exitCode, 1);
@@ -229,8 +241,11 @@ public sealed class WindowsServiceHost
         ReportStatus(ServiceStopPending, controlsAccepted: 0, checkpoint: (uint)checkpoint);
 
         using var checkpointCts = new CancellationTokenSource();
-        var checkpointLoop = AdvanceStopCheckpointsAsync(
-            () => Interlocked.Increment(ref checkpoint),
+        var checkpointLoop = AdvancePendingCheckpointsAsync(
+            CheckpointInterval,
+            () => Volatile.Read(ref _stopStarted) != 0,
+            next => ReportStatus(ServiceStopPending, controlsAccepted: 0, checkpoint: next),
+            () => (uint)Interlocked.Increment(ref checkpoint),
             checkpointCts.Token);
 
         var exitCode = 0;
@@ -267,14 +282,7 @@ public sealed class WindowsServiceHost
         if (!await DisposeProviderOnceAsync().ConfigureAwait(false))
             exitCode = 1;
 
-        checkpointCts.Cancel();
-        try
-        {
-            await checkpointLoop.ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-        }
+        await StopCheckpointLoopAsync(checkpointCts, checkpointLoop).ConfigureAwait(false);
 
         Volatile.Write(ref _exitCode, exitCode);
         _stop.Dispose();
@@ -282,16 +290,46 @@ public sealed class WindowsServiceHost
         ReportStatus(ServiceStopped, controlsAccepted: 0, checkpoint: 0);
     }
 
-    private async Task AdvanceStopCheckpointsAsync(Func<int> nextCheckpoint, CancellationToken cancellationToken)
+    public static async Task AdvancePendingCheckpointsAsync(
+        TimeSpan interval,
+        Func<bool> shouldReport,
+        Action<uint> reportCheckpoint,
+        Func<uint> nextCheckpoint,
+        CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(shouldReport);
+        ArgumentNullException.ThrowIfNull(reportCheckpoint);
+        ArgumentNullException.ThrowIfNull(nextCheckpoint);
+        if (interval <= TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(interval), "Checkpoint interval must be positive.");
+
         try
         {
             while (!cancellationToken.IsCancellationRequested)
             {
-                await Task.Delay(TimeSpan.FromSeconds(5), cancellationToken).ConfigureAwait(false);
-                if (!cancellationToken.IsCancellationRequested && Volatile.Read(ref _stopStarted) != 0)
-                    ReportStatus(ServiceStopPending, controlsAccepted: 0, checkpoint: (uint)nextCheckpoint());
+                await Task.Delay(interval, cancellationToken).ConfigureAwait(false);
+                if (!cancellationToken.IsCancellationRequested && shouldReport())
+                    reportCheckpoint(nextCheckpoint());
             }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private static async Task StopCheckpointLoopAsync(CancellationTokenSource cts, Task loop)
+    {
+        try
+        {
+            cts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+
+        try
+        {
+            await loop.ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {

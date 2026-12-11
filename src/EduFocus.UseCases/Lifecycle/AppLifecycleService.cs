@@ -46,6 +46,7 @@ public sealed class AppLifecycleService : IAppLifecycleUseCase
     private readonly TimeProvider _timeProvider;
     private readonly ProtectionHostModeOptions _hostMode;
     private readonly IAttentionEventRepository? _attentionEvents;
+    private readonly IWatchdogRuntimePort? _watchdogRuntime;
 
     public AppLifecycleService(
         IParentModeUseCase parentMode,
@@ -61,7 +62,8 @@ public sealed class AppLifecycleService : IAppLifecycleUseCase
         IAppLogger logger,
         TimeProvider timeProvider,
         ProtectionHostModeOptions? hostMode = null,
-        IAttentionEventRepository? attentionEvents = null)
+        IAttentionEventRepository? attentionEvents = null,
+        IWatchdogRuntimePort? watchdogRuntime = null)
     {
         _parentMode = parentMode ?? throw new ArgumentNullException(nameof(parentMode));
         _protection = protection ?? throw new ArgumentNullException(nameof(protection));
@@ -77,6 +79,7 @@ public sealed class AppLifecycleService : IAppLifecycleUseCase
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
         _hostMode = hostMode ?? new ProtectionHostModeOptions();
         _attentionEvents = attentionEvents;
+        _watchdogRuntime = watchdogRuntime;
     }
 
     public async Task<AppExitResult> ExitWithPinAsync(
@@ -234,6 +237,17 @@ public sealed class AppLifecycleService : IAppLifecycleUseCase
         var disable = await _protection.DisableForExitAsync(cancellationToken);
         var warnings = new List<string>(disable.Warnings);
         var now = UtcNow();
+
+        try
+        {
+            _watchdogRuntime?.NotifyCleanExit();
+        }
+        catch (Exception ex)
+        {
+            _logger.Warning(
+                LogCategories.Watchdog,
+                $"Could not signal clean-exit stop marker to the watchdog runtime ({ex.GetType().Name}).");
+        }
 
         try
         {

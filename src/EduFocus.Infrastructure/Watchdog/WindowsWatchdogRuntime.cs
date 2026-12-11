@@ -120,6 +120,12 @@ public sealed class WindowsWatchdogRuntime : IWatchdogRuntimePort
             _logger.Info(LogCategories.Watchdog, "The watchdog was told that Windows is shutting down.");
     }
 
+    public void NotifyCleanExit()
+    {
+        _files.RequestStop();
+        TrySignalStopEvent();
+    }
+
     public async Task<bool> RequestStopAsync(
         TimeSpan timeout,
         CancellationToken cancellationToken = default)

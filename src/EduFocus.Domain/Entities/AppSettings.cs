@@ -121,6 +121,7 @@ public sealed class AppSettings
         ProtectionEnabled = true;
         ProtectionSource = source;
         ScheduleOverrideUntilUtc = null;
+        LastCleanShutdownAtUtc = null;
         Touch(nowUtc);
     }
 

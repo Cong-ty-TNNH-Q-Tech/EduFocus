@@ -14,5 +14,10 @@ public interface IWatchdogRuntimePort
     /// <summary>Lets the watchdog finish the current tick without restarting the app.</summary>
     void NotifySessionEnding();
 
+    /// <summary>Signals an authorized parent clean exit so a running supervisor stops immediately.</summary>
+    void NotifyCleanExit()
+    {
+    }
+
     Task<bool> RequestStopAsync(TimeSpan timeout, CancellationToken cancellationToken = default);
 }

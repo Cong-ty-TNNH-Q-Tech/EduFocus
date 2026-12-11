@@ -1,5 +1,6 @@
 using EduFocus.Ports.DTOs;
 using EduFocus.Ports.Inbound;
+using EduFocus.Ports.Outbound.Services;
 
 namespace EduFocus.UseCases.Watchdog;
 
@@ -12,13 +13,16 @@ public sealed class WatchdogAwareProtectionService : IProtectionUseCase
 {
     private readonly IProtectionUseCase _inner;
     private readonly IWatchdogCoordinator _watchdog;
+    private readonly IAppLogger? _logger;
 
     public WatchdogAwareProtectionService(
         IProtectionUseCase inner,
-        IWatchdogCoordinator watchdog)
+        IWatchdogCoordinator watchdog,
+        IAppLogger? logger = null)
     {
         _inner = inner ?? throw new ArgumentNullException(nameof(inner));
         _watchdog = watchdog ?? throw new ArgumentNullException(nameof(watchdog));
+        _logger = logger;
     }
 
     public Task<ProtectionStatus> GetStatusAsync(CancellationToken cancellationToken = default) =>
@@ -51,7 +55,19 @@ public sealed class WatchdogAwareProtectionService : IProtectionUseCase
         var result = await operation;
 
         if (result.Changed)
-            await _watchdog.SynchronizeAsync(CancellationToken.None);
+        {
+            try
+            {
+                await _watchdog.SynchronizeAsync(CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                _logger?.Error(
+                    LogCategories.Watchdog,
+                    "Watchdog synchronization threw an unexpected error after protection state change.",
+                    ex);
+            }
+        }
 
         return result;
     }

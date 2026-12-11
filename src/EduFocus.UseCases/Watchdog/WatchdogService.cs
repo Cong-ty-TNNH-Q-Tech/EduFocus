@@ -195,10 +195,11 @@ public sealed class WatchdogService : IWatchdogUseCase
             return WatchdogTickResult.Wait(_options.PollInterval);
         }
 
-        if (heartbeat is not null &&
-            !processAlive &&
+        if (!processAlive &&
             settings.LastCleanShutdownAtUtc is { } cleanShutdown &&
-            cleanShutdown >= heartbeat.ProcessStartedAtUtc)
+            (heartbeat is not null
+                ? cleanShutdown >= heartbeat.ProcessStartedAtUtc
+                : (state.LastRestartAtUtc is null || cleanShutdown >= state.LastRestartAtUtc)))
         {
             _logger.Info(
                 LogCategories.Watchdog,
