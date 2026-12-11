@@ -130,53 +130,61 @@ jobs:
             --name edufocus-landing-ci \
             -p 127.0.0.1:8081:8080 \
             edufocus-landing:ci
-          trap 'docker stop edufocus-landing-ci >/dev/null 2>&1 || true' EXIT
+          tmp_dir="$(mktemp -d)"
+          trap 'rm -rf "$tmp_dir"; docker stop edufocus-landing-ci >/dev/null 2>&1 || true' EXIT
           for _ in 1 2 3 4 5 6 7 8 9 10; do
             if curl -fsS http://127.0.0.1:8081/healthz >/dev/null 2>&1; then break; fi
             sleep 1
           done
-          curl -fsS http://127.0.0.1:8081/healthz | grep -q "healthy"
-          home_html="$(curl --compressed -fsS http://127.0.0.1:8081/)"
-          printf '%s\n' "$home_html" | grep -q "https://cloud.example.test/assets/og-card.png"
-          printf '%s\n' "$home_html" | grep -q "Đào Duy Hưng"
-          printf '%s\n' "$home_html" | grep -q "Nguyễn Trường Giang"
-          if printf '%s\n' "$home_html" | grep -iq "thanhtrung"; then
+          curl -fsS http://127.0.0.1:8081/healthz -o "$tmp_dir/healthz.txt"
+          grep -q "healthy" "$tmp_dir/healthz.txt"
+
+          curl --compressed -fsS http://127.0.0.1:8081/ -o "$tmp_dir/home.html"
+          grep -q "https://cloud.example.test/assets/og-card.png" "$tmp_dir/home.html"
+          grep -q "Đào Duy Hưng" "$tmp_dir/home.html"
+          grep -q "Nguyễn Trường Giang" "$tmp_dir/home.html"
+          if grep -iq "thanhtrung" "$tmp_dir/home.html"; then
             echo "::error::Landing page must not contain legacy Thanhtrungdev branding"
             exit 1
           fi
-          en_html="$(curl --compressed -fsS http://127.0.0.1:8081/en/)"
-          printf '%s\n' "$en_html" | grep -q "https://cloud.example.test/en/"
-          sitemap_xml="$(curl --compressed -fsS http://127.0.0.1:8081/sitemap.xml)"
-          printf '%s\n' "$sitemap_xml" | grep -q "https://cloud.example.test/en/"
-          robots_txt="$(curl -fsS http://127.0.0.1:8081/robots.txt)"
-          printf '%s\n' "$robots_txt" | grep -q "Sitemap: https://cloud.example.test/sitemap.xml"
 
-          en_headers="$(curl -sSI http://127.0.0.1:8081/en | tr -d '\r')"
-          printf '%s\n' "$en_headers" | grep -Eq '^HTTP/.* 301'
-          printf '%s\n' "$en_headers" | grep -iq '^Location: /en/$'
-          if printf '%s\n' "$en_headers" | grep -q ':8080'; then
+          curl --compressed -fsS http://127.0.0.1:8081/en/ -o "$tmp_dir/en.html"
+          grep -q "https://cloud.example.test/en/" "$tmp_dir/en.html"
+
+          curl --compressed -fsS http://127.0.0.1:8081/sitemap.xml -o "$tmp_dir/sitemap.xml"
+          grep -q "https://cloud.example.test/en/" "$tmp_dir/sitemap.xml"
+
+          curl -fsS http://127.0.0.1:8081/robots.txt -o "$tmp_dir/robots.txt"
+          grep -q "Sitemap: https://cloud.example.test/sitemap.xml" "$tmp_dir/robots.txt"
+
+          curl -sSI http://127.0.0.1:8081/en | tr -d '\r' > "$tmp_dir/en_headers.txt"
+          grep -Eq '^HTTP/.* 301' "$tmp_dir/en_headers.txt"
+          grep -iq '^Location: /en/$' "$tmp_dir/en_headers.txt"
+          if grep -q ':8080' "$tmp_dir/en_headers.txt"; then
             echo "::error::/en redirect leaked internal container port :8080"
             exit 1
           fi
 
-          css_headers="$(curl -fsSI 'http://127.0.0.1:8081/assets/styles.css?v=2.7.0' | tr -d '\r')"
-          printf '%s\n' "$css_headers" | grep -iq "max-age=31536000"
-          printf '%s\n' "$css_headers" | grep -iq "Content-Security-Policy"
-          if printf '%s\n' "$css_headers" | grep -iq "unsafe-inline"; then
+          curl -fsSI 'http://127.0.0.1:8081/assets/styles.css?v=2.7.0' | tr -d '\r' > "$tmp_dir/css_headers.txt"
+          grep -iq "max-age=31536000" "$tmp_dir/css_headers.txt"
+          grep -iq "Content-Security-Policy" "$tmp_dir/css_headers.txt"
+          if grep -iq "unsafe-inline" "$tmp_dir/css_headers.txt"; then
             echo "::error::CSP still contains unsafe-inline"
             exit 1
           fi
 
-          missing_headers="$(curl -sSI http://127.0.0.1:8081/assets/missing.css | tr -d '\r')"
-          printf '%s\n' "$missing_headers" | grep -Eq '^HTTP/.* 404'
-          printf '%s\n' "$missing_headers" | grep -iq "Content-Security-Policy"
-          if printf '%s\n' "$missing_headers" | grep -iq "max-age=31536000"; then
+          curl -sSI http://127.0.0.1:8081/assets/missing.css | tr -d '\r' > "$tmp_dir/missing_headers.txt"
+          grep -Eq '^HTTP/.* 404' "$tmp_dir/missing_headers.txt"
+          grep -iq "Content-Security-Policy" "$tmp_dir/missing_headers.txt"
+          if grep -iq "max-age=31536000" "$tmp_dir/missing_headers.txt"; then
             echo "::error::404 under /assets/ must not carry immutable 1-year Cache-Control"
             exit 1
           fi
 
-          curl -fsSI http://127.0.0.1:8081/site.webmanifest | grep -iq "application/manifest+json"
-          curl -fsSI http://127.0.0.1:8081/en/site.webmanifest | grep -iq "application/manifest+json"
+          curl -fsSI http://127.0.0.1:8081/site.webmanifest -o "$tmp_dir/manifest_vi.txt"
+          grep -iq "application/manifest+json" "$tmp_dir/manifest_vi.txt"
+          curl -fsSI http://127.0.0.1:8081/en/site.webmanifest -o "$tmp_dir/manifest_en.txt"
+          grep -iq "application/manifest+json" "$tmp_dir/manifest_en.txt"
 
       - name: Verify images contain no secrets
         run: |
