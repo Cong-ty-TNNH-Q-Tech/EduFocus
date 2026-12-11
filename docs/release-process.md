@@ -68,8 +68,9 @@ gh run watch
 Dry run chạy đầy đủ build/test/ký/đóng gói/checksum và upload artifact, nhưng **không**
 tạo release và **không** tạo tag. Tải artifact trong trang run để kiểm tra.
 
-> `dry_run = false` từ `workflow_dispatch` sẽ tạo tag `v<version>` tại commit hiện tại.
-> Chỉ dùng khi thật sự muốn phát hành; quy trình chuẩn vẫn là push tag.
+> `dry_run = false` từ `workflow_dispatch` sẽ tạo tag `v<version>` đúng tại commit vừa build
+> (`target_commitish = ${{ github.sha }}`), và sẽ fail ngay nếu tag `v<version>` đã tồn tại nhưng
+> trỏ sang commit SHA khác. Chỉ dùng khi thật sự muốn phát hành; quy trình chuẩn vẫn là push tag.
 
 ---
 
@@ -79,9 +80,9 @@ tạo release và **không** tạo tag. Tải artifact trong trang run để ki�
 
 1. Checkout với `persist-credentials: false` (không lưu token vào git config).
 2. Cài .NET 10 và cache NuGet theo `*.csproj` + `.config/dotnet-tools.json`.
-3. Xác thực SemVer và tính `version`/`numeric`/`tag`/`dry_run`.
+3. Xác thực SemVer, tính `version`/`numeric`/`tag`/`dry_run` và (khi `dry_run = false`) kiểm tra tag `v<version>` chưa trỏ sang commit SHA khác.
 4. Tạo release notes từ CHANGELOG; fail sớm nếu thiếu section hoặc `### Breaking changes`.
-5. `dotnet tool restore`, restore, build Release, chạy toàn bộ test (TRX được upload).
+5. `dotnet tool restore`, restore, build Release và chạy toàn bộ test của giải pháp desktop `EduFocus.slnx` (tệp TRX được upload thành artifact `edufocus-release-test-results`; bộ test Mobile chạy trong `mobile-ci.yml` / `mobile-release.yml` và bộ test Cloud Relay chạy trong `cloud-ci.yml`).
 6. Publish self-contained single-file `win-x64` cho `EduFocus.exe` và `EduFocus.Service.exe`; xóa `*.pdb`/`*.lib`.
 7. Kiểm tra `ProductVersion`/`FileVersion` trong cả hai executable khớp tag.
 8. Ký `EduFocus.exe` và `EduFocus.Service.exe` nếu có chứng chỉ (xem §4).
@@ -100,10 +101,10 @@ tạo release và **không** tạo tag. Tải artifact trong trang run để ki�
 
 ### Job `release` — quyền `contents: write`
 
-Chỉ chạy khi `dry_run = false`. Job không checkout source, chỉ tải artifact của job
-`build`, rồi tạo GitHub Release với:
+Chỉ chạy khi `dry_run = false`. Job không checkout source, chỉ tải artifact `edufocus-release-<version>` của job
+`build` qua `actions/download-artifact`, xác minh lại tag `v<version>` (nếu đã có) trỏ đúng SHA vừa build, rồi tạo GitHub Release với:
 
-- tag và tên `EduFocus v<version>`;
+- tag `v<version>` ghim `target_commitish` đúng commit SHA của job `build` và tên `EduFocus v<version>`;
 - body lấy từ release notes đã tạo;
 - đính kèm MSI, portable ZIP, hướng dẫn cài đặt và `SHA256SUMS.txt`.
 
@@ -260,9 +261,9 @@ Hash khớp chưa đủ nếu bản phát hành được ký: kiểm tra thêm c
       `docs/installer.md`): mô tả đúng kênh đẩy WSS trực tiếp + UnifiedPush dự phòng, phạm vi bảng/sự kiện
       Cloud Relay, tính năng ứng dụng phụ huynh (gồm điều khiển bảo vệ từ xa), yêu cầu quyền Administrator
       của giao diện Release và sự khác biệt giữa dev HTTP với production Caddy TLS.
-- [ ] [release-checklist.md](./release-checklist.md) đã điền đủ, ký duyệt và được lưu
-      cùng artifact `edufocus-release-<version>` (kèm TRX, số đo hiệu năng, soak và bằng
-      chứng đã khử dữ liệu nhạy cảm).
+- [ ] [release-checklist.md](./release-checklist.md) đã điền đủ, ký duyệt và được lưu trữ
+      cùng gói tải về từ artifact `edufocus-release-<version>` + `edufocus-release-test-results`
+      (kèm số đo hiệu năng, soak cục bộ và bằng chứng đã khử dữ liệu nhạy cảm).
 
 ### Sau khi release
 

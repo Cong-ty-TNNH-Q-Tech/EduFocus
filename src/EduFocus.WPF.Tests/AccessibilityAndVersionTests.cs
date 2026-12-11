@@ -3,8 +3,11 @@ using System.Reflection;
 using System.Reflection.Emit;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
+using EduFocus.Domain.Privacy;
+using EduFocus.UseCases.Cloud;
 using EduFocus.WPF.Services;
 using FluentAssertions;
 
@@ -157,6 +160,64 @@ public sealed class AccessibilityAndVersionTests
 
         var ciWorkflow = File.ReadAllText(Path.Combine(repoRoot, ".github", "workflows", "ci.yml"));
         ciWorkflow.Should().Contain("-p:Version=2.7.0-rc.1");
+    }
+
+    [Fact]
+    public void Release_workflows_consent_versions_and_documentation_stay_aligned()
+    {
+        var wpfDir = ResolveWpfProjectDirectory();
+        var repoRoot = Directory.GetParent(Directory.GetParent(wpfDir)!.FullName)!.FullName;
+
+        var releaseWorkflow = File.ReadAllText(Path.Combine(repoRoot, ".github", "workflows", "release.yml"));
+        releaseWorkflow.Should().Contain("actions/upload-artifact@");
+        releaseWorkflow.Should().Contain("edufocus-release-${{ steps.ver.outputs.version }}");
+        releaseWorkflow.Should().Contain("actions/download-artifact@");
+        releaseWorkflow.Should().Contain("target_commitish: ${{ needs.build.outputs.commit }}");
+        releaseWorkflow.Should().Contain("already exists on commit");
+
+        var mobileReleaseWorkflow = File.ReadAllText(Path.Combine(repoRoot, ".github", "workflows", "mobile-release.yml"));
+        mobileReleaseWorkflow.Should().Contain("actions/upload-artifact@");
+        mobileReleaseWorkflow.Should().Contain("edufocus-parent-android-${{ steps.ver.outputs.version }}");
+        mobileReleaseWorkflow.Should().Contain("actions/download-artifact@");
+
+        var privacyNotice = File.ReadAllText(Path.Combine(repoRoot, "docs", "privacy-notice.md"));
+        var noticeMatch = Regex.Match(privacyNotice, @"^Phiên bản\s+(?<ver>[0-9]+\.[0-9]+)", RegexOptions.Multiline);
+        noticeMatch.Success.Should().BeTrue();
+        var noticeVersion = noticeMatch.Groups["ver"].Value;
+
+        var dpia = File.ReadAllText(Path.Combine(repoRoot, "docs", "dpia.md"));
+        var dpiaMatch = Regex.Match(dpia, @"^\|\s*Phiên bản hồ sơ\s*\|\s*(?<ver>[0-9]+\.[0-9]+)\s*\|", RegexOptions.Multiline);
+        dpiaMatch.Success.Should().BeTrue();
+        dpiaMatch.Groups["ver"].Value.Should().Be(noticeVersion);
+
+        PrivacyNoticeVersion.Current.Should().Be(noticeVersion);
+        CloudLinkService.ConsentVersion.Should().Be(noticeVersion);
+        CloudLinkService.ActivitySharingConsentVersion.Should().Be(noticeVersion);
+
+        var readmeEn = File.ReadAllText(Path.Combine(repoRoot, "README.en.md"));
+        readmeEn.Should().NotContain("version/OS");
+
+        var docFiles = new[]
+        {
+            Path.Combine(repoRoot, "README.md"),
+            Path.Combine(repoRoot, "README.en.md"),
+            Path.Combine(repoRoot, "SECURITY.md"),
+            Path.Combine(repoRoot, "CHANGELOG.md"),
+            Path.Combine(repoRoot, "docs", "release-process.md"),
+        };
+        var linkRegex = new Regex(@"\[[^\]]+\]\((?!https?:|mailto:|#)(?<rel>[^)#]+)(?:#[^)]+)?\)");
+        foreach (var docPath in docFiles)
+        {
+            var text = File.ReadAllText(docPath);
+            var baseDir = Path.GetDirectoryName(docPath)!;
+            foreach (Match m in linkRegex.Matches(text))
+            {
+                var rel = m.Groups["rel"].Value;
+                var target = Path.GetFullPath(Path.Combine(baseDir, rel));
+                (File.Exists(target) || Directory.Exists(target)).Should().BeTrue(
+                    $"markdown link '{rel}' in {Path.GetFileName(docPath)} must resolve on disk");
+            }
+        }
     }
 
 #if !DEBUG

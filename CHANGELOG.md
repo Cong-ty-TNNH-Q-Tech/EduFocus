@@ -884,7 +884,7 @@ và dự án tuân theo [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - **Native messaging host:** `EduFocus.NativeHost` nối stdin/stdout của Chrome với named pipe `EduFocus.BrowserBridge.v1` (length-prefixed, giới hạn 16 KB vào/1 MB ra), chỉ chấp nhận origin `chrome-extension://lcanbfnejggilcaeinmahlcfimecmjmp/`; host đăng ký manifest + registry Chrome/Edge cho cả hai registry view qua `--register/--unregister --scope machine|user`.
 - **IPC trong app:** `NamedPipeBrowserExtensionBridge` phát snapshot rule khi bảo vệ bật/cập nhật, nhận báo cáo URL đã khớp rule và ghi `BlockedAttempt`; pipe chỉ tồn tại trong phiên bảo vệ và URL được xác thực lại theo rule trước khi ghi.
 - **Installer & phát hành:** MSI đóng gói `native-host\EduFocus.NativeHost.exe`, tự đăng ký native messaging khi cài (deferred custom action, best-effort) và gỡ đăng ký trước khi xóa file; `scripts/pack-browser-extension.ps1` tạo ZIP runtime (loại tests/native-host) và ký CRX tùy chọn; release workflow publish/ký native host, đóng gói extension và phát hành thêm ZIP + hướng dẫn.
-- **Tài liệu:** [docs/browser-extension.md](docs/browser-extension.md) (kiến trúc, quyền, cài/gỡ, đóng gói, kiểm thử chấp nhận, xử lý sự cố) và cập nhật installer, privacy notice, DPIA, release process/checklist, README.
+- **Tài liệu:** `docs/browser-extension.md` (kiến trúc, quyền, cài/gỡ, đóng gói, kiểm thử chấp nhận, xử lý sự cố — đã gỡ bỏ cùng browser extension ở #97) và cập nhật installer, privacy notice, DPIA, release process/checklist, README.
 - **Tests:** +25 test Node (matcher/URL sanitization/manifest/DOM an toàn) và +10 test native host; toàn bộ **995 test .NET pass**, build Release 0 warning.
 
 ### Added (Phase 7 — Windows Service sở hữu protection, issue #46)

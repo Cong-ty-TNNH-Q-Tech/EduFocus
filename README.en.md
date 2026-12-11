@@ -58,7 +58,7 @@ EduFocus is designed **not to be spyware**:
   types leave the device over HTTPS (plus short-lived 5-minute remote protection toggle commands, with local Android biometric/screen-lock authentication required to disable protection and zero PIN transmission); app/website names are shared by default after pairing and parents
   can turn **session activity sharing** off at any time. No full URLs, window titles, page content, raw samples, PINs or
   camera data are uploaded. Blocked-website alerts include only the local date, never the site or
-  window. Push notifications are delivered directly from the Cloud Relay over a built-in **WebSocket (`WSS /v1/push/stream`)** connection (no Google Play Services and no third-party app required by default), with RFC8291-encrypted **Web Push / UnifiedPush (e.g., ntfy)** available as an optional fallback. If update checks are enabled, only version/OS is sent and the server can still see the IP.
+  window. Push notifications are delivered directly from the Cloud Relay over a built-in **WebSocket (`WSS /v1/push/stream`)** connection (no Google Play Services and no third-party app required by default), with RFC8291-encrypted **Web Push / UnifiedPush (e.g., ntfy)** available as an optional fallback. If update checks are enabled, only the app version (`User-Agent: EduFocus/{version}`, without OS details) is sent to GitHub Releases and GitHub can still see the device IP.
 - **Data is encrypted at rest:** DB, WAL and backups use SQLCipher; the 32-byte key is protected with
   DPAPI `LocalMachine` in `%ProgramData%\EduFocus\edufocus.key`, bound to the device and never logged.
   The key is not the PIN; if you back up the DB yourself, back up `edufocus.key` too and restore only

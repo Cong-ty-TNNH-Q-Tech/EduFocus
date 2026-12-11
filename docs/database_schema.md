@@ -429,7 +429,9 @@ Lưu trạng thái đồng ý, phiên ghép nối và thông tin liên kết v�
 | `Id` | TEXT(36) | PK | GUID cố định của bản ghi liên kết |
 | `IsEnabled` | INTEGER | NOT NULL, default 0 | Trạng thái bật Cloud Relay |
 | `ConsentAcceptedAtUtc` | TEXT(28) | NULL | Thời điểm phụ huynh đồng ý thông báo quyền riêng tư cho cloud |
+| `ConsentVersion` | TEXT(16) | NULL | Phiên bản Thông báo quyền riêng tư mà phụ huynh đã đồng ý (ví dụ `2.4`) |
 | `ActivitySharingConsentAtUtc` | TEXT(28) | NULL | Thời điểm bật chia sẻ hoạt động theo phiên (bật mặc định khi hoàn tất ghép nối mới; `NULL` = tắt) |
+| `ActivitySharingConsentVersion` | TEXT(16) | NULL | Phiên bản Thông báo quyền riêng tư áp dụng khi đồng ý chia sẻ hoạt động theo phiên |
 | `CloudBaseUrl` | TEXT(512) | NULL | URL gốc của máy chủ Cloud Relay |
 | `PairingSessionId` | TEXT(36) | NULL | Mã phiên ghép nối tạm thời |
 | `PairingCode` | TEXT(32) | NULL | Mã ghép nối 8 ký tự tạm thời (chỉ tồn tại khi đang ghép nối) |
@@ -648,6 +650,7 @@ DB mô phỏng một năm sau retention: 9,71 MB. Overhead của SQLCipher khôn
 - Migration `AddProtectionSource` (issue #17) thêm cột `ProtectionSource` vào `AppSettings` và backfill `Manual` cho các hàng đang có `ProtectionEnabled = 1`.
 - Migration `AddCloudActivitySharing` (2026-12-07) thêm cột nullable `ActivitySharingConsentAtUtc` vào bảng `CloudLink` để ghi nhận thời điểm bật chia sẻ tên ứng dụng/website; liên kết hoàn tất ghép nối ghi timestamp này mặc định, cột NULL nghĩa là tắt (liên kết cũ trước thay đổi hoặc phụ huynh đã tắt). Bảng `CloudLink` vẫn giữ check constraint: chỉ bật cloud khi có consent cloud, và token desktop phải bị xóa khi tắt cloud.
 - Migration `AddCloudExecutedCommands` (2026-12-10, issue #148) thêm bảng `CloudExecutedCommands` và giá trị `ProtectionSource = 'Remote'` phục vụ điều khiển bật/tắt bảo vệ từ xa idempotent.
+- Migration `AddCloudConsentVersions` (2026-12-11, issue #171) thêm hai cột nullable `ConsentVersion` (`TEXT(16)`) và `ActivitySharingConsentVersion` (`TEXT(16)`) vào bảng `CloudLink` để lưu phiên bản Thông báo quyền riêng tư đã đồng ý cùng timestamp/pairing.
 - Issue #20 không thêm migration: seed version của rule mặc định là hằng số trong `BuiltInRuleCatalog` và được ghi vào audit metadata; rule seed vào bảng `BlockRules` theo unique key sẵn có.
 - Mỗi migration có backup tự động trước khi chạy — `SqliteBackupStore` dùng SQLite backup API cho DB plaintext cũ và `sqlcipher_export` cho DB mã hóa (SQLite backup API không hỗ trợ DB mã hóa), kiểm tra `PRAGMA integrity_check` và chỉ tiếp tục khi bản backup hợp lệ; giữ tối đa 3 bản gần nhất.
 - Tên backup `edufocus-{UTC}-{nn}.db` là duy nhất, không ghi đè bản cũ; retention chỉ xóa bản cũ nhất.
