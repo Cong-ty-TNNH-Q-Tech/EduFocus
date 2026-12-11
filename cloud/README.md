@@ -16,31 +16,31 @@ không chứa dữ liệu học tập.
 
 ## Chạy local / development (HTTP) và production (Caddy TLS)
 
-### 1. Local / Development (HTTP loopback `127.0.0.1:8080`)
+### 1. Local / Development (HTTP loopback `127.0.0.1:8080` & Landing `127.0.0.1:8081`)
 
-Chỉ dùng để phát triển và kiểm thử cục bộ (bản Debug của desktop/mobile cho phép HTTP tới `localhost`/LAN; **bản Release từ chối HTTP không mã hóa** ngoài loopback):
+Chỉ dùng để phát triển và kiểm thử cục bộ (bản Debug của desktop/mobile cho phép HTTP tới `localhost`/LAN; **bản Release từ chối HTTP không mã hóa** ngoài loopback). Lệnh dưới đây dựng và khởi động **đồng thời cả Cloud API lẫn trang giới thiệu (landing page)**:
 
 ```bash
 cd cloud
 cp .env.example .env
 docker compose up --build -d
 curl http://localhost:8080/healthz
+curl -I http://localhost:8081/
 ```
 
-`/healthz` trả `{"status":"healthy","checkedAtUtc":"..."}` khi API mở được SQLite; trả `503` và
-`"unhealthy"` khi database không sẵn sàng. Database nằm trong volume `edufocus-data` tại
-`/data/edufocus.db`; migration tự chạy khi `EDUFOCUS_CLOUD_AUTO_MIGRATE=true` (mặc định).
+- `http://localhost:8080/healthz` trả `{"status":"healthy","checkedAtUtc":"..."}` khi API mở được SQLite; trả `503` và `"unhealthy"` khi database không sẵn sàng. Database nằm trong volume `edufocus-data` tại `/data/edufocus.db`; migration tự chạy khi `EDUFOCUS_CLOUD_AUTO_MIGRATE=true` (mặc định).
+- `http://localhost:8081/` phục vụ trang giới thiệu tĩnh của EduFocus (tiếng Việt tại `/` và tiếng Anh tại `/en/`) từ service `landing` (`edufocus-landing`, Nginx unprivileged non-root, nén gzip tĩnh, không cookie/analytics).
 
-### 2. Production (HTTPS + WSS qua reverse proxy Caddy)
+### 2. Production (HTTPS + WSS + Landing Page qua reverse proxy Caddy)
 
-Trong môi trường production, container `api` vẫn chỉ lắng nghe HTTP nội bộ trên mạng Docker (`api:8080`, giữ `API_BIND=127.0.0.1` để không mở cổng HTTP ra Internet), còn **Caddy** đảm nhiệm chấm dứt TLS (HTTPS + nâng cấp WebSocket `WSS /v1/push/stream`) ở cổng `80/443`:
+Trong môi trường production, `api` và `landing` chỉ lắng nghe HTTP nội bộ trên mạng Docker (giữ `API_BIND=127.0.0.1` và `LANDING_BIND=127.0.0.1`), còn **Caddy** chấm dứt TLS ở cổng `80/443`, định tuyến `/v1/*` + `/healthz` vào `api:8080` (gồm cả `WSS /v1/push/stream`) và định tuyến `/` (cùng tài nguyên tĩnh) vào `landing:8080`:
 
 ```bash
 EDUFOCUS_DOMAIN=cloud.example.com docker compose --profile tls up -d
 ```
 
-Caddy tự xin chứng chỉ TLS công khai và reverse proxy tới `api:8080` (với `localhost`, Caddy dùng chứng chỉ nội
-bộ). Đặt `EDUFOCUS_CLOUD_PUBLIC_URL=https://cloud.example.com` đúng scheme HTTPS/domain mà desktop và mobile bản Release sẽ gọi, đồng thời giữ `API_BIND=127.0.0.1` và `CLOUD_TRUST_FORWARDED_HEADERS=true`.
+Caddy tự xin chứng chỉ TLS công khai, bật nén `zstd`/`gzip` và reverse proxy tới cả hai service (với `localhost`, Caddy dùng chứng chỉ nội
+bộ). Đặt `EDUFOCUS_CLOUD_PUBLIC_URL=https://cloud.example.com` đúng scheme HTTPS/domain mà desktop và mobile bản Release sẽ gọi, đồng thời giữ `API_BIND=127.0.0.1`, `LANDING_BIND=127.0.0.1` và `CLOUD_TRUST_FORWARDED_HEADERS=true`.
 
 ## Chạy API trực tiếp
 
@@ -94,7 +94,8 @@ docker compose run --rm api --migrate
 | `EduFocus.Cloud.Api` | Minimal API nhóm `/v1`, `/healthz`, xác thực Bearer thiết bị, rate limit, Serilog JSON |
 | `EduFocus.Cloud.Contracts` | DTO/enum dùng chung cho API, desktop và mobile; JSON camelCase |
 | `EduFocus.Cloud.Data` | Entity, cấu hình EF Core 10 + SQLite, `CloudDbContext`, migration `InitialCloudSchema` |
-| `EduFocus.Cloud.Tests` | xUnit: serialization contract, test tích hợp schema/pairing/rate limit |
+| `EduFocus.Cloud.Tests` | xUnit: serialization contract, test tích hợp schema/pairing/rate limit và kiểm tra landing page |
+| `landing/` | Trang giới thiệu tĩnh EduFocus (VI/EN, SEO, OG image, multi-stage Nginx unprivileged Dockerfile) |
 
 Đã có: pairing (`/v1/pairing`), xác thực token thiết bị (`efd_`/`efm_`), `/v1/link/status`,
 `/v1/devices`, `/v1/devices/token/rotate`, ingest 8 loại sự kiện `/v1/sync/events` (batch ≤50, ≤64 KB, idempotent,
@@ -117,7 +118,9 @@ thiết bị/gia đình) và điều khiển bảo vệ từ xa (`/v1/commands`,
 | `Push__Enabled`, `Push__VapidPublicKey`, `Push__VapidPrivateKey`, `Push__VapidSubject`, `Push__AllowedEndpointHosts__0` | Khi dùng fallback | VAPID và host endpoint UnifiedPush/ntfy |
 | `Jobs__*`, `RateLimiting__*` | Không | Chu kỳ retention và giới hạn request |
 | `API_BIND`, `API_PORT` | Compose | Địa chỉ/port publish của API; mặc định `127.0.0.1:8080` |
-| `EDUFOCUS_DOMAIN` | Profile `tls` | Domain cho Caddy |
+| `LANDING_BIND`, `LANDING_PORT` | Compose | Địa chỉ/port publish của trang giới thiệu `landing`; mặc định `127.0.0.1:8081` |
+| `CLOUD_API_IMAGE`, `CLOUD_LANDING_IMAGE` | Không | Image GHCR dùng khi rollout production (để trống khi build cục bộ) |
+| `EDUFOCUS_DOMAIN` | Profile `tls` | Domain cho Caddy (phục vụ cả landing `/` lẫn API `/v1/*`, `/healthz`) |
 
 ## Bảo mật
 

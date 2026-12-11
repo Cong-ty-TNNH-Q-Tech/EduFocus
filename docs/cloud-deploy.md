@@ -7,13 +7,10 @@ mọi giá trị dưới đây là placeholder.
 ## 1. Kiến trúc triển khai
 
 ```text
-Internet ──80/443──> caddy (TLS tự động, Let's Encrypt)
-                         │
-                         ▼
-                     api :8080 (ASP.NET Core, bind 127.0.0.1:8080)
-                         │
-                         ▼
-                     /data/edufocus.db (volume edufocus-data, SQLite)
+Internet ──80/443──> caddy (TLS tự động, Let's Encrypt, nén zstd/gzip)
+                         ├── /v1/* , /healthz ──► api :8080 (ASP.NET Core, bind 127.0.0.1:8080)
+                         │                            └── /data/edufocus.db (volume edufocus-data, SQLite)
+                         └── /* (trang chủ)  ──► landing :8080 (Nginx non-root, bind 127.0.0.1:8081)
 ```
 
 - Chỉ Caddy mở port **80/443** (kèm **443/UDP** cho HTTP/3) khi bật profile `tls`.
@@ -123,8 +120,9 @@ Có thể thêm `COMPOSE_PROFILES=tls` vào `.env` để dùng `docker compose u
 
 ```bash
 DOMAIN=cloud.example.com
-curl -fsS "https://$DOMAIN/healthz"          # {"status":"healthy",...}
+curl -fsS "https://$DOMAIN/healthz"          # {"status":"healthy",...} (API)
 curl -fsS "https://$DOMAIN/v1/"              # tên + version API
+curl -fsSI "https://$DOMAIN/"                # HTTP 200 trang giới thiệu EduFocus
 ```
 
 Sau đó pair thử bằng app desktop:
