@@ -1,0 +1,101 @@
+@import "@fontsource/be-vietnam-pro/400.css";
+@import "@fontsource/be-vietnam-pro/500.css";
+@import "@fontsource/be-vietnam-pro/600.css";
+@import "@fontsource/be-vietnam-pro/700.css";
+@import "@fontsource/be-vietnam-pro/800.css";
+@import "@fontsource/jetbrains-mono/400.css";
+@import "@fontsource/jetbrains-mono/500.css";
+@import "@fontsource/jetbrains-mono/600.css";
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Be Vietnam Pro", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+
+  --color-brand-50: #EEEEFF;
+  --color-brand-100: #DFE0FF;
+  --color-brand-500: #5B5CE2;
+  --color-brand-600: #4849CE;
+  --color-brand-700: #3738B2;
+
+  --color-teal-50: #ECFDFB;
+  --color-teal-500: #0EA5A4;
+  --color-teal-600: #0D8A89;
+
+  --color-ink-950: #0C1020;
+  --color-ink-900: #141827;
+  --color-ink-700: #3E455B;
+  --color-ink-500: #5E667D;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-padding-top: 5.5rem;
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: var(--font-mono);
+  }
+}
+
+.bg-research-grid {
+  background-image:
+    linear-gradient(to right, rgba(91, 92, 226, 0.065) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(91, 92, 226, 0.065) 1px, transparent 1px);
+  background-size: 36px 36px;
+  mask-image: radial-gradient(ellipse 85% 75% at 50% 25%, #000 45%, transparent 100%);
+}
+
+.bg-aurora-canvas {
+  background:
+    radial-gradient(64rem 36rem at 12% -6%, rgba(91, 92, 226, 0.16), transparent 62%),
+    radial-gradient(52rem 32rem at 92% 4%, rgba(14, 165, 164, 0.14), transparent 60%),
+    radial-gradient(40rem 28rem at 52% 48%, rgba(255, 180, 40, 0.08), transparent 65%),
+    #F6F7FC;
+}
+
+.bg-obsidian-mesh {
+  background:
+    radial-gradient(48rem 28rem at 14% 12%, rgba(91, 92, 226, 0.28), transparent 65%),
+    radial-gradient(44rem 28rem at 86% 85%, rgba(14, 165, 164, 0.22), transparent 65%),
+    linear-gradient(180deg, #0D1122 0%, #12172E 52%, #0D1122 100%);
+}
+
+.shadow-showcase {
+  box-shadow:
+    0 1px 2px rgba(15, 20, 40, 0.04),
+    0 12px 32px -8px rgba(27, 31, 49, 0.09),
+    0 32px 64px -20px rgba(91, 92, 226, 0.16);
+}
+
+.shadow-card-subtle {
+  box-shadow:
+    0 1px 2px rgba(15, 20, 40, 0.03),
+    0 8px 24px -8px rgba(20, 24, 39, 0.06);
+}
+
+@keyframes floatGentle {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+.animate-float-gentle {
+  animation: floatGentle 6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .animate-float-gentle {
+    animation: none;
+  }
+}
