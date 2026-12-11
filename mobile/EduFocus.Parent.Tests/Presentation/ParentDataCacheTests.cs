@@ -118,4 +118,40 @@ public sealed class ParentDataCacheTests
 
         Assert.False(cache.TryGetProtectionState(out _, out _));
     }
+
+    [Fact]
+    public void MergeDaily_preserves_31_day_history_after_single_day_overview_merge_and_keeps_latest_generation()
+    {
+        var now = new DateTimeOffset(2026, 11, 17, 3, 0, 0, TimeSpan.Zero);
+        var keyValue = new FakeKeyValueStore();
+        var cache = new ParentDataCache(keyValue, () => now);
+
+        var thirtyOneDays = Enumerable.Range(0, ReportsViewModel.ExtendedRangeDays)
+            .Select(offset => TestSummaries.Daily(Today.AddDays(-offset), studySeconds: 1800))
+            .ToList();
+        cache.MergeDaily(thirtyOneDays);
+
+        // Simulate OverviewViewModel refreshing only today's summary with newer generatedAtUtc.
+        var baseToday = thirtyOneDays[0];
+        var updatedToday = baseToday with
+        {
+            StudySeconds = 5400,
+            GeneratedAtUtc = baseToday.GeneratedAtUtc.AddMinutes(10),
+        };
+        cache.MergeDaily([updatedToday]);
+
+        // An out-of-order older payload must not overwrite the newer cached generation.
+        var staleToday = baseToday with
+        {
+            StudySeconds = 900,
+            GeneratedAtUtc = baseToday.GeneratedAtUtc.AddMinutes(-5),
+        };
+        cache.MergeDaily([staleToday]);
+
+        Assert.True(cache.TryGetDaily(out var cachedDays, out _));
+        Assert.Equal(ReportsViewModel.ExtendedRangeDays, cachedDays.Count);
+        Assert.Equal(Today, cachedDays[0].LocalDate);
+        Assert.Equal(5400, cachedDays[0].StudySeconds);
+        Assert.Equal(Today.AddDays(-30), cachedDays[^1].LocalDate);
+    }
 }

@@ -350,4 +350,93 @@ public sealed class ReportsViewModelTests
         Assert.Single(viewModel.Days);
         Assert.Equal(ScreenHarness.Today, viewModel.Days[0].Date);
     }
+
+    [Fact]
+    public async Task Offline_7_and_31_day_range_switching_survives_overview_merge_and_computes_accurate_totals()
+    {
+        var harness = new ScreenHarness();
+        var thirtyOneDays = Enumerable.Range(0, ReportsViewModel.ExtendedRangeDays)
+            .Select(offset => TestSummaries.Daily(
+                ScreenHarness.Today.AddDays(-offset),
+                studySeconds: offset < ReportsViewModel.RangeDays ? 3600 : 1800))
+            .ToList();
+
+        harness.Api.DailyHandler = (from, to, _) =>
+        {
+            IReadOnlyList<EduFocus.Cloud.Contracts.Reports.DailySummaryDto> slice = thirtyOneDays
+                .Where(d => d.LocalDate >= from && d.LocalDate <= to)
+                .ToList();
+            return Task.FromResult(slice);
+        };
+
+        var reports = harness.Reports();
+        await reports.SetRangeDaysAsync(ReportsViewModel.ExtendedRangeDays);
+        Assert.Equal(31, reports.Days.Count);
+        // 7 * 1h + 24 * 0.5h = 19h
+        Assert.Equal("19 giờ", reports.TotalStudyText);
+
+        // Overview loads only today and merges into the shared ParentDataCache;
+        // this must NOT prune days 15..31 out of the cache (#175).
+        var overview = harness.Overview();
+        await overview.LoadAsync();
+
+        // Go completely offline.
+        harness.Api.DailyHandler = null;
+        harness.Api.DailyError = new HttpRequestException("offline");
+        harness.Api.SessionReportListError = new HttpRequestException("offline");
+
+        // Refresh 31-day reports while offline: all 31 cached days must remain intact.
+        reports.IsRefreshing = true;
+        await reports.RefreshCommand.ExecuteAsync(null);
+        Assert.True(reports.IsShowingCachedData);
+        Assert.Equal(31, reports.Days.Count);
+        Assert.Equal(31, reports.ChartBars.Count);
+        Assert.Equal("19 giờ", reports.TotalStudyText);
+
+        // Select an older day (-25) before switching offline 31 -> 7 days.
+        reports.SelectCommand.Execute(reports.Days.Single(d => d.Date == ScreenHarness.Today.AddDays(-25)));
+        await reports.SelectSevenDaysCommand.ExecuteAsync(null);
+
+        Assert.True(reports.IsSevenDayRange);
+        Assert.True(reports.IsShowingCachedData);
+        Assert.Equal("7 ngày gần nhất", reports.RangeTitleText);
+        Assert.Equal(7, reports.Days.Count);
+        Assert.Equal(7, reports.ChartBars.Count);
+        Assert.Equal("7 giờ", reports.TotalStudyText);
+        Assert.Equal("1 giờ", reports.AverageStudyText);
+        Assert.Contains("17/11", reports.SelectedDateText);
+
+        // Switch back offline 7 -> 31 days: all 31 days must reappear with 31-day totals.
+        await reports.SelectThirtyOneDaysCommand.ExecuteAsync(null);
+        Assert.True(reports.IsThirtyOneDayRange);
+        Assert.True(reports.IsShowingCachedData);
+        Assert.Equal(31, reports.Days.Count);
+        Assert.Equal(31, reports.ChartBars.Count);
+        Assert.Equal("19 giờ", reports.TotalStudyText);
+    }
+
+    [Fact]
+    public async Task Apply_clamps_out_of_range_days_and_sessions_to_selected_window()
+    {
+        var harness = new ScreenHarness();
+        harness.Api.DailyResult =
+        [
+            TestSummaries.Daily(ScreenHarness.Today, studySeconds: 3600),
+            TestSummaries.Daily(ScreenHarness.Today.AddDays(-12), studySeconds: 7200),
+        ];
+        harness.Api.SessionReportSummaries =
+        [
+            TestSummaries.Session(ScreenHarness.Today),
+            TestSummaries.Session(ScreenHarness.Today.AddDays(-12)),
+        ];
+
+        var viewModel = harness.Reports();
+        await viewModel.LoadAsync();
+
+        Assert.Single(viewModel.Days);
+        Assert.Single(viewModel.ChartBars);
+        Assert.Equal("1 giờ", viewModel.TotalStudyText);
+        Assert.Equal("1 giờ", viewModel.AverageStudyText);
+        Assert.Single(viewModel.Sessions);
+    }
 }
