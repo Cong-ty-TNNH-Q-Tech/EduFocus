@@ -12,12 +12,12 @@ using Java.Lang;
 namespace EduFocus.Parent.App.Services;
 
 /// <summary>
-/// Android implementation of <see cref="IRemoteProtectionAuthService"/> (#149, #167).
-/// Disabling protection always explains consequences first, then enforces
-/// <see cref="BiometricPrompt"/> (<c>BIOMETRIC_STRONG | DEVICE_CREDENTIAL</c> on
-/// Android 11+, or device-credential-enabled <see cref="BiometricPrompt"/> on
-/// Android 8–10). Only when the phone has neither enrolled biometrics nor a
-/// secure lock screen does it fall back to typing <c>TẮT</c>.
+/// Android implementation of <see cref="IRemoteProtectionAuthService"/> (#149, #167, #168).
+/// Disabling protection explains consequences first, then strictly enforces OS
+/// authentication via <see cref="BiometricPrompt"/> (<c>BIOMETRIC_STRONG | DEVICE_CREDENTIAL</c>
+/// on Android 11+, or device-credential <see cref="BiometricPrompt"/> fallback when the
+/// device has an active lock screen). Never falls back to a typed text prompt: if no
+/// lock screen is configured or authentication fails/cancels, it fails closed.
 /// </summary>
 public sealed class AndroidRemoteProtectionAuthService : IRemoteProtectionAuthService
 {
@@ -45,39 +45,54 @@ public sealed class AndroidRemoteProtectionAuthService : IRemoteProtectionAuthSe
         if (page is null || cancellationToken.IsCancellationRequested)
             return false;
 
-        var proceed = await MainThread.InvokeOnMainThreadAsync(() =>
-            page.DisplayAlertAsync(
-                "Tắt bảo vệ từ xa?",
-                $"Tắt bảo vệ trên \"{desktopName}\" sẽ dừng chặn trang web/ứng dụng gây xao nhãng và tạm dừng khung lịch học hiện tại (nếu đang trong giờ học). Học sinh cũng sẽ thấy thông báo phụ huynh đã tắt bảo vệ từ xa.\n\nTiếp tục để xác thực danh tính phụ huynh.",
-                "Tiếp tục",
-                "Hủy"));
+        return await RemoteProtectionDisableAuthorizer.AuthorizeAsync(
+            desktopName,
+            confirmConsequencesAsync: (title, message) =>
+                MainThread.InvokeOnMainThreadAsync(() =>
+                    page.DisplayAlertAsync(title, message, "Tiếp tục", "Hủy")),
+            isDeviceSecure: () =>
+            {
+                var act = GetUsableActivity();
+                return act is not null && IsDeviceSecure(act);
+            },
+            runPrimarySystemPromptAsync: ct =>
+            {
+                var act = GetUsableActivity();
+                if (act is null)
+                    return Task.FromResult(SystemAuthPromptOutcome.PromptError);
 
-        if (!proceed || cancellationToken.IsCancellationRequested)
-            return false;
+                var deviceSecured = IsDeviceSecure(act);
+                var useApi30StrongPlusCredential = OperatingSystem.IsAndroidVersionAtLeast(30)
+                    && CanUseApi30StrongOrDeviceCredential(act);
 
-        var activity = Platform.CurrentActivity as FragmentActivity;
-        if (activity is null || activity.IsFinishing || activity.IsDestroyed)
-            return false;
+                return RunBiometricPromptAsync(
+                    act,
+                    desktopName,
+                    deviceSecured,
+                    useApi30StrongPlusCredential,
+                    ct);
+            },
+            runFallbackDeviceCredentialPromptAsync: ct =>
+            {
+                var act = GetUsableActivity();
+                if (act is null)
+                    return Task.FromResult(SystemAuthPromptOutcome.PromptError);
 
-        var deviceSecured = IsDeviceSecure(activity);
-        if (CanUseSystemAuthPrompt(activity, deviceSecured))
-        {
-            return await AuthenticateWithSystemPromptAsync(activity, desktopName, cancellationToken);
-        }
+                var deviceSecured = IsDeviceSecure(act);
+                if (!deviceSecured)
+                    return Task.FromResult(SystemAuthPromptOutcome.NoDeviceCredential);
 
-        if (deviceSecured)
-        {
-            // Device has a lock screen even if BiometricManager reported unsupported;
-            // still try BiometricPrompt with device credential before ever falling back.
-            var promptOutcome = await TryAuthenticateWithDeviceCredentialAsync(
-                activity,
-                desktopName,
-                cancellationToken);
-            if (promptOutcome.Handled)
-                return promptOutcome.Authorized;
-        }
-
-        return await PromptTypedDisableConfirmationAsync(page, desktopName, cancellationToken);
+                return RunBiometricPromptAsync(
+                    act,
+                    desktopName,
+                    deviceSecured,
+                    useApi30StrongPlusCredential: false,
+                    ct);
+            },
+            showBlockingAlertAsync: (title, message) =>
+                MainThread.InvokeOnMainThreadAsync(() =>
+                    page.DisplayAlertAsync(title, message, "Đã hiểu")),
+            cancellationToken);
     }
 
     public async Task NotifySuccessAsync(
@@ -101,59 +116,42 @@ public sealed class AndroidRemoteProtectionAuthService : IRemoteProtectionAuthSe
         }
     }
 
-    private static bool CanUseSystemAuthPrompt(FragmentActivity activity, bool deviceSecured)
+    private static FragmentActivity? GetUsableActivity()
+    {
+        var activity = Platform.CurrentActivity as FragmentActivity;
+        if (activity is null || activity.IsFinishing || activity.IsDestroyed)
+            return null;
+
+        return activity;
+    }
+
+    private static bool CanUseApi30StrongOrDeviceCredential(FragmentActivity activity)
     {
         try
         {
-            var manager = BiometricManager.From(activity);
-            if (OperatingSystem.IsAndroidVersionAtLeast(30))
-            {
-                const int authenticators =
-                    BiometricManager.Authenticators.BiometricStrong
-                    | BiometricManager.Authenticators.DeviceCredential;
-                return manager.CanAuthenticate(authenticators) == BiometricManager.BiometricSuccess;
-            }
+            if (!OperatingSystem.IsAndroidVersionAtLeast(30))
+                return false;
 
-            return deviceSecured
-                || manager.CanAuthenticate(BiometricManager.Authenticators.BiometricWeak)
-                    == BiometricManager.BiometricSuccess;
+            var manager = BiometricManager.From(activity);
+            const int authenticators =
+                BiometricManager.Authenticators.BiometricStrong
+                | BiometricManager.Authenticators.DeviceCredential;
+            return manager.CanAuthenticate(authenticators) == BiometricManager.BiometricSuccess;
         }
         catch
         {
-            return deviceSecured;
+            return false;
         }
     }
 
-    private static async Task<bool> AuthenticateWithSystemPromptAsync(
+    private static async Task<SystemAuthPromptOutcome> RunBiometricPromptAsync(
         FragmentActivity activity,
         string desktopName,
-        CancellationToken cancellationToken)
-    {
-        var outcome = await RunBiometricPromptAsync(
-            activity,
-            desktopName,
-            useApi30StrongPlusCredential: OperatingSystem.IsAndroidVersionAtLeast(30),
-            cancellationToken);
-        return outcome.Authorized;
-    }
-
-    private static Task<(bool Handled, bool Authorized)> TryAuthenticateWithDeviceCredentialAsync(
-        FragmentActivity activity,
-        string desktopName,
-        CancellationToken cancellationToken) =>
-        RunBiometricPromptAsync(
-            activity,
-            desktopName,
-            useApi30StrongPlusCredential: false,
-            cancellationToken);
-
-    private static async Task<(bool Handled, bool Authorized)> RunBiometricPromptAsync(
-        FragmentActivity activity,
-        string desktopName,
+        bool deviceSecured,
         bool useApi30StrongPlusCredential,
         CancellationToken cancellationToken)
     {
-        var tcs = new TaskCompletionSource<(bool Handled, bool Authorized)>(
+        var tcs = new TaskCompletionSource<SystemAuthPromptOutcome>(
             TaskCreationOptions.RunContinuationsAsynchronously);
 
         BiometricPrompt? prompt = null;
@@ -165,14 +163,19 @@ public sealed class AndroidRemoteProtectionAuthService : IRemoteProtectionAuthSe
             {
                 // AndroidX BiometricPrompt silently drops Authenticate() without firing
                 // any callback when the FragmentManager has already saved instance state
-                // (e.g. app backgrounded right after the confirmation dialog) or is destroyed (#167).
-                if (cancellationToken.IsCancellationRequested
-                    || activity.IsFinishing
+                // or is destroyed (#167). Fail closed immediately.
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    tcs.TrySetResult(SystemAuthPromptOutcome.UserCancelled);
+                    return;
+                }
+
+                if (activity.IsFinishing
                     || activity.IsDestroyed
                     || activity.SupportFragmentManager.IsDestroyed
                     || activity.SupportFragmentManager.IsStateSaved)
                 {
-                    tcs.TrySetResult((Handled: true, Authorized: false));
+                    tcs.TrySetResult(SystemAuthPromptOutcome.PromptError);
                     return;
                 }
 
@@ -182,15 +185,15 @@ public sealed class AndroidRemoteProtectionAuthService : IRemoteProtectionAuthSe
                 var executor = ContextCompat.GetMainExecutor(activity);
                 if (executor is null)
                 {
-                    tcs.TrySetResult((Handled: false, Authorized: false));
+                    tcs.TrySetResult(SystemAuthPromptOutcome.PromptError);
                     return;
                 }
 
-                var callback = new PromptCallback(tcs);
+                var callback = new PromptCallback(tcs, deviceSecured);
                 prompt = new BiometricPrompt(activity, executor, callback);
 
                 var builder = new BiometricPrompt.PromptInfo.Builder()
-                    .SetTitle("Xác nhận tắt bảo vệ")
+                    .SetTitle("Xác nhận tắt bảo vệ từ xa")
                     .SetSubtitle($"Xác thực phụ huynh để tắt bảo vệ trên {desktopName}")
                     .SetConfirmationRequired(true);
 
@@ -212,11 +215,11 @@ public sealed class AndroidRemoteProtectionAuthService : IRemoteProtectionAuthSe
             }
             catch (IllegalArgumentException)
             {
-                tcs.TrySetResult((Handled: false, Authorized: false));
+                tcs.TrySetResult(SystemAuthPromptOutcome.PromptUnsupported);
             }
             catch
             {
-                tcs.TrySetResult((Handled: true, Authorized: false));
+                tcs.TrySetResult(SystemAuthPromptOutcome.PromptError);
             }
         });
 
@@ -232,7 +235,7 @@ public sealed class AndroidRemoteProtectionAuthService : IRemoteProtectionAuthSe
                 {
                 }
 
-                tcs.TrySetResult((Handled: true, Authorized: false));
+                tcs.TrySetResult(SystemAuthPromptOutcome.UserCancelled);
             });
         });
 
@@ -256,42 +259,6 @@ public sealed class AndroidRemoteProtectionAuthService : IRemoteProtectionAuthSe
                 });
             }
         }
-    }
-
-    private static async Task<bool> PromptTypedDisableConfirmationAsync(
-        Page page,
-        string desktopName,
-        CancellationToken cancellationToken)
-    {
-        if (cancellationToken.IsCancellationRequested)
-            return false;
-
-        var confirmation = await MainThread.InvokeOnMainThreadAsync(() =>
-            page.DisplayPromptAsync(
-                "Xác nhận tắt bảo vệ",
-                $"Thiết bị này chưa bật sinh trắc học hoặc khóa màn hình. Nhập đúng chữ {IRemoteProtectionAuthService.DisableTypedConfirmation} để tắt bảo vệ trên \"{desktopName}\".",
-                "Tắt bảo vệ",
-                "Hủy",
-                placeholder: IRemoteProtectionAuthService.DisableTypedConfirmation,
-                maxLength: 8));
-
-        if (confirmation is null || cancellationToken.IsCancellationRequested)
-            return false;
-
-        if (!string.Equals(
-                confirmation.Trim(),
-                IRemoteProtectionAuthService.DisableTypedConfirmation,
-                StringComparison.Ordinal))
-        {
-            await MainThread.InvokeOnMainThreadAsync(() =>
-                page.DisplayAlertAsync(
-                    "Chưa tắt bảo vệ",
-                    $"Bạn phải nhập đúng chữ {IRemoteProtectionAuthService.DisableTypedConfirmation} để xác nhận.",
-                    "OK"));
-            return false;
-        }
-
-        return true;
     }
 
     private static bool IsDeviceSecure(Context context)
@@ -318,28 +285,27 @@ public sealed class AndroidRemoteProtectionAuthService : IRemoteProtectionAuthSe
 
 #nullable disable
     private sealed class PromptCallback(
-        TaskCompletionSource<(bool Handled, bool Authorized)> completion)
+        TaskCompletionSource<SystemAuthPromptOutcome> completion,
+        bool deviceSecured)
         : BiometricPrompt.AuthenticationCallback
     {
         public override void OnAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) =>
-            completion.TrySetResult((Handled: true, Authorized: true));
+            completion.TrySetResult(SystemAuthPromptOutcome.Authorized);
 
-        public override void OnAuthenticationError(int errorCode, ICharSequence errString)
-        {
-            var notEnrolled = errorCode == BiometricPrompt.ErrorNoDeviceCredential;
-            completion.TrySetResult((Handled: !notEnrolled, Authorized: false));
-        }
+        public override void OnAuthenticationError(int errorCode, ICharSequence errString) =>
+            completion.TrySetResult(
+                RemoteProtectionDisableAuthorizer.ClassifyAndroidBiometricError(errorCode, deviceSecured));
     }
 
     private sealed class DestroyLifecycleObserver(
-        TaskCompletionSource<(bool Handled, bool Authorized)> completion)
+        TaskCompletionSource<SystemAuthPromptOutcome> completion)
         : Java.Lang.Object, ILifecycleEventObserver
     {
         public void OnStateChanged(ILifecycleOwner source, Lifecycle.Event e)
         {
             if (e == Lifecycle.Event.OnDestroy)
             {
-                completion.TrySetResult((Handled: true, Authorized: false));
+                completion.TrySetResult(SystemAuthPromptOutcome.PromptError);
             }
         }
     }

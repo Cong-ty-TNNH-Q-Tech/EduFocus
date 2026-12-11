@@ -1289,7 +1289,7 @@ huynh ở ngoài nhà.
 
 **Luồng thay thế**
 - **Phụ huynh bấm Hủy hoặc thoát hộp thoại xác thực:** ứng dụng dừng thao tác ngay, giữ nguyên trạng thái đang bật và **không gửi bất kỳ HTTP request nào** tới backend.
-- **Điện thoại chưa cài đặt khóa màn hình (không có PIN/mẫu hình/mật khẩu maupun sinh trắc học):** ứng dụng từ chối tắt bảo vệ từ xa, hiển thị thông báo yêu cầu phụ huynh bật khóa màn hình trong Cài đặt Android trước khi sử dụng tính năng tắt từ xa; không có lệnh nào được tạo.
+- **Điện thoại chưa cài đặt khóa màn hình (không có PIN/mẫu hình/mật khẩu hay sinh trắc học):** ứng dụng từ chối tắt bảo vệ từ xa, hiển thị thông báo yêu cầu phụ huynh bật khóa màn hình trong Cài đặt Android trước khi sử dụng tính năng tắt từ xa; không có lệnh nào được tạo.
 - **Xác thực sai nhiều lần dẫn đến tạm khóa sinh trắc học trên Android:** Android tự chuyển sang yêu cầu mã khóa màn hình (`DEVICE_CREDENTIAL`) hoặc tạm khóa theo chính sách bảo mật của hệ điều hành; ứng dụng hiển thị thông báo thân thiện và không gọi cloud.
 
 **Ngoại lệ**

@@ -1,16 +1,13 @@
 namespace EduFocus.Parent.Core.Presentation;
 
 /// <summary>
-/// Confirms parent intent before sending a remote protection command (#149).
+/// Confirms parent intent before sending a remote protection command (#149, #168).
 /// Enabling protection asks for a short confirmation; disabling protection
-/// explains the consequences and requires OS biometric / device-credential
-/// authentication (or typing <see cref="DisableTypedConfirmation"/> when no
-/// device lock / biometric is enrolled).
+/// explains the consequences and enforces OS biometric or lock-screen device
+/// credential authentication in strict fail-closed mode (ADR-22, UC20).
 /// </summary>
 public interface IRemoteProtectionAuthService
 {
-    public const string DisableTypedConfirmation = "TẮT";
-
     Task<bool> ConfirmEnableAsync(
         string desktopName,
         CancellationToken cancellationToken = default);
