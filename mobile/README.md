@@ -61,7 +61,9 @@ View model của ba tab dữ liệu nằm trong `EduFocus.Parent.Core/Presentati
    `GET /v1/reports/daily` cho hôm nay: thời gian học, thời gian máy đang dùng,
    số phiên online class, số phiên bị chặn, cảnh báo tỷ lệ thấp (chỉ khi phụ huynh bật). Kéo để làm
    mới. Không có dữ liệu hiển thị "—"/trạng thái trống, không giả số 0.
-2. **Báo cáo** — biểu đồ 7 ngày, danh sách từng ngày và danh sách phiên học gần đây; chạm một ngày
+2. **Báo cáo** — hỗ trợ chuyển đổi kỳ **7 ngày** hoặc **31 ngày** trên danh sách ảo hóa (`CollectionView`
+   gốc, cuộn mượt trên cả bộ dữ liệu 31 ngày + hàng trăm phiên), gồm biểu đồ cột theo tuần, danh sách từng
+   ngày và danh sách phiên học gần đây; chạm một ngày
    để xem chi tiết ngày, chạm một phiên để mở `session-report?sessionId=...`; hôm nay có nhãn
    "(hôm nay)". Deep link từ notification mở đúng ngày qua `//reports?date=yyyy-MM-dd`. Ngày hiển thị
    dd/MM, giờ theo múi giờ gia đình (IANA).
@@ -84,7 +86,8 @@ hết"; ghép nối lại thành công sẽ reset trạng thái này.
 `sessionId`; view model tìm report trong `GET /v1/reports/sessions` của 31 ngày gần nhất (vì
 notification chỉ trả `referenceId` của report), tải chi tiết bằng `sessionId`, hiển thị tên app và
 tên miền/trang web thật kèm số giây và nút xóa (`DELETE /v1/reports/sessions/{sessionId}`). Tab Báo
-cáo cũng tải danh sách phiên 7 ngày và hiển thị toàn bộ tên app/website mỗi phiên; chạm vào phiên
+cáo cũng tải danh sách phiên theo kỳ đang chọn (7 hoặc 31 ngày, hỗ trợ phân trang `limit`/`offset`) và
+hiển thị tên app/website mỗi phiên; chạm vào phiên
 để xem đầy đủ kèm số giây. Màn hình hỗ trợ vuốt để làm mới và báo rõ khi report đã hết retention
 hoặc đã bị xóa.
 

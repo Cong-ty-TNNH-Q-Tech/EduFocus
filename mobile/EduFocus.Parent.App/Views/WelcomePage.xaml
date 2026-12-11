@@ -133,7 +133,7 @@
                                 </Border>
                                 <VerticalStackLayout Grid.Column="1" Spacing="3" VerticalOptions="Center">
                                     <Label Text="Riêng tư từ thiết kế" Style="{StaticResource CardTitleLabel}" />
-                                    <Label Text="Không gửi URL, tiêu đề cửa sổ, tên ứng dụng hay dữ liệu camera."
+                                    <Label Text="Không gửi URL đầy đủ, tiêu đề cửa sổ, nội dung trang, mã PIN hay dữ liệu camera."
                                            Style="{StaticResource BodyLabel}" />
                                 </VerticalStackLayout>
                             </Grid>

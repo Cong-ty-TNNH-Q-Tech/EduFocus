@@ -29,17 +29,18 @@ trên máy của con. Sản phẩm gồm:
 - **Báo cáo và dữ liệu:** dashboard, báo cáo ngày/tuần/tháng, xuất CSV, retention và xóa dữ liệu.
 - **Cloud relay tùy chọn (Phase 8):** khi phụ huynh chủ động ghép nối điện thoại, desktop gửi tám
   loại sự kiện tổng hợp qua HTTPS tới backend ASP.NET Core/SQLite và nhận lệnh bật/tắt bảo vệ từ xa
-  có TTL 5 phút qua long-poll `GET /v1/commands/pending`; backend đẩy thông báo tới app .NET MAUI Android
-  của phụ huynh. Trong tám loại sự kiện, hai loại
+  có TTL 5 phút qua long-poll `GET /v1/commands/pending`; backend đẩy thông báo trực tiếp qua kết nối
+  **WebSocket bảo mật (`WSS /v1/push/stream`)** tới app .NET MAUI Android của phụ huynh (hoặc gửi Web Push
+  qua UnifiedPush distributor như ntfy khi bật kênh dự phòng `Push__Enabled`). Trong tám loại sự kiện, hai loại
   liên quan tên ứng dụng/website (`activity_event`, `session_activity_report`) được gửi mặc định
   sau khi ghép nối; phụ huynh có thể tắt **Chia sẻ hoạt động theo phiên** trong Parent Mode. Tắt bảo vệ
   từ xa bắt buộc xác thực sinh trắc học hoặc khóa màn hình cục bộ trên Android mỗi lần (không truyền hay lưu
   dữ liệu sinh trắc học hoặc mã PIN lên cloud). Cloud mặc định tắt.
 
 **Luồng dữ liệu:** camera/foreground/hệ thống → xử lý trong tiến trình trên máy → SQLite
-`%ProgramData%\EduFocus` → UI/báo cáo/CSV do phụ huynh mở. Khi cloud bật: outbox SQLite → HTTPS →
-SQLite của backend → Web Push/UnifiedPush → app mobile. Khi cloud tắt (mặc định) **không có máy chủ
-EduFocus**, không telemetry, không upload dữ liệu học tập.
+`%ProgramData%\EduFocus` → UI/báo cáo/CSV do phụ huynh mở. Khi cloud bật: outbox SQLite ↔ HTTPS ↔
+SQLite của backend → WSS `/v1/push/stream` trực tiếp (hoặc Web Push/UnifiedPush dự phòng) → app mobile.
+Khi cloud tắt (mặc định) **không có máy chủ EduFocus**, không telemetry, không upload dữ liệu học tập.
 
 **Ngoài phạm vi:** web dashboard cho phụ huynh, analytics/quảng cáo, chia sẻ dữ liệu giữa các gia
 đình, nhận diện danh tính, chống gian lận thi cử.
@@ -53,7 +54,7 @@ EduFocus**, không telemetry, không upload dữ liệu học tập.
 | Nhà phát hành / bên cung cấp công cụ | ThanhTrunggDEV | Thiết kế privacy-by-design, phát hành, xử lý sự cố sản phẩm, duy trì hồ sơ DPIA/thông báo |
 | Bên kiểm soát dữ liệu trên thiết bị | Phụ huynh/người giám hộ | Quyết định bật giám sát, cấu hình retention, xóa dữ liệu, thông báo cho trẻ |
 | Bên kiểm soát/xử lý dữ liệu cloud | Nhà phát hành (backend mặc định) hoặc tổ chức tự host | Vận hành backend, bảo mật, retention cloud, xử lý yêu cầu xóa; vai trò chính xác chờ tư vấn pháp lý |
-| Nhà cung cấp vận chuyển push | UnifiedPush distributor (ví dụ ntfy) do người dùng/tổ chức chọn | Giao payload Web Push đã mã hóa tới thiết bị Android; xử lý endpoint/IP/metadata giao nhận |
+| Nhà cung cấp vận chuyển push (chỉ khi dùng fallback) | Mặc định không có bên thứ ba (WSS kết nối trực tiếp tới backend); nếu bật dự phòng thì là UnifiedPush distributor (ví dụ ntfy) do người dùng/tổ chức chọn | Với fallback Web Push: giao payload đã mã hóa RFC8291 tới thiết bị Android, xử lý endpoint/IP/metadata giao nhận |
 | Người chịu trách nhiệm DPIA | Nguyễn Thành Trung (Product/Release owner) | Duy trì hồ sơ, điều phối rà soát pháp lý và sự cố |
 | Tư vấn pháp lý/DPO | Cần chỉ định | Xác nhận vai trò pháp lý, mẫu hồ sơ, thời hạn thông báo, ký duyệt |
 | Đầu mối an toàn thông tin | Kênh bảo mật GitHub của repo | Tiếp nhận báo cáo riêng tư/bảo mật, phối hợp điều tra |
@@ -96,9 +97,9 @@ của phụ huynh, nhắc phụ huynh thông báo cho trẻ, không hỗ trợ g
 | Yêu cầu cập nhật | IP, User-Agent | GitHub (khi bật) | Kiểm tra phiên bản | Không lưu cục bộ | Không áp dụng | GitHub | GitHub | Thấp |
 | Cloud — ghép nối và thiết bị | tên thiết bị, nền tảng, hash token `efd_`/`efm_`, scope, hash pairing code | Desktop/mobile khi phụ huynh bật | Xác thực thiết bị, thu hồi | SQLite (`Families`, `Devices`, `DeviceTokens`, `PairingSessions`) | Pairing 24 giờ; token tới khi thu hồi/xóa | Backend (hash), phụ huynh qua app | Không (distributor chỉ nhận endpoint/khóa công khai) | **Cao** (bảo mật) |
 | Cloud — tóm tắt ngày | localDate, phút học/tập trung, số lần xao nhãng/bị chặn, coverage camera, phút lớp trực tuyến | Desktop (tổng hợp) | Báo cáo tóm tắt trên điện thoại | SQLite (`DailySummaries`) | 180 ngày | Backend, app phụ huynh đã ghép nối | Không | Trung bình (dữ liệu trẻ em, đã tổng hợp) |
-| Cloud — cảnh báo | loại `attention_alert`/`protection_off`/`security_alert`/`blocked_attempt`/`activity_alert`, thời điểm, thời lượng, lý do, ngày địa phương | Desktop (sự kiện) | Push và danh sách cảnh báo | SQLite (`SyncEvents`, `Notifications`) | Sync event 7 ngày; notification 30 ngày | Backend, app phụ huynh | UnifiedPush/ntfy (metadata + payload mã hóa) | Trung bình |
-| Cloud — hoạt động phiên (công tắc riêng, bật mặc định khi ghép nối) | tên ứng dụng/website đã làm sạch, số giây, phân loại, ngày/thời gian phiên, trạng thái/nguồn phiên, cờ truncated | Desktop (tổng hợp từ `ActivitySamples`) | Báo cáo hoạt động trên điện thoại và cảnh báo hoạt động mới | SQLite (`SyncEvents`, `SessionReports`, `SessionReportActivities`, `Notifications`) | Sync event 7 ngày; báo cáo 30 ngày; notification 30 ngày | Backend, app phụ huynh đã ghép nối | UnifiedPush/ntfy (metadata + payload mã hóa, nội dung push chung) | **Cao** (tên app/website có thể gợi ý chủ đề riêng tư) |
-| Cloud — push và preference | UnifiedPush endpoint, khóa công khai Web Push, quiet hours, loại thông báo bật/tắt, log gửi | Mobile/desktop | Gửi đúng thông báo, tôn trọng quiet hours | SQLite (`PushRegistrations`, `NotificationPreferences`, `Notifications`) | Theo thiết bị; log 30 ngày | Backend, app phụ huynh | UnifiedPush/ntfy | Trung bình |
+| Cloud — cảnh báo | loại `attention_alert`/`protection_off`/`security_alert`/`blocked_attempt`/`activity_alert`, thời điểm, thời lượng, lý do, ngày địa phương | Desktop (sự kiện) | Push và danh sách cảnh báo | SQLite (`SyncEvents`, `Notifications`) | Sync event 7 ngày; notification 30 ngày | Backend, app phụ huynh | Mặc định không chia sẻ bên thứ ba (WSS trực tiếp); nếu dùng fallback Web Push thì UnifiedPush/ntfy nhận metadata + payload mã hóa `{type,date,notificationId}` | Trung bình |
+| Cloud — hoạt động phiên (công tắc riêng, bật mặc định khi ghép nối) | tên ứng dụng/website đã làm sạch, số giây, phân loại, ngày/thời gian phiên, trạng thái/nguồn phiên, cờ truncated | Desktop (tổng hợp từ `ActivitySamples`) | Báo cáo hoạt động trên điện thoại và cảnh báo hoạt động mới | SQLite (`SyncEvents`, `SessionReports`, `SessionReportActivities`, `Notifications`) | Sync event 7 ngày; báo cáo 30 ngày; notification 30 ngày | Backend, app phụ huynh đã ghép nối | Mặc định không chia sẻ bên thứ ba (WSS trực tiếp); nếu dùng fallback Web Push thì UnifiedPush/ntfy chỉ nhận payload mã hóa câu chung | **Cao** (tên app/website có thể gợi ý chủ đề riêng tư) |
+| Cloud — push WSS và preference (kèm fallback Web Push) | kết nối WSS trong RAM (xác thực `efm_`, IP kết nối, heartbeat); nếu dùng fallback thì lưu thêm UnifiedPush endpoint + khóa công khai Web Push; quiet hours, loại thông báo bật/tắt, log gửi | Mobile/desktop | Đẩy thông báo kịp thời, tôn trọng quiet hours | RAM server (phiên WSS) + SQLite (`PushRegistrations`, `NotificationPreferences`, `Notifications`) | Phiên WSS chỉ trong RAM khi đang kết nối; registration theo thiết bị; log 30 ngày | Backend, app phụ huynh | Không (WSS) / UnifiedPush distributor khi bật fallback | Trung bình |
 | Cloud — điều khiển bảo vệ từ xa và trạng thái | `kind` (`enable_protection`/`disable_protection`), `targetDeviceId`, `requestedByDeviceId`, timestamps tạo/giao/hoàn tất/hết hạn 5 phút, mã kết quả; trạng thái bảo vệ `enabled`, `source`, `scheduleOverrideUntilUtc`, `changedAtUtc` | App phụ huynh (lệnh) và desktop (trạng thái + kết quả) | Bật/tắt bảo vệ từ xa không cần gửi PIN, đồng bộ trạng thái lên điện thoại | SQLite cloud (`Commands`, `DeviceProtectionStates`) và SQLite cục bộ (`CloudExecutedCommands`) | Lệnh 30 ngày; trạng thái theo vòng đời thiết bị/gia đình | Backend, desktop và app phụ huynh cùng gia đình | Không | Trung bình (chỉ metadata điều khiển, không chứa PIN hay sinh trắc học) |
 | Cloud — audit | actor, action, thời điểm, metadata không chứa token/PIN | Backend | Truy vết ghép nối/thu hồi/xóa/lệnh điều khiển từ xa | SQLite (`CloudAuditLogs`) | 365 ngày | Backend/điều tra | Không | Thấp–trung bình |
 
@@ -191,7 +192,7 @@ Thang điểm: Khả năng (L) và Tác động (I) 1–5; mức = L×I (1–6 t
 | R15 | Mất file khóa/đổi máy làm dữ liệu không thể khôi phục | 2 | 2 | 4 | Khóa DPAPI gắn máy; fail-closed, không tự tạo khóa đè DB; hướng dẫn giữ `edufocus.key` cùng backup và khôi phục trên cùng máy trong thông báo/SECURITY/schema §18 | Thấp — ảnh hưởng tính sẵn sàng, không rò dữ liệu |
 | R17 | Lộ token cloud hoặc endpoint/khóa push | 2 | 5 | 10 | Token đục + hash phía server, so sánh constant-time, không log; endpoint allowlist; scope tối thiểu; thu hồi/xoay vòng; rate limit; audit bất thường | Trung bình — cần thu hồi kịp thời |
 | R18 | Backend/VPS bị xâm nhập | 2 | 5 | 10 | Không có dữ liệu thô/URL/camera; SQLite không public; TLS; VAPID private key ngoài repo/image; backup/restore; audit; self-host được | Trung bình |
-| R19 | Distributor UnifiedPush/ntfy xử lý dữ liệu ngoài Việt Nam | 3 | 3 | 9 | Payload mã hóa Web Push, chỉ metadata giao nhận; nêu rõ trong privacy notice/DPIA; cho phép self-host ntfy; đánh giá chuyển dữ liệu xuyên biên giới nếu dùng dịch vụ bên thứ ba | Trung bình — phụ thuộc tư vấn pháp lý |
+| R19 | Distributor UnifiedPush/ntfy xử lý metadata giao nhận ngoài Việt Nam (khi bật kênh dự phòng Web Push) | 2 | 3 | 6 | Mặc định dùng WSS trực tiếp tới backend (`Push__WebSocketEnabled=true`), không đi qua bên thứ ba; khi bật fallback Web Push thì payload mã hóa RFC8291 chỉ gồm 3 khóa tối thiểu, cho phép self-host ntfy, nêu rõ trong privacy notice/DPIA | Thấp–trung bình — chỉ phát sinh nếu bật fallback qua dịch vụ bên thứ ba |
 | R20 | Lạm dụng ingest/DoS hoặc spam thông báo | 3 | 3 | 9 | Batch ≤ 50/64 KB, rate limit theo token/IP, dedupe và quiet hours, cảnh báo bất thường; tắt thông báo không ảnh hưởng bảo vệ cục bộ | Thấp–trung bình |
 | R21 | Phụ huynh hiểu nhầm thông báo là bằng chứng tuyệt đối | 3 | 3 | 9 | Nội dung "ước lượng", hiển thị coverage/độ tin cậy, không kết luận thay phụ huynh | Trung bình |
 | R22 | Tên ứng dụng/website trong report cloud tiết lộ chủ đề riêng tư của trẻ | 3 | 4 | 12 | Công tắc riêng bật mặc định khi ghép nối và có thể tắt; chỉ gửi tên đã làm sạch/truncate, không URL/title; lưu 30 ngày; xóa từng report/gia đình; push chỉ có câu chung; nêu rõ trong privacy notice/DPIA | Trung bình — phụ thuộc lựa chọn của phụ huynh |
@@ -301,9 +302,11 @@ xóa dữ liệu cloud — UI phải phân biệt rõ hai thao tác.
 
 EduFocus xử lý dữ liệu nhạy cảm của trẻ nhưng áp dụng kiến trúc local-first, không lưu frame/video,
 không nhận diện danh tính, không upload mặc định, có retention/xóa và ACL. Cloud relay tùy chọn gửi
-sự kiện tổng hợp; tên ứng dụng/website rời máy mặc định sau khi ghép nối (có thể tắt), có
-token hash/thu hồi và xóa cascade, nhưng thêm phụ thuộc distributor
-UnifiedPush/ntfy và bề mặt tấn công backend — hai điểm này cần được tư vấn pháp lý và kiểm thử bảo mật
+tám loại sự kiện tổng hợp và hỗ trợ bật/tắt bảo vệ từ xa có TTL 5 phút (xác thực sinh trắc học cục bộ
+khi tắt, không truyền PIN); tên ứng dụng/website rời máy mặc định sau khi ghép nối (có thể tắt), thông
+báo đẩy mặc định đi qua WSS trực tiếp tới backend (không qua bên thứ ba, chỉ dùng UnifiedPush/ntfy khi
+bật fallback), có token hash/thu hồi và xóa cascade — bề mặt backend cùng trường hợp bật fallback xuyên
+biên giới cần được tư vấn pháp lý và kiểm thử bảo mật xác nhận trước khi phát hành thương mại.
 xác nhận trước phát hành. Các rủi ro chính còn lại liên quan tới môi trường gia đình (tài khoản Windows
 dùng chung, CSV do phụ huynh chia sẻ), đồng thuận trong gia đình, tên app/website trong báo cáo
 hoạt động và xử lý xuyên biên giới qua distributor; các biện pháp giảm thiểu đã được ghi trong

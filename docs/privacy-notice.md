@@ -23,8 +23,10 @@ tắt **Chia sẻ hoạt động theo phiên** bất kỳ lúc nào.
 - **Không lưu ảnh, video, âm thanh hoặc khung hình webcam.** Khung hình camera chỉ tồn tại trong
   bộ nhớ trong thời gian ngắn để ước lượng trạng thái tập trung rồi bị xóa.
 - **Không nhận diện danh tính, không phân tích cảm xúc, không tạo dữ liệu sinh trắc học.**
-- **Không telemetry, không quảng cáo, không bán dữ liệu.** Khi cloud bật, distributor UnifiedPush
-  (ví dụ ntfy) chỉ nhận endpoint, metadata giao nhận và payload đã mã hóa (mục 7.1).
+- **Không telemetry, không quảng cáo, không bán dữ liệu.** Khi cloud bật, thông báo đẩy mặc định đi
+  trực tiếp từ backend tới ứng dụng phụ huynh qua kết nối **WebSocket bảo mật (`WSS /v1/push/stream`)**
+  không qua bên thứ ba; chỉ khi dùng kênh dự phòng **UnifiedPush/Web Push** (ví dụ ntfy), distributor đã
+  chọn mới nhận endpoint, metadata giao nhận và payload đã mã hóa (mục 7.1).
 - Kiểm tra cập nhật mặc định **tắt**; khi phụ huynh bật, ứng dụng chỉ gọi GitHub Releases API và
   GitHub có thể thấy địa chỉ IP của máy.
 - Để hiển thị trang chặn trên cả trang HTTPS, khi bảo vệ đang bật EduFocus cài một **chứng chỉ gốc
@@ -96,7 +98,9 @@ tại khi phụ huynh chủ động bật:
   bảo vệ hiện tại, nguồn `none`/`manual`/`schedule`/`remote`, thời điểm tạm hoãn lịch và thời điểm thay đổi),
   metadata lệnh điều khiển bảo vệ từ xa (`enable_protection` / `disable_protection`, mã định danh thiết bị
   yêu cầu và thiết bị đích, thời điểm tạo/giao/hoàn tất/hết hạn 5 phút và mã kết quả), tên thiết bị, nền tảng,
-  UnifiedPush endpoint và khóa công khai Web Push, token truy cập cloud (server chỉ lưu hash),
+  kết nối thông báo đẩy trực tiếp WSS (xác thực bằng token `efm_`, metadata kết nối/IP trên máy chủ cloud và
+  nhịp tim `heartbeat`), cùng UnifiedPush endpoint và khóa công khai Web Push (chỉ khi bật kênh dự phòng),
+  token truy cập cloud (server chỉ lưu hash),
   preference thông báo và log thông báo đã phát. Hai loại `activity_*` được gửi mặc định sau khi ghép
   nối; phụ huynh có thể tắt **Chia sẻ hoạt động theo phiên** bất kỳ lúc nào. Khi tắt bảo vệ từ xa trên điện
   thoại, bước xác thực sinh trắc học hoặc khóa màn hình do hệ điều hành Android xử lý cục bộ trên điện thoại;
@@ -140,9 +144,10 @@ dữ liệu cá nhân (DPIA) được lập riêng và phải được tư vấn
 thương mại.
 
 Cloud relay là **tùy chọn và dựa trên sự đồng ý riêng** của phụ huynh tại thời điểm ghép nối; phụ
-huynh có thể rút lại bất kỳ lúc nào (mục 9). Vì distributor UnifiedPush/ntfy có thể do bên thứ ba
-vận hành, việc bật thông báo đẩy có thể liên quan đến xử lý dữ liệu ngoài thiết bị; đánh giá chi tiết
-và biện pháp bảo vệ nằm trong [dpia.md](./dpia.md).
+huynh có thể rút lại bất kỳ lúc nào (mục 9). Mặc định thông báo đẩy đi trực tiếp qua kết nối WSS tới
+chính backend cloud đã chọn; trường hợp bật kênh dự phòng UnifiedPush/ntfy do bên thứ ba vận hành, việc
+gửi thông báo đẩy có thể liên quan đến xử lý metadata giao nhận ngoài thiết bị; đánh giá chi tiết và biện
+pháp bảo vệ nằm trong [dpia.md](./dpia.md).
 
 ## 6. Lưu trữ và bảo vệ
 
@@ -182,11 +187,15 @@ và biện pháp bảo vệ nằm trong [dpia.md](./dpia.md).
 - Token truy cập cloud (`efd_` cho desktop, `efm_` cho mobile) là chuỗi ngẫu nhiên 32 byte; server chỉ
   lưu SHA-256, có scope tối thiểu và có thể thu hồi/xoay vòng. Token lưu trên desktop được DPAPI bảo
   vệ; trên Android lưu trong secure storage của hệ điều hành. Token không bao giờ được ghi log.
-- Endpoint UnifiedPush và khóa công khai Web Push (`p256dh`, `auth`) của điện thoại được lưu để gửi
-  thông báo; dữ liệu này không chứa nội dung học tập và bị vô hiệu khi phụ huynh xóa thiết bị/gia đình
-  hoặc khi distributor báo endpoint không còn hợp lệ.
-- Nội dung push được mã hóa Web Push (RFC8291) và chỉ gồm mã loại, ngày và mã thông báo; app mobile
-  tự dựng câu tiếng Việt chung. Chi tiết học tập chỉ được tải qua API khi phụ huynh mở app.
+- Thông báo đẩy mặc định được gửi trực tiếp qua kết nối **WebSocket bảo mật (`WSS /v1/push/stream`)** từ
+  backend tới foreground service trên điện thoại phụ huynh (xác thực bằng header `Authorization: Bearer efm_...`,
+  không lưu thêm định danh bên thứ ba). Chỉ khi dùng kênh dự phòng **UnifiedPush/Web Push**, endpoint
+  UnifiedPush và khóa công khai Web Push (`p256dh`, `auth`) của điện thoại mới được lưu để gửi thông báo;
+  dữ liệu này không chứa nội dung học tập và bị vô hiệu khi phụ huynh xóa thiết bị/gia đình hoặc khi
+  distributor báo endpoint không còn hợp lệ.
+- Nội dung push trên cả hai kênh (qua TLS trên WSS hoặc mã hóa thêm RFC8291 trên Web Push) chỉ gồm đúng ba
+  trường `{ type, date, notificationId }` (cùng gói `heartbeat` rỗng định kỳ trên WSS để giữ kết nối); app
+  mobile tự dựng câu tiếng Việt chung. Chi tiết học tập chỉ được tải qua API khi phụ huynh mở app.
 - Backend ghi audit thao tác ghép nối/thu hồi/xóa và vòng đời lệnh bật/tắt bảo vệ từ xa (`CommandCreated`,
   `CommandDelivered`, `CommandCompleted`, `CommandExpired`) nhưng không lưu PIN, mã khôi phục, dữ liệu sinh
   trắc học, token thô hay nội dung học tập chi tiết. Lệnh từ xa có thời hạn tối đa **5 phút**, không bao giờ
@@ -208,21 +217,29 @@ và biện pháp bảo vệ nằm trong [dpia.md](./dpia.md).
 - Chứng chỉ cho trang chặn HTTPS được ký bởi CA cục bộ trên máy; EduFocus không liên hệ CA/OCSP/CRL
   bên ngoài và không gửi tên miền bị chặn đi đâu để cấp chứng chỉ.
 
-### 7.1. Cloud relay và UnifiedPush/ntfy (tùy chọn)
+### 7.1. Cloud relay, kênh đẩy WSS trực tiếp và dự phòng UnifiedPush/ntfy (tùy chọn)
 
 - Khi phụ huynh bật cloud, dữ liệu ở mục 6.1 được gửi qua HTTPS tới backend EduFocus. Nhà phát triển
-  không dùng dữ liệu này cho quảng cáo, huấn luyện mô hình hay mục đích khác ngoài vận hành thông báo
-  và báo cáo tóm tắt cho chính gia đình.
-- Backend dùng **Web Push (RFC8030)** qua distributor UnifiedPush, ví dụ ntfy. Distributor/ntfy xử lý
-  endpoint thiết bị, địa chỉ IP và metadata giao nhận; nội dung message được mã hóa RFC8291 bằng khóa
-  do app tạo, chỉ gồm mã loại, ngày và mã thông báo, không chứa chi tiết học tập. Tùy distributor, dữ
-  liệu có thể được xử lý ngoài Việt Nam; phụ huynh có thể chọn self-host ntfy.
+  không dùng dữ liệu này cho quảng cáo, huấn luyện mô hình hay mục đích khác ngoài vận hành thông báo,
+  điều khiển bảo vệ từ xa và báo cáo tóm tắt cho chính gia đình.
+- **Kênh đẩy mặc định (WSS trực tiếp):** ứng dụng phụ huynh duy trì kết nối `wss://<cloud>/v1/push/stream`
+  trực tiếp tới chính máy chủ Cloud Relay đã ghép nối (mã hóa TLS, xác thực bằng token thiết bị `efm_`).
+  Trên kênh này **không có dịch vụ phân phối bên thứ ba nào tham gia**; chỉ máy chủ Cloud Relay thấy địa
+  chỉ IP/metadata kết nối TCP/TLS tiêu chuẩn và trao đổi gói heartbeat định kỳ cùng payload thông báo tối
+  thiểu `{ type, date, notificationId }`.
+- **Kênh dự phòng tùy chọn (Web Push / UnifiedPush):** khi máy chủ tắt WSS hoặc bật thêm Web Push
+  (`Push__Enabled=true`) và điện thoại có cài distributor UnifiedPush (ví dụ ntfy), backend gửi **Web Push
+  (RFC8030)** qua distributor đó. Distributor/ntfy xử lý endpoint thiết bị, địa chỉ IP và metadata giao
+  nhận; nội dung message được mã hóa đầu-cuối RFC8291 bằng khóa do app tạo, chỉ gồm `{ type, date, notificationId }`,
+  không chứa chi tiết học tập. Tùy distributor, metadata giao nhận có thể được xử lý ngoài Việt Nam; phụ
+  huynh có thể giữ chế độ WSS mặc định hoặc tự host ntfy.
 - Không có nhà cung cấp quảng cáo, analytics hay dịch vụ bên thứ ba nào khác tham gia khi cloud bật.
-- Nếu phụ huynh tự host backend hoặc ntfy, dữ liệu cloud/push nằm trên hạ tầng do phụ huynh/tổ chức
-  chọn; nhà phát triển không có quyền truy cập.
+- Nếu phụ huynh tự host backend (và ntfy nếu dùng fallback), toàn bộ dữ liệu cloud/push nằm trên hạ tầng do
+  phụ huynh/tổ chức chọn; nhà phát triển không có quyền truy cập.
 - Phụ huynh có thể ngắt kết nối hoặc xóa dữ liệu cloud bất kỳ lúc nào (mục 9–10).
-- **Giới hạn đã biết:** push phụ thuộc distributor UnifiedPush (ví dụ ntfy) và kết nối Web Push; độ
-  trễ do mạng và chính sách tiết kiệm pin của Android. App mobile xem dữ liệu desktop đã đồng bộ,
+- **Giới hạn đã biết:** kênh WSS trực tiếp cần Android giữ foreground service (chính sách tiết kiệm pin của
+  một số hãng điện thoại có thể tạm dừng service cho tới khi mở lại ứng dụng); kênh dự phòng Web Push phụ
+  thuộc thêm distributor UnifiedPush đã chọn; độ trễ phụ thuộc mạng di động. App mobile xem dữ liệu desktop đã đồng bộ,
   gồm trạng thái bảo vệ và báo cáo hoạt động phiên khi chia sẻ hoạt động đang bật (mặc định sau khi ghép nối); không có
   URL hay tiêu đề cửa sổ, và chỉ hỗ trợ bật/tắt bảo vệ từ xa với hạn hiệu lực 5 phút (yêu cầu sinh trắc học hoặc khóa màn hình điện thoại khi tắt; không sửa blocklist, không xem màn hình). Gỡ ứng dụng không tự xóa dữ liệu
   cloud; phụ huynh phải dùng "Xóa dữ liệu trên cloud" trên app mobile.
@@ -314,8 +331,9 @@ bản và hiển thị lại trong onboarding/bản phát hành tương ứng. B
 UnifiedPush/ntfy; bản 2.2 (2026-12-07) bổ sung chia sẻ hoạt động theo phiên như một lựa chọn riêng,
 mặc định tắt; bản 2.3 (2026-12-07) chuyển chia sẻ hoạt động theo phiên sang bật mặc định khi ghép
 nối và phụ huynh có thể tắt bất kỳ lúc nào; bản 2.4 (2026-12-11) bổ sung đồng bộ trạng thái bảo vệ
-(`protection_state`) và điều khiển bật/tắt bảo vệ từ xa có TTL 5 phút (yêu cầu xác thực sinh trắc học/khóa
-màn hình cục bộ khi tắt, không gửi hay lưu PIN trên cloud). Phụ huynh phải xác nhận lại thông báo trước khi bật
+(`protection_state`), điều khiển bật/tắt bảo vệ từ xa có TTL 5 phút (yêu cầu xác thực sinh trắc học/khóa
+màn hình cục bộ khi tắt, không gửi hay lưu PIN trên cloud) và mô tả rõ kênh thông báo đẩy trực tiếp WSS
+(`wss://<cloud>/v1/push/stream`) làm kênh chính bên cạnh dự phòng UnifiedPush/Web Push. Phụ huynh phải xác nhận lại thông báo trước khi bật
 cloud lần đầu. Bản đang áp dụng được cài kèm tại `docs/privacy-notice.md` trong thư mục cài đặt
 và trong ứng dụng tại mục "Thông báo quyền riêng tư".
 

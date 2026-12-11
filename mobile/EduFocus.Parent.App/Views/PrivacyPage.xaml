@@ -86,7 +86,7 @@
                                Style="{StaticResource SectionLabel}" VerticalOptions="Center" />
                     </Grid>
                     <Label Style="{StaticResource BodyLabel}"
-                           Text="Chỉ các sự kiện tổng hợp: thời lượng tập trung/xao nhãng/vắng mặt, số lần cố truy cập bị chặn và tóm tắt báo cáo theo ngày. Không có URL, tiêu đề cửa sổ, tên ứng dụng, hình ảnh hay dữ liệu sinh trắc học." />
+                           Text="Các sự kiện tổng hợp theo ngày (thời lượng học, ước lượng tập trung/xao nhãng/vắng mặt, số lần bị chặn), trạng thái bảo vệ hiện tại và — khi bật Chia sẻ hoạt động theo phiên (mặc định khi ghép nối, có thể tắt trong Parent Mode) — tên ứng dụng/trang web đã làm sạch kèm thời lượng. Không có URL đầy đủ, tiêu đề cửa sổ, nội dung trang, hình ảnh camera, mã PIN hay dữ liệu sinh trắc học." />
                 </VerticalStackLayout>
             </Border>
 
@@ -107,7 +107,7 @@
                                Style="{StaticResource SectionLabel}" VerticalOptions="Center" />
                     </Grid>
                     <Label Style="{StaticResource BodyLabel}"
-                           Text="Thông báo được vận chuyển qua ứng dụng phân phối UnifiedPush (ví dụ ntfy) do phụ huynh chọn; payload được mã hóa và chỉ gồm loại sự kiện cùng ngày, không chứa chi tiết học tập. Không có quảng cáo, telemetry hay bán dữ liệu." />
+                           Text="Mặc định thông báo đẩy đi trực tiếp từ máy chủ Cloud Relay đã ghép nối tới ứng dụng qua kết nối WebSocket bảo mật (WSS /v1/push/stream), không qua dịch vụ bên thứ ba. Khi máy chủ dùng kênh dự phòng UnifiedPush/Web Push (ví dụ ntfy), payload được mã hóa đầu-cuối RFC8291. Trên cả hai kênh, gói đẩy chỉ gồm loại sự kiện, ngày và mã thông báo — không chứa chi tiết học tập, không quảng cáo, không telemetry và không bán dữ liệu." />
                 </VerticalStackLayout>
             </Border>
 
@@ -128,7 +128,7 @@
                                Style="{StaticResource SectionLabel}" VerticalOptions="Center" />
                     </Grid>
                     <Label Style="{StaticResource BodyLabel}"
-                           Text="Dữ liệu cloud được giữ 24 giờ đến 365 ngày tùy loại. Phụ huynh có thể ngắt kết nối và xóa dữ liệu cloud trong Parent Mode của máy tính. Ngắt kết nối trên điện thoại cũng xóa mã truy cập khỏi thiết bị." />
+                           Text="Dữ liệu cloud được giữ 24 giờ đến 365 ngày tùy loại (lệnh điều khiển từ xa và báo cáo phiên giữ tối đa 30 ngày). Phụ huynh có thể xóa từng báo cáo phiên hoặc xóa toàn bộ dữ liệu gia đình ngay trong mục Cài đặt của ứng dụng này (xác nhận XÓA), hoặc ngắt kết nối trong Parent Mode trên máy tính." />
                 </VerticalStackLayout>
             </Border>
 
