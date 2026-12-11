@@ -223,8 +223,7 @@ const REPO_URL = 'https://github.com/Cong-ty-TNNH-Q-Tech/EduFocus';
 
 export const LANDING_CONTENT: Record<Locale, LandingLocaleContent> = {
   vi: {
-    metaTitle:
-      'EduFocus — Dự án Khoa học Kỹ thuật & Công nghệ Giáo dục | Đồng hành học tập tập trung trên Windows',
+    metaTitle: 'EduFocus — Dự án Khoa học Kỹ thuật & Công nghệ Giáo dục',
     skipLink: 'Chuyển tới nội dung chính',
     nav: {
       projectBadge: 'Dự án KHKT · MIT',
@@ -829,8 +828,7 @@ export const LANDING_CONTENT: Record<Locale, LandingLocaleContent> = {
     },
   },
   en: {
-    metaTitle:
-      'EduFocus — Science & Educational Technology Project | Responsible Study Focus for Windows',
+    metaTitle: 'EduFocus — Science & Educational Technology Research Project',
     skipLink: 'Skip to main content',
     nav: {
       projectBadge: 'STEM Research · MIT',

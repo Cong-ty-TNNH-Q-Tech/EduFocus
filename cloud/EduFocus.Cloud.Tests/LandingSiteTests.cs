@@ -8,17 +8,26 @@ public sealed class LandingSiteTests
 {
     private static readonly string CloudRoot = ResolveCloudDirectory();
     private static readonly string LandingRoot = Path.Combine(CloudRoot, "landing");
-    private static readonly string SiteRoot = Path.Combine(LandingRoot, "site");
+    private static readonly string PublicRoot = Path.Combine(LandingRoot, "public");
+    private static readonly string DistRoot = Path.Combine(LandingRoot, "dist");
 
     [Fact]
-    public void Landing_site_contains_required_static_files_manifests_and_valid_1200x630_og_png()
+    public void Landing_project_uses_react_and_tailwind_with_required_public_assets_and_valid_1200x630_og_png()
     {
-        var requiredFiles = new[]
+        var packageJsonPath = Path.Combine(LandingRoot, "package.json");
+        Assert.True(File.Exists(packageJsonPath), $"Expected React landing package.json at '{packageJsonPath}'.");
+
+        using (var pkg = JsonDocument.Parse(File.ReadAllText(packageJsonPath)))
         {
-            "index.html",
-            Path.Combine("en", "index.html"),
-            Path.Combine("assets", "styles.css"),
-            Path.Combine("assets", "app.js"),
+            var deps = pkg.RootElement.GetProperty("dependencies");
+            var devDeps = pkg.RootElement.GetProperty("devDependencies");
+            Assert.True(deps.TryGetProperty("react", out _), "Expected react in dependencies.");
+            Assert.True(deps.TryGetProperty("react-dom", out _), "Expected react-dom in dependencies.");
+            Assert.True(devDeps.TryGetProperty("tailwindcss", out _), "Expected tailwindcss in devDependencies.");
+        }
+
+        var requiredPublicFiles = new[]
+        {
             Path.Combine("assets", "favicon.svg"),
             Path.Combine("assets", "og-card.png"),
             "site.webmanifest",
@@ -27,28 +36,38 @@ public sealed class LandingSiteTests
             "sitemap.xml",
         };
 
-        foreach (var relative in requiredFiles)
+        foreach (var relative in requiredPublicFiles)
         {
-            var fullPath = Path.Combine(SiteRoot, relative);
-            Assert.True(File.Exists(fullPath), $"Expected static landing asset '{relative}' at '{fullPath}'.");
+            var fullPath = Path.Combine(PublicRoot, relative);
+            Assert.True(File.Exists(fullPath), $"Expected public landing asset '{relative}' at '{fullPath}'.");
         }
 
-        using (var viManifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(SiteRoot, "site.webmanifest"))))
+        using (var viManifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(PublicRoot, "site.webmanifest"))))
         {
             Assert.Equal("vi", viManifest.RootElement.GetProperty("lang").GetString());
             Assert.Equal("/", viManifest.RootElement.GetProperty("start_url").GetString());
+            Assert.DoesNotContain("thanhtrung", viManifest.RootElement.GetRawText(), StringComparison.OrdinalIgnoreCase);
         }
 
-        using (var enManifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(SiteRoot, "en", "site.webmanifest"))))
+        using (var enManifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(PublicRoot, "en", "site.webmanifest"))))
         {
             Assert.Equal("en", enManifest.RootElement.GetProperty("lang").GetString());
             Assert.Equal("/en/", enManifest.RootElement.GetProperty("start_url").GetString());
+            Assert.DoesNotContain("thanhtrung", enManifest.RootElement.GetRawText(), StringComparison.OrdinalIgnoreCase);
         }
 
-        var css = File.ReadAllText(Path.Combine(SiteRoot, "assets", "styles.css"));
-        Assert.Contains("scroll-padding-top:", css, StringComparison.Ordinal);
+        var cssSource = File.ReadAllText(Path.Combine(LandingRoot, "src", "styles", "index.css"));
+        Assert.Contains("scroll-padding-top:", cssSource, StringComparison.Ordinal);
+        Assert.Contains("@import \"tailwindcss\";", cssSource, StringComparison.Ordinal);
 
-        var pngBytes = File.ReadAllBytes(Path.Combine(SiteRoot, "assets", "og-card.png"));
+        if (IsCiEnvironment() || Directory.Exists(DistRoot))
+        {
+            Assert.True(File.Exists(Path.Combine(DistRoot, "index.html")), "Expected built dist/index.html.");
+            Assert.True(File.Exists(Path.Combine(DistRoot, "en", "index.html")), "Expected built dist/en/index.html.");
+            Assert.True(File.Exists(Path.Combine(DistRoot, "assets", "styles.css")), "Expected built dist/assets/styles.css.");
+        }
+
+        var pngBytes = File.ReadAllBytes(Path.Combine(PublicRoot, "assets", "og-card.png"));
         Assert.True(pngBytes.Length > 1024, "OG image PNG should not be empty.");
         Assert.Equal(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }, pngBytes[..8]);
 
@@ -66,22 +85,37 @@ public sealed class LandingSiteTests
         string expectedLang,
         string expectedManifestHref)
     {
-        var htmlPath = Path.Combine(SiteRoot, relativeHtmlPath.Replace('/', Path.DirectorySeparatorChar));
+        var normalizedRelative = relativeHtmlPath.Replace('/', Path.DirectorySeparatorChar);
+        var distHtmlPath = Path.Combine(DistRoot, normalizedRelative);
+        var useDist = File.Exists(distHtmlPath);
+        if (IsCiEnvironment())
+        {
+            Assert.True(useDist, $"Expected pre-rendered HTML in CI at '{distHtmlPath}'.");
+        }
+
+        var htmlPath = useDist ? distHtmlPath : Path.Combine(LandingRoot, normalizedRelative);
         Assert.True(File.Exists(htmlPath), $"Missing HTML file: {htmlPath}");
         var html = File.ReadAllText(htmlPath);
 
         Assert.Contains($"<html lang=\"{expectedLang}\"", html, StringComparison.Ordinal);
-        Assert.Contains("href=\"#main-content\"", html, StringComparison.Ordinal);
-        Assert.Contains("id=\"main-content\"", html, StringComparison.Ordinal);
         Assert.Contains($"rel=\"manifest\" href=\"{expectedManifestHref}\"", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("thanhtrung", html, StringComparison.OrdinalIgnoreCase);
 
-        // Strict CSP (style-src 'self'; script-src 'self'): zero inline style="" attributes or executable inline scripts.
+        // Strict CSP (style-src 'self'; script-src 'self'): zero inline style="" attributes.
         Assert.DoesNotMatch("\\sstyle\\s*=", html);
-        Assert.Contains("/assets/styles.css?v=", html, StringComparison.Ordinal);
-        Assert.Contains("/assets/app.js?v=", html, StringComparison.Ordinal);
 
-        var h1Matches = Regex.Matches(html, "<h1\\b", RegexOptions.IgnoreCase);
-        Assert.Single(h1Matches);
+        if (useDist)
+        {
+            Assert.Contains("href=\"#main-content\"", html, StringComparison.Ordinal);
+            Assert.Contains("id=\"main-content\"", html, StringComparison.Ordinal);
+            Assert.Contains("/assets/styles.css", html, StringComparison.Ordinal);
+            Assert.Contains("rel=\"canonical\"", html, StringComparison.Ordinal);
+            Assert.Contains("hreflang=\"vi\"", html, StringComparison.Ordinal);
+            Assert.Contains("hreflang=\"en\"", html, StringComparison.Ordinal);
+
+            var h1Matches = Regex.Matches(html, "<h1\\b", RegexOptions.IgnoreCase);
+            Assert.Single(h1Matches);
+        }
 
         Assert.Matches("<title>[^<]{25,80}</title>", html);
         Assert.Contains("name=\"description\"", html, StringComparison.Ordinal);
@@ -89,18 +123,13 @@ public sealed class LandingSiteTests
         Assert.Contains("property=\"og:description\"", html, StringComparison.Ordinal);
         Assert.Contains("property=\"og:image\"", html, StringComparison.Ordinal);
         Assert.Contains("og-card.png", html, StringComparison.Ordinal);
-        Assert.Contains("rel=\"canonical\"", html, StringComparison.Ordinal);
-        Assert.Contains("hreflang=\"vi\"", html, StringComparison.Ordinal);
-        Assert.Contains("hreflang=\"en\"", html, StringComparison.Ordinal);
 
-        // Every <img> tag must carry a non-empty alt attribute.
         var imgTags = Regex.Matches(html, "<img\\b[^>]*>", RegexOptions.IgnoreCase);
         foreach (Match img in imgTags)
         {
             Assert.Matches("\\balt=\"[^\"]+\"", img.Value);
         }
 
-        // Structured data blocks must parse cleanly as JSON.
         var jsonLdBlocks = Regex.Matches(
             html,
             "<script\\s+type=\"application/ld\\+json\"\\s*>(?<json>[\\s\\S]*?)</script>",
@@ -124,21 +153,33 @@ public sealed class LandingSiteTests
     }
 
     [Fact]
-    public void Vietnamese_content_accurately_reflects_product_scope_privacy_and_synthetic_mockup_disclaimer()
+    public void Vietnamese_content_features_two_student_authors_competition_scope_and_privacy_disclosures()
     {
-        var html = File.ReadAllText(Path.Combine(SiteRoot, "index.html"));
+        var distViPath = Path.Combine(DistRoot, "index.html");
+        var contentSource = File.Exists(distViPath)
+            ? File.ReadAllText(distViPath)
+            : File.ReadAllText(Path.Combine(LandingRoot, "src", "data", "landingContent.ts"));
 
-        Assert.Contains("SQLCipher", html, StringComparison.Ordinal);
-        Assert.Contains("Local-first", html, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("WSS", html, StringComparison.Ordinal);
-        Assert.Contains("Windows 11", html, StringComparison.Ordinal);
-        Assert.Contains("MIT", html, StringComparison.Ordinal);
-        Assert.Contains("github.com/Cong-ty-TNNH-Q-Tech/EduFocus", html, StringComparison.Ordinal);
-        Assert.Contains("privacy-notice.md", html, StringComparison.Ordinal);
-        Assert.Contains("THIRD-PARTY-NOTICES.md", html, StringComparison.Ordinal);
-        Assert.Contains("ước lượng", html, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("best-effort", html, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("dữ liệu mẫu", html, StringComparison.OrdinalIgnoreCase);
+        // Must feature the two student authors and never include legacy Thanhtrungdev branding.
+        Assert.Contains("Đào Duy Hưng", contentSource, StringComparison.Ordinal);
+        Assert.Contains("11B5", contentSource, StringComparison.Ordinal);
+        Assert.Contains("10/03/2010", contentSource, StringComparison.Ordinal);
+        Assert.Contains("Nguyễn Trường Giang", contentSource, StringComparison.Ordinal);
+        Assert.Contains("10C1", contentSource, StringComparison.Ordinal);
+        Assert.Contains("04/12/2011", contentSource, StringComparison.Ordinal);
+        Assert.DoesNotContain("thanhtrung", contentSource, StringComparison.OrdinalIgnoreCase);
+
+        Assert.Contains("SQLCipher", contentSource, StringComparison.Ordinal);
+        Assert.Contains("Local-first", contentSource, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("WSS", contentSource, StringComparison.Ordinal);
+        Assert.Contains("Windows 11", contentSource, StringComparison.Ordinal);
+        Assert.Contains("MIT", contentSource, StringComparison.Ordinal);
+        Assert.Contains("github.com/Cong-ty-TNNH-Q-Tech/EduFocus", contentSource, StringComparison.Ordinal);
+        Assert.Contains("privacy-notice.md", contentSource, StringComparison.Ordinal);
+        Assert.Contains("THIRD-PARTY-NOTICES.md", contentSource, StringComparison.Ordinal);
+        Assert.Contains("ước lượng", contentSource, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("best-effort", contentSource, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("dữ liệu mẫu", contentSource, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -178,6 +219,7 @@ public sealed class LandingSiteTests
         Assert.Contains("Content-Security-Policy", securityHeaders, StringComparison.Ordinal);
         Assert.Contains("style-src 'self'", securityHeaders, StringComparison.Ordinal);
         Assert.Contains("script-src 'self'", securityHeaders, StringComparison.Ordinal);
+        Assert.Contains("font-src 'self'", securityHeaders, StringComparison.Ordinal);
         Assert.DoesNotContain("unsafe-inline", securityHeaders, StringComparison.OrdinalIgnoreCase);
 
         var entrypoint = File.ReadAllText(Path.Combine(LandingRoot, "docker-entrypoint.sh"));
@@ -189,6 +231,9 @@ public sealed class LandingSiteTests
         Assert.Contains("JOBS_COMMAND_DAYS=30", envExample, StringComparison.Ordinal);
         Assert.Contains("RATE_LIMIT_COMMAND_CREATE_PER_HOUR=10", envExample, StringComparison.Ordinal);
     }
+
+    private static bool IsCiEnvironment() =>
+        string.Equals(Environment.GetEnvironmentVariable("GITHUB_ACTIONS"), "true", StringComparison.OrdinalIgnoreCase);
 
     private static string ResolveCloudDirectory()
     {
