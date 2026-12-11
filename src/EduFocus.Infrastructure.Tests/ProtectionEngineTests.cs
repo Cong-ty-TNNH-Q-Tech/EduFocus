@@ -313,6 +313,102 @@ public sealed class ProtectionEngineTests
         await act.Should().ThrowAsync<ProtectionEngineException>();
         _watcher.IsRunning.Should().BeFalse();
         _page.IsRunning.Should().BeFalse();
+        engine.IsActive.Should().BeTrue();
+        engine.IsPartiallyActive.Should().BeTrue();
+        engine.IsFullyActive.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Remove_cancelled_mid_teardown_preserves_partial_state_and_reconcile_repairs_stopped_components()
+    {
+        _rules.Rules.Add(Rule(RuleType.Domain, "chatgpt.com"));
+        _rules.Rules.Add(Rule(RuleType.App, "discord"));
+        _sessions.Active = NewSession();
+        await using var engine = CreateEngine();
+        await engine.ApplyAsync();
+
+        using var cts = new CancellationTokenSource();
+        _page.OnStop = () =>
+        {
+            cts.Cancel();
+            cts.Token.ThrowIfCancellationRequested();
+        };
+
+        var cancelRemove = () => engine.RemoveAsync(cts.Token);
+        await cancelRemove.Should().ThrowAsync<OperationCanceledException>();
+
+        // Watcher stopped and rules cleared, but hosts is still blocking -> active + partially active.
+        _watcher.IsRunning.Should().BeFalse();
+        _watcher.Blocked.Should().BeEmpty();
+        _page.Domains.Should().BeEmpty();
+        _hosts.Applied.Should().Equal("chatgpt.com");
+        engine.IsActive.Should().BeTrue();
+        engine.IsPartiallyActive.Should().BeTrue();
+        engine.IsFullyActive.Should().BeFalse();
+
+        // Reconcile(shouldBeActive: true) must repair stopped adapters and attempt queue rather than no-oping.
+        _page.OnStop = null;
+        var warnings = await engine.ReconcileAsync(shouldBeActive: true);
+        warnings.Should().BeEmpty();
+
+        engine.IsActive.Should().BeTrue();
+        engine.IsPartiallyActive.Should().BeFalse();
+        engine.IsFullyActive.Should().BeTrue();
+        _watcher.IsRunning.Should().BeTrue();
+        _watcher.Blocked.Should().Equal("discord");
+        _page.IsRunning.Should().BeTrue();
+        _page.Domains.Should().Equal("chatgpt.com");
+
+        _watcher.Raise("discord", processId: 9001);
+        var recorded = await _attempts.WaitForCountAsync(1);
+        recorded.Should().ContainSingle().Which.TargetValue.Should().Be("discord");
+    }
+
+    [Fact]
+    public async Task Remove_hosts_restore_failure_can_be_repaired_by_apply_and_then_cleanly_removed()
+    {
+        _rules.Rules.Add(Rule(RuleType.Domain, "chatgpt.com"));
+        _rules.Rules.Add(Rule(RuleType.App, "discord"));
+        _sessions.Active = NewSession();
+        _hosts.RestoreException = new IOException("locked");
+        await using var engine = CreateEngine();
+        await engine.ApplyAsync();
+
+        var failedRemove = () => engine.RemoveAsync();
+        await failedRemove.Should().ThrowAsync<ProtectionEngineException>();
+
+        engine.IsActive.Should().BeTrue();
+        engine.IsPartiallyActive.Should().BeTrue();
+        engine.IsFullyActive.Should().BeFalse();
+        _dnsPolicy.RestoreCalls.Should().Be(0);
+        _certificateAuthority.RemoveCalls.Should().Be(0);
+
+        // ApplyAsync repairs the stopped watcher, block page, and attempt writer without duplicating DNS/CA setup.
+        var repairWarnings = await engine.ApplyAsync();
+        repairWarnings.Should().BeEmpty();
+        engine.IsActive.Should().BeTrue();
+        engine.IsPartiallyActive.Should().BeFalse();
+        engine.IsFullyActive.Should().BeTrue();
+        _watcher.IsRunning.Should().BeTrue();
+        _watcher.Blocked.Should().Equal("discord");
+        _page.IsRunning.Should().BeTrue();
+        _page.Domains.Should().Equal("chatgpt.com");
+        _dnsPolicy.ApplyCalls.Should().Be(1);
+        _certificateAuthority.EnsureCalls.Should().Be(1);
+
+        _page.Raise("chatgpt.com");
+        var recorded = await _attempts.WaitForCountAsync(1);
+        recorded.Should().ContainSingle().Which.TargetValue.Should().Be("chatgpt.com");
+
+        // Once the file lock clears, RemoveAsync reaches terminal inactive state cleanly.
+        _hosts.RestoreException = null;
+        var removeWarnings = await engine.RemoveAsync();
+        removeWarnings.Should().BeEmpty();
+        engine.IsActive.Should().BeFalse();
+        engine.IsPartiallyActive.Should().BeFalse();
+        engine.IsFullyActive.Should().BeFalse();
+        _dnsPolicy.RestoreCalls.Should().Be(1);
+        _certificateAuthority.RemoveCalls.Should().Be(1);
     }
 
     [Fact]
@@ -935,6 +1031,8 @@ public sealed class ProtectionEngineTests
 
         public Exception? StopException { get; set; }
 
+        public Action? OnStop { get; set; }
+
         public bool IsRunning { get; private set; }
 
         public int Port => 80;
@@ -971,6 +1069,8 @@ public sealed class ProtectionEngineTests
             StopCalls++;
             Order.Add("page:stop");
 
+            OnStop?.Invoke();
+
             if (StopException is not null)
                 throw StopException;
 
@@ -997,6 +1097,8 @@ public sealed class ProtectionEngineTests
         public Exception? StartException { get; set; }
 
         public Exception? StopException { get; set; }
+
+        public Action? OnStop { get; set; }
 
         public bool IsRunning { get; private set; }
 

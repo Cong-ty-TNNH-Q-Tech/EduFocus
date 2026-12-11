@@ -818,6 +818,29 @@ public sealed class ProtectionServiceTests
             .Which.Status.Should().Be(StudySessionStatus.Aborted);
     }
 
+    [Fact]
+    public async Task Disable_rollback_reapply_failure_surfaces_degraded_status_for_partially_active_engine()
+    {
+        var harness = new ProtectionHarness();
+        harness.Session.Authenticate();
+        await harness.Service.EnableAsync();
+
+        harness.Engine.ThrowOnRemove = true;
+        harness.Engine.LeavePartiallyActiveOnRemoveFailure = true;
+        harness.Engine.ThrowOnApply = true;
+
+        var act = () => harness.Service.DisableAsync();
+        await act.Should().ThrowAsync<EduFocus.Ports.Protection.ProtectionEngineException>();
+
+        // Rollback attempted to re-apply the partially torn-down engine, and because re-apply
+        // failed, ProtectionStatus must report IsDegraded = true rather than hiding the failure (#176).
+        harness.Engine.ApplyCount.Should().Be(2);
+        var status = await harness.Service.GetStatusAsync();
+        status.IsEnabled.Should().BeTrue();
+        status.IsDegraded.Should().BeTrue();
+        status.DegradedReason.Should().NotBeNullOrWhiteSpace();
+    }
+
     private static async Task WaitUntilAsync(Func<bool> condition)
     {
         var deadline = DateTime.UtcNow.AddSeconds(5);

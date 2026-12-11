@@ -17,6 +17,8 @@ internal sealed class FakeProtectionEngine : IProtectionEnginePort
 
     public bool ThrowOnRemove { get; set; }
 
+    public bool LeavePartiallyActiveOnRemoveFailure { get; set; }
+
     public bool ThrowOnReconcile { get; set; }
 
     public TaskCompletionSource? ApplyGate { get; set; }
@@ -24,6 +26,8 @@ internal sealed class FakeProtectionEngine : IProtectionEnginePort
     public IReadOnlyList<string> Warnings { get; set; } = [];
 
     public bool? IsActive { get; set; }
+
+    public bool IsPartiallyActive { get; set; }
 
     public async Task<IReadOnlyList<string>> ApplyAsync(CancellationToken cancellationToken = default)
     {
@@ -34,11 +38,13 @@ internal sealed class FakeProtectionEngine : IProtectionEnginePort
 
         if (ThrowOnApply)
         {
-            IsActive = false;
+            if (!IsPartiallyActive)
+                IsActive = false;
             throw new ProtectionEngineException("apply", "Blocking adapter failed.");
         }
 
         IsActive = true;
+        IsPartiallyActive = false;
         return Warnings;
     }
 
@@ -47,9 +53,18 @@ internal sealed class FakeProtectionEngine : IProtectionEnginePort
         RemoveCount++;
 
         if (ThrowOnRemove)
+        {
+            if (LeavePartiallyActiveOnRemoveFailure)
+            {
+                IsActive = true;
+                IsPartiallyActive = true;
+            }
+
             throw new ProtectionEngineException("remove", "Blocking adapter failed.");
+        }
 
         IsActive = false;
+        IsPartiallyActive = false;
         return Task.FromResult(Warnings);
     }
 
@@ -68,6 +83,7 @@ internal sealed class FakeProtectionEngine : IProtectionEnginePort
         }
 
         IsActive = shouldBeActive;
+        IsPartiallyActive = false;
         return Task.FromResult(Warnings);
     }
 }
