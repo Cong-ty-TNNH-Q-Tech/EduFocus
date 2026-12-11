@@ -1,5 +1,6 @@
 using EduFocus.Parent.App.Services;
 using EduFocus.Parent.App.ViewModels;
+using EduFocus.Parent.Core.Pairing;
 using EduFocus.Parent.Core.Presentation;
 
 namespace EduFocus.Parent.App.Views;
@@ -126,19 +127,45 @@ public partial class SettingsPage : ContentPage
         if (!confirmed)
             return;
 
-        if (await _viewModel.UnlinkAsync())
+        var outcome = await _viewModel.UnlinkWithOutcomeAsync();
+        if (outcome == UnlinkOutcome.Revoked)
         {
             await DisplayAlertAsync(
                 "Đã ngắt kết nối",
-                "Bạn có thể ghép nối lại bất cứ lúc nào bằng mã mới trên máy tính.",
+                "Mã truy cập đã được thu hồi trên máy chủ. Bạn có thể ghép nối lại bất cứ lúc nào bằng mã mới trên máy tính.",
                 "OK");
             await Shell.Current.GoToAsync("//welcome");
+        }
+        else if (outcome == UnlinkOutcome.PendingRevoke)
+        {
+            await DisplayAlertAsync(
+                "Đã ngắt trên điện thoại — chờ thu hồi trên cloud",
+                "Điện thoại đã dừng nhận thông báo và xóa dữ liệu đệm, nhưng chưa kết nối được máy chủ để thu hồi mã truy cập. Ứng dụng sẽ tự thu hồi ngay khi có mạng (hoặc thử lại trong Cài đặt).",
+                "OK");
         }
         else
         {
             await DisplayAlertAsync(
                 "Không thể ngắt kết nối",
                 "Vui lòng thử lại sau.",
+                "OK");
+        }
+    }
+
+    private async void OnRetryPendingRevokeClicked(object sender, EventArgs e)
+    {
+        if (await _viewModel.RetryPendingRevokeAsync())
+        {
+            await DisplayAlertAsync(
+                "Đã thu hồi liên kết",
+                "Mã truy cập cũ trên máy chủ đã được thu hồi hoàn tất.",
+                "OK");
+        }
+        else
+        {
+            await DisplayAlertAsync(
+                "Chưa thể thu hồi trên máy chủ",
+                "Vui lòng kiểm tra kết nối mạng và thử lại.",
                 "OK");
         }
     }

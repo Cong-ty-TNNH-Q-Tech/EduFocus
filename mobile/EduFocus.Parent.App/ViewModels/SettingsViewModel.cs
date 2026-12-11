@@ -19,6 +19,7 @@ public sealed partial class SettingsViewModel(
     SessionExpiryService session) : ObservableObject
 {
     [ObservableProperty] private bool _isLinked;
+    [ObservableProperty] private bool _hasPendingRevoke;
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private string _desktopName = string.Empty;
     [ObservableProperty] private string _deviceNameText = string.Empty;
@@ -108,13 +109,18 @@ public sealed partial class SettingsViewModel(
     {
         EnsureWssStateSubscription();
         IsLinked = appState.IsLinked;
+        HasPendingRevoke = appState.HasPendingRevoke || settings.HasPendingRevoke;
         DesktopName = appState.DesktopName ?? settings.DesktopName ?? string.Empty;
         DeviceNameText = string.IsNullOrWhiteSpace(DeviceInfo.Current.Name)
             ? "Điện thoại phụ huynh"
             : DeviceInfo.Current.Name;
         PlatformText = $"{DeviceInfo.Current.Platform} {DeviceInfo.Current.VersionString}";
         AppVersionText = AppInfo.Current.VersionString;
-        ConnectionStatusText = IsLinked ? "Đã kết nối cloud" : "Chưa ghép nối";
+        ConnectionStatusText = IsLinked
+            ? "Đã kết nối cloud"
+            : HasPendingRevoke
+                ? "Đang chờ thu hồi liên kết trên máy chủ"
+                : "Chưa ghép nối";
         NotificationsEnabled = permission.IsGranted;
         PushDistributorReady = WssPushService.IsRunning
             || unifiedPush.GetAvailability() == UnifiedPushAvailability.Ready;
@@ -223,21 +229,50 @@ public sealed partial class SettingsViewModel(
 
     public async Task<bool> UnlinkAsync()
     {
+        var outcome = await UnlinkWithOutcomeAsync();
+        return outcome is not null;
+    }
+
+    public async Task<UnlinkOutcome?> UnlinkWithOutcomeAsync()
+    {
+        if (IsBusy)
+            return null;
+
+        IsBusy = true;
+        try
+        {
+            var outcome = await pairing.UnlinkWithStatusAsync();
+            coordinator.OnUnlinked();
+            cache.Clear();
+            Refresh();
+            Unlinked?.Invoke(this, EventArgs.Empty);
+            return outcome;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    public async Task<bool> RetryPendingRevokeAsync()
+    {
         if (IsBusy)
             return false;
 
         IsBusy = true;
         try
         {
-            await pairing.UnlinkAsync();
-            coordinator.OnUnlinked();
-            cache.Clear();
+            var completed = await pairing.RetryPendingRevokeAsync();
             Refresh();
-            Unlinked?.Invoke(this, EventArgs.Empty);
-            return true;
+            return completed;
         }
         catch (Exception)
         {
+            Refresh();
             return false;
         }
         finally

@@ -19,6 +19,44 @@
                        Margin="0,3,0,0" />
             </VerticalStackLayout>
 
+            <!-- Pending server revoke warning (#153) -->
+            <Border IsVisible="{Binding HasPendingRevoke}"
+                    Style="{StaticResource CardBorder}"
+                    Padding="16"
+                    StrokeThickness="0"
+                    AutomationId="PendingRevokeBanner"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource AmberSoft}, Dark={StaticResource AmberSoftDark}}">
+                <VerticalStackLayout Spacing="12">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                        <Image Source="icon_alert.png" WidthRequest="18" HeightRequest="18"
+                               Aspect="AspectFit" VerticalOptions="Start" Margin="0,2,0,0">
+                            <Image.Behaviors>
+                                <toolkit:IconTintColorBehavior TintColor="{AppThemeBinding Light={StaticResource Amber}, Dark=#FCD34D}" />
+                            </Image.Behaviors>
+                        </Image>
+                        <VerticalStackLayout Grid.Column="1" Spacing="4">
+                            <Label Text="Đang chờ thu hồi liên kết trên máy chủ"
+                                   FontSize="13.5"
+                                   FontAttributes="Bold"
+                                   TextColor="{AppThemeBinding Light=#92400E, Dark=#FDE68A}" />
+                            <Label Text="Ứng dụng đã dừng nhận thông báo và xóa dữ liệu đệm trên máy, nhưng chưa kết nối được máy chủ để thu hồi mã truy cập cũ. Khi có mạng, ứng dụng sẽ tự thu hồi hoặc bạn có thể bấm Thử thu hồi ngay."
+                                   FontSize="12.5"
+                                   LineHeight="1.35"
+                                   TextColor="{AppThemeBinding Light=#92400E, Dark=#FDE68A}" />
+                        </VerticalStackLayout>
+                    </Grid>
+                    <Button Text="Thử thu hồi ngay"
+                            Clicked="OnRetryPendingRevokeClicked"
+                            IsEnabled="{Binding IsNotBusy}"
+                            Style="{StaticResource SecondaryButton}"
+                            AutomationId="RetryPendingRevokeButton"
+                            SemanticProperties.Description="Thử thu hồi mã truy cập cũ trên máy chủ ngay bây giờ"
+                            HeightRequest="40"
+                            HorizontalOptions="Start"
+                            Padding="16,0" />
+                </VerticalStackLayout>
+            </Border>
+
             <!-- Not linked -->
             <Border IsVisible="{Binding ShowWelcomeHint}" Style="{StaticResource CardBorder}" Padding="20">
                 <VerticalStackLayout Spacing="16">

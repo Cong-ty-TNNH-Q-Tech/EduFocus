@@ -30,6 +30,7 @@ public partial class AppShell : Shell
         try
         {
             linked = await ServiceHelper.GetService<LinkStateRestorer>().RestoreAsync();
+            _ = ServiceHelper.GetService<IPairingService>().RetryPendingRevokeAsync();
         }
         catch (Exception ex)
         {
