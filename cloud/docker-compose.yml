@@ -12,10 +12,13 @@ services:
       ConnectionStrings__Sqlite: "Data Source=/data/edufocus.db;Foreign Keys=True;Default Timeout=30"
       EDUFOCUS_CLOUD_PUBLIC_URL: ${EDUFOCUS_CLOUD_PUBLIC_URL:-http://localhost:8080}
       EDUFOCUS_CLOUD_AUTO_MIGRATE: ${EDUFOCUS_CLOUD_AUTO_MIGRATE:-true}
-      Cloud__TrustForwardedHeaders: ${CLOUD_TRUST_FORWARDED_HEADERS:-false}
+      Cloud__TrustForwardedHeaders: ${CLOUD_TRUST_FORWARDED_HEADERS:-true}
+      Cloud__ForwardLimit: ${CLOUD_FORWARD_LIMIT:-1}
       Push__Enabled: ${PUSH_ENABLED:-false}
       Push__WebSocketEnabled: ${PUSH_WEBSOCKET_ENABLED:-true}
       Push__WebSocketHeartbeatSeconds: ${PUSH_WEBSOCKET_HEARTBEAT_SECONDS:-20}
+      Push__MaxWebSocketConnectionsPerFamily: ${PUSH_MAX_WEBSOCKET_CONNECTIONS_PER_FAMILY:-8}
+      Push__WebSocketIdleTimeoutSeconds: ${PUSH_WEBSOCKET_IDLE_TIMEOUT_SECONDS:-180}
       Push__VapidPublicKey: ${PUSH_VAPID_PUBLIC_KEY:-}
       Push__VapidPrivateKey: ${PUSH_VAPID_PRIVATE_KEY:-}
       Push__VapidSubject: ${PUSH_VAPID_SUBJECT:-mailto:admin@example.com}
@@ -27,11 +30,13 @@ services:
       Jobs__SyncEventDays: ${JOBS_SYNC_EVENT_DAYS:-7}
       Jobs__NotificationDays: ${JOBS_NOTIFICATION_DAYS:-30}
       Jobs__SessionReportDays: ${JOBS_SESSION_REPORT_DAYS:-30}
+      Jobs__CommandDays: ${JOBS_COMMAND_DAYS:-30}
       Jobs__DailySummaryDays: ${JOBS_DAILY_SUMMARY_DAYS:-180}
       Jobs__CloudAuditDays: ${JOBS_CLOUD_AUDIT_DAYS:-365}
       Jobs__SoftDeletedFamilyDays: ${JOBS_SOFT_DELETED_FAMILY_DAYS:-30}
       RateLimiting__PairingCreatePerHour: ${RATE_LIMIT_PAIRING_CREATE_PER_HOUR:-10}
       RateLimiting__PairingClaimPerHour: ${RATE_LIMIT_PAIRING_CLAIM_PER_HOUR:-20}
+      RateLimiting__CommandCreatePerHour: ${RATE_LIMIT_COMMAND_CREATE_PER_HOUR:-10}
       RateLimiting__RequestsPerMinute: ${RATE_LIMIT_REQUESTS_PER_MINUTE:-120}
       RateLimiting__SyncRequestsPerMinute: ${RATE_LIMIT_SYNC_REQUESTS_PER_MINUTE:-60}
     volumes:
@@ -52,13 +57,14 @@ services:
 
   landing:
     image: ${CLOUD_LANDING_IMAGE:-edufocus-landing:local}
-    container_name: edufocus-landing
     build:
       context: ./landing
     restart: unless-stopped
     read_only: true
     tmpfs:
       - /tmp
+    environment:
+      EDUFOCUS_CLOUD_PUBLIC_URL: ${EDUFOCUS_CLOUD_PUBLIC_URL:-http://localhost:8081}
     security_opt:
       - no-new-privileges:true
     ports:
