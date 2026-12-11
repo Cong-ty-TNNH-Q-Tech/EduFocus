@@ -7,10 +7,10 @@ using EduFocus.Parent.Core.Settings;
 namespace EduFocus.Parent.App.Services;
 
 /// <summary>
-/// Ties the UnifiedPush endpoint to the pair token: registers after pairing,
-/// after an endpoint change and when Settings opens. Never throws into the UI
-/// and never writes the endpoint anywhere except the registration request and
-/// local preferences.
+/// Coordinates realtime notification transport for the paired device: prioritizes
+/// the direct WSS stream (<c>/v1/push/stream</c>) when enabled on the relay and
+/// falls back to UnifiedPush / Web Push endpoint registration when configured.
+/// Never throws into the UI and never logs push endpoints.
 /// </summary>
 public sealed class PushCoordinator(
     IPushRegistrationService registration,

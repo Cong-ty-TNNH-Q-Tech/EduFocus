@@ -78,23 +78,27 @@ public sealed partial class ReportsViewModel(
 
     public async Task LoadAsync(DateOnly? focusDate = null, CancellationToken cancellationToken = default)
     {
-        if ((IsLoading || IsRefreshing) && focusDate is null)
+        if ((IsLoading || IsRefreshing) && focusDate is null && IsDisplayedFamilyCurrent())
             return;
 
         await LoadCoreAsync(refresh: false, focusDate, cancellationToken);
     }
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private Task SelectSevenDaysAsync() => SetRangeDaysAsync(RangeDays);
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private Task SelectThirtyOneDaysAsync() => SetRangeDaysAsync(ExtendedRangeDays);
 
     public async Task SetRangeDaysAsync(int days, CancellationToken cancellationToken = default)
     {
         var normalized = days >= ExtendedRangeDays ? ExtendedRangeDays : RangeDays;
-        if (SelectedRangeDays == normalized && (HasDays || HasSessions || IsLoading || IsRefreshing))
+        if (SelectedRangeDays == normalized
+            && IsDisplayedFamilyCurrent()
+            && (HasDays || HasSessions || IsLoading || IsRefreshing))
+        {
             return;
+        }
 
         SelectedRangeDays = normalized;
         await LoadCoreAsync(refresh: false, _selectedDate, cancellationToken);
@@ -136,8 +140,10 @@ public sealed partial class ReportsViewModel(
     private async Task LoadCoreAsync(bool refresh, DateOnly? focusDate, CancellationToken cancellationToken)
     {
         var generation = ++_loadGeneration;
-        _activeLoadCts?.Cancel();
-        _activeLoadCts?.Dispose();
+        if (focusDate is not null)
+            _selectedDate = focusDate;
+
+        CancelSafely(_activeLoadCts);
         using var loadCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         _activeLoadCts = loadCts;
         var effectiveToken = loadCts.Token;
@@ -149,6 +155,7 @@ public sealed partial class ReportsViewModel(
         }
         else
         {
+            IsRefreshing = false;
             IsLoading = true;
         }
 
@@ -212,9 +219,9 @@ public sealed partial class ReportsViewModel(
                 return;
 
             if ((daysError is OperationCanceledException || sessionsError is OperationCanceledException)
-                && effectiveToken.IsCancellationRequested
-                && !cancellationToken.IsCancellationRequested)
+                && effectiveToken.IsCancellationRequested)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 return;
             }
 
@@ -433,6 +440,25 @@ public sealed partial class ReportsViewModel(
     }
 
     private void UpdateEmptyState() => ShowEmptyState = !HasDays && !HasSessions;
+
+    private bool IsDisplayedFamilyCurrent() =>
+        appState.IsLinked
+            ? _displayedFamilyId == appState.FamilyId
+            : _displayedFamilyId is null;
+
+    private static void CancelSafely(CancellationTokenSource? cts)
+    {
+        if (cts is null)
+            return;
+
+        try
+        {
+            cts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
 
     private static double Fraction(double? percent) =>
         percent is { } value ? Math.Clamp(value / 100d, 0d, 1d) : 0d;

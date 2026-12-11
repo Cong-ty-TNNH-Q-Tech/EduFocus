@@ -9,495 +9,516 @@
              Shell.NavBarIsVisible="False"
              SafeAreaEdges="Container">
     <RefreshView IsRefreshing="{Binding IsRefreshing}"
-                 Command="{Binding RefreshCommand}">
-        <ScrollView>
-            <VerticalStackLayout Padding="20,18,20,28" Spacing="16" MaximumWidthRequest="680">
+                 Command="{Binding RefreshCommand}"
+                 AutomationId="NotificationsRefreshView">
+        <CollectionView ItemsSource="{Binding Items}"
+                        Header="{Binding .}"
+                        Footer="{Binding .}"
+                        SelectionMode="None"
+                        ItemSizingStrategy="MeasureAllItems"
+                        RemainingItemsThreshold="5"
+                        RemainingItemsThresholdReachedCommand="{Binding LoadMoreCommand}"
+                        AutomationId="NotificationsCollectionView">
+            <CollectionView.HeaderTemplate>
+                <DataTemplate x:DataType="vm:NotificationsViewModel">
+                    <VerticalStackLayout Padding="20,18,20,6" Spacing="16" MaximumWidthRequest="680">
 
-                <VerticalStackLayout Spacing="2">
-                    <Label Text="THÔNG BÁO" Style="{StaticResource EyebrowLabel}" />
-                    <Label Text="Trung tâm thông báo"
-                           Style="{StaticResource PageTitleLabel}"
-                           SemanticProperties.HeadingLevel="Level1" />
-                    <Label Text="Chọn loại cảnh báo bạn muốn nhận và xem lại lịch sử."
-                           Style="{StaticResource CaptionLabel}"
-                           Margin="0,3,0,0" />
-                </VerticalStackLayout>
-
-                <Border IsVisible="{Binding IsShowingCachedData}"
-                        Style="{StaticResource CardBorder}"
-                        Padding="14"
-                        StrokeThickness="0"
-                        BackgroundColor="{AppThemeBinding Light={StaticResource AmberSoft}, Dark={StaticResource AmberSoftDark}}">
-                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
-                        <Image Source="icon_alert.png" WidthRequest="18" HeightRequest="18"
-                               Aspect="AspectFit" VerticalOptions="Center">
-                            <Image.Behaviors>
-                                <toolkit:IconTintColorBehavior TintColor="{AppThemeBinding Light={StaticResource Amber}, Dark=#FCD34D}" />
-                            </Image.Behaviors>
-                        </Image>
-                        <Label Grid.Column="1"
-                               Text="{Binding CachedBannerText}"
-                               FontSize="12.5"
-                               TextColor="{AppThemeBinding Light=#92400E, Dark=#FDE68A}"
-                               VerticalOptions="Center" />
-                    </Grid>
-                </Border>
-
-                <Border IsVisible="{Binding HasError}"
-                        Style="{StaticResource CardBorder}"
-                        Padding="16"
-                        StrokeThickness="0"
-                        BackgroundColor="{AppThemeBinding Light={StaticResource DangerSoft}, Dark={StaticResource DangerSoftDark}}">
-                    <VerticalStackLayout Spacing="12">
-                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
-                            <Image Source="icon_alert.png" WidthRequest="18" HeightRequest="18"
-                                   Aspect="AspectFit" VerticalOptions="Start" Margin="0,1,0,0">
-                                <Image.Behaviors>
-                                    <toolkit:IconTintColorBehavior TintColor="{AppThemeBinding Light={StaticResource Danger}, Dark=#FCA5A5}" />
-                                </Image.Behaviors>
-                            </Image>
-                            <Label Grid.Column="1"
-                                   Text="{Binding ErrorMessage}"
-                                   FontSize="12.5"
-                                   LineHeight="1.35"
-                                   TextColor="{AppThemeBinding Light=#991B1B, Dark=#FECACA}" />
-                        </Grid>
-                        <Button Text="Thử lại"
-                                Command="{Binding RefreshCommand}"
-                                Style="{StaticResource PrimaryButton}"
-                                HeightRequest="42"
-                                HorizontalOptions="Start"
-                                Padding="18,0" />
-                    </VerticalStackLayout>
-                </Border>
-
-                <ActivityIndicator IsRunning="{Binding IsLoading}"
-                                   IsVisible="{Binding IsLoading}"
-                                   HorizontalOptions="Center"
-                                   Margin="0,8" />
-
-                <Border Style="{StaticResource CardBorder}">
-                    <VerticalStackLayout Spacing="16">
-                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
-                            <Border Style="{StaticResource IconBadge}">
-                                <Image Source="icon_bell.png" WidthRequest="20" HeightRequest="20"
-                                       Aspect="AspectFit">
-                                    <Image.Behaviors>
-                                        <toolkit:IconTintColorBehavior TintColor="{AppThemeBinding Light={StaticResource Primary}, Dark=#5EEAD4}" />
-                                    </Image.Behaviors>
-                                </Image>
-                            </Border>
-                            <VerticalStackLayout Grid.Column="1" Spacing="3" VerticalOptions="Center">
-                                <Label Text="Tùy chọn thông báo" Style="{StaticResource SectionLabel}" />
-                                <Label Text="Chỉ nhận những gì hữu ích với gia đình bạn."
-                                       Style="{StaticResource CaptionLabel}" />
-                            </VerticalStackLayout>
-                        </Grid>
-
-                        <VerticalStackLayout Spacing="14">
-                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-                                <Image Source="icon_target.png" WidthRequest="19" HeightRequest="19"
-                                       Aspect="AspectFit" VerticalOptions="Center">
-                                    <Image.Behaviors>
-                                        <toolkit:IconTintColorBehavior TintColor="{AppThemeBinding Light={StaticResource Primary}, Dark=#5EEAD4}" />
-                                    </Image.Behaviors>
-                                </Image>
-                                <VerticalStackLayout Grid.Column="1" Spacing="1" VerticalOptions="Center">
-                                    <Label Text="Cảnh báo tập trung" Style="{StaticResource CardTitleLabel}" />
-                                    <Label Text="Khi mức tập trung xuống thấp bất thường."
-                                           Style="{StaticResource CaptionLabel}" />
-                                </VerticalStackLayout>
-                                <Switch Grid.Column="2"
-                                        IsToggled="{Binding AttentionAlert}"
-                                        IsEnabled="{Binding CanEditPreferences}"
-                                        AutomationId="AttentionAlertSwitch"
-                                        SemanticProperties.Description="Bật hoặc tắt thông báo cảnh báo tập trung"
-                                        VerticalOptions="Center" />
-                            </Grid>
-
-                            <BoxView HeightRequest="1"
-                                     Color="{AppThemeBinding Light={StaticResource BorderLight}, Dark={StaticResource BorderDark}}" />
-
-                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-                                <Image Source="icon_alert.png" WidthRequest="19" HeightRequest="19"
-                                       Aspect="AspectFit" VerticalOptions="Center">
-                                    <Image.Behaviors>
-                                        <toolkit:IconTintColorBehavior TintColor="{AppThemeBinding Light={StaticResource Amber}, Dark=#FCD34D}" />
-                                    </Image.Behaviors>
-                                </Image>
-                                <VerticalStackLayout Grid.Column="1" Spacing="1" VerticalOptions="Center">
-                                    <Label Text="Truy cập bị chặn" Style="{StaticResource CardTitleLabel}" />
-                                    <Label Text="Khi học sinh truy cập trang web bị chặn."
-                                           Style="{StaticResource CaptionLabel}" />
-                                </VerticalStackLayout>
-                                <Switch Grid.Column="2"
-                                        IsToggled="{Binding BlockedAttempt}"
-                                        IsEnabled="{Binding CanEditPreferences}"
-                                        AutomationId="BlockedAttemptSwitch"
-                                        SemanticProperties.Description="Bật hoặc tắt thông báo truy cập bị chặn"
-                                        VerticalOptions="Center" />
-                            </Grid>
-
-                            <BoxView HeightRequest="1"
-                                     Color="{AppThemeBinding Light={StaticResource BorderLight}, Dark={StaticResource BorderDark}}" />
-
-                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-                                <Image Source="icon_clock.png" WidthRequest="19" HeightRequest="19"
-                                       Aspect="AspectFit" VerticalOptions="Center">
-                                    <Image.Behaviors>
-                                        <toolkit:IconTintColorBehavior TintColor="{AppThemeBinding Light={StaticResource Blue}, Dark=#93C5FD}" />
-                                    </Image.Behaviors>
-                                </Image>
-                                <VerticalStackLayout Grid.Column="1" Spacing="1" VerticalOptions="Center">
-                                    <Label Text="Tổng kết ngày" Style="{StaticResource CardTitleLabel}" />
-                                    <Label Text="Tóm tắt ngắn gọn vào cuối mỗi ngày."
-                                           Style="{StaticResource CaptionLabel}" />
-                                </VerticalStackLayout>
-                                <Switch Grid.Column="2"
-                                        IsToggled="{Binding DailySummary}"
-                                        IsEnabled="{Binding CanEditPreferences}"
-                                        AutomationId="DailySummarySwitch"
-                                        SemanticProperties.Description="Bật hoặc tắt thông báo tổng kết ngày"
-                                        VerticalOptions="Center" />
-                            </Grid>
-
-                            <BoxView HeightRequest="1"
-                                     Color="{AppThemeBinding Light={StaticResource BorderLight}, Dark={StaticResource BorderDark}}" />
-
-                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-                                <Image Source="icon_shield.png" WidthRequest="19" HeightRequest="19"
-                                       Aspect="AspectFit" VerticalOptions="Center">
-                                    <Image.Behaviors>
-                                        <toolkit:IconTintColorBehavior TintColor="{AppThemeBinding Light={StaticResource Amber}, Dark=#FCD34D}" />
-                                    </Image.Behaviors>
-                                </Image>
-                                <VerticalStackLayout Grid.Column="1" Spacing="1" VerticalOptions="Center">
-                                    <Label Text="Bảo vệ tạm tắt" Style="{StaticResource CardTitleLabel}" />
-                                    <Label Text="Khi chế độ bảo vệ trên máy tính được tắt."
-                                           Style="{StaticResource CaptionLabel}" />
-                                </VerticalStackLayout>
-                                <Switch Grid.Column="2"
-                                        IsToggled="{Binding ProtectionOff}"
-                                        IsEnabled="{Binding CanEditPreferences}"
-                                        AutomationId="ProtectionOffSwitch"
-                                        SemanticProperties.Description="Bật hoặc tắt thông báo khi chế độ bảo vệ tạm tắt"
-                                        VerticalOptions="Center" />
-                            </Grid>
-
-                            <BoxView HeightRequest="1"
-                                     Color="{AppThemeBinding Light={StaticResource BorderLight}, Dark={StaticResource BorderDark}}" />
-
-                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-                                <Image Source="icon_activity.png" WidthRequest="19" HeightRequest="19"
-                                       Aspect="AspectFit" VerticalOptions="Center">
-                                    <Image.Behaviors>
-                                        <toolkit:IconTintColorBehavior TintColor="{AppThemeBinding Light={StaticResource Primary}, Dark=#5EEAD4}" />
-                                    </Image.Behaviors>
-                                </Image>
-                                <VerticalStackLayout Grid.Column="1" Spacing="1" VerticalOptions="Center">
-                                    <Label Text="Hoạt động trong phiên học" Style="{StaticResource CardTitleLabel}" />
-                                    <Label Text="Khi phát hiện ứng dụng hoặc trang web mới trong phiên học."
-                                           Style="{StaticResource CaptionLabel}" />
-                                </VerticalStackLayout>
-                                <Switch Grid.Column="2"
-                                        IsToggled="{Binding ActivityAlert}"
-                                        IsEnabled="{Binding CanEditPreferences}"
-                                        AutomationId="ActivityAlertSwitch"
-                                        SemanticProperties.Description="Bật hoặc tắt thông báo hoạt động trong phiên học"
-                                        VerticalOptions="Center" />
-                            </Grid>
-
-                            <BoxView HeightRequest="1"
-                                     Color="{AppThemeBinding Light={StaticResource BorderLight}, Dark={StaticResource BorderDark}}" />
-
-                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-                                <Image Source="icon_layers.png" WidthRequest="19" HeightRequest="19"
-                                       Aspect="AspectFit" VerticalOptions="Center">
-                                    <Image.Behaviors>
-                                        <toolkit:IconTintColorBehavior TintColor="{AppThemeBinding Light={StaticResource Blue}, Dark=#93C5FD}" />
-                                    </Image.Behaviors>
-                                </Image>
-                                <VerticalStackLayout Grid.Column="1" Spacing="1" VerticalOptions="Center">
-                                    <Label Text="Báo cáo phiên học" Style="{StaticResource CardTitleLabel}" />
-                                    <Label Text="Khi phiên học kết thúc và có báo cáo hoạt động chi tiết."
-                                           Style="{StaticResource CaptionLabel}" />
-                                </VerticalStackLayout>
-                                <Switch Grid.Column="2"
-                                        IsToggled="{Binding SessionActivityReport}"
-                                        IsEnabled="{Binding CanEditPreferences}"
-                                        AutomationId="SessionActivityReportSwitch"
-                                        SemanticProperties.Description="Bật hoặc tắt thông báo báo cáo phiên học"
-                                        VerticalOptions="Center" />
-                            </Grid>
-
-                            <BoxView HeightRequest="1"
-                                     Color="{AppThemeBinding Light={StaticResource BorderLight}, Dark={StaticResource BorderDark}}" />
-
-                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-                                <Image Source="icon_lock.png" WidthRequest="19" HeightRequest="19"
-                                       Aspect="AspectFit" VerticalOptions="Center">
-                                    <Image.Behaviors>
-                                        <toolkit:IconTintColorBehavior TintColor="{AppThemeBinding Light={StaticResource Danger}, Dark=#FCA5A5}" />
-                                    </Image.Behaviors>
-                                </Image>
-                                <VerticalStackLayout Grid.Column="1" Spacing="1" VerticalOptions="Center">
-                                    <Label Text="Cảnh báo bảo mật" Style="{StaticResource CardTitleLabel}" />
-                                    <Label Text="Thay đổi quan trọng về kết nối và quyền truy cập."
-                                           Style="{StaticResource CaptionLabel}" />
-                                </VerticalStackLayout>
-                                <Switch Grid.Column="2"
-                                        IsToggled="{Binding SecurityAlert}"
-                                        IsEnabled="{Binding CanEditPreferences}"
-                                        AutomationId="SecurityAlertSwitch"
-                                        SemanticProperties.Description="Bật hoặc tắt thông báo cảnh báo bảo mật"
-                                        VerticalOptions="Center" />
-                            </Grid>
+                        <VerticalStackLayout Spacing="2">
+                            <Label Text="THÔNG BÁO" Style="{StaticResource EyebrowLabel}" />
+                            <Label Text="Trung tâm thông báo"
+                                   Style="{StaticResource PageTitleLabel}"
+                                   SemanticProperties.HeadingLevel="Level1" />
+                            <Label Text="Chọn loại cảnh báo bạn muốn nhận và xem lại lịch sử."
+                                   Style="{StaticResource CaptionLabel}"
+                                   Margin="0,3,0,0" />
                         </VerticalStackLayout>
 
-                        <Border Style="{StaticResource SoftCardBorder}">
+                        <Border IsVisible="{Binding IsShowingCachedData}"
+                                Style="{StaticResource CardBorder}"
+                                Padding="14"
+                                StrokeThickness="0"
+                                BackgroundColor="{AppThemeBinding Light={StaticResource AmberSoft}, Dark={StaticResource AmberSoftDark}}">
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                                <Image Source="icon_alert.png" WidthRequest="18" HeightRequest="18"
+                                       Aspect="AspectFit" VerticalOptions="Center">
+                                    <Image.Behaviors>
+                                        <toolkit:IconTintColorBehavior TintColor="{AppThemeBinding Light={StaticResource Amber}, Dark=#FCD34D}" />
+                                    </Image.Behaviors>
+                                </Image>
+                                <Label Grid.Column="1"
+                                       Text="{Binding CachedBannerText}"
+                                       FontSize="12.5"
+                                       TextColor="{AppThemeBinding Light=#92400E, Dark=#FDE68A}"
+                                       VerticalOptions="Center" />
+                            </Grid>
+                        </Border>
+
+                        <Border IsVisible="{Binding HasError}"
+                                Style="{StaticResource CardBorder}"
+                                Padding="16"
+                                StrokeThickness="0"
+                                BackgroundColor="{AppThemeBinding Light={StaticResource DangerSoft}, Dark={StaticResource DangerSoftDark}}">
                             <VerticalStackLayout Spacing="12">
                                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
-                                    <Image Source="icon_moon.png" WidthRequest="18" HeightRequest="18"
-                                           Aspect="AspectFit" VerticalOptions="Center">
+                                    <Image Source="icon_alert.png" WidthRequest="18" HeightRequest="18"
+                                           Aspect="AspectFit" VerticalOptions="Start" Margin="0,1,0,0">
                                         <Image.Behaviors>
-                                            <toolkit:IconTintColorBehavior TintColor="{AppThemeBinding Light={StaticResource Violet}, Dark=#C4B5FD}" />
+                                            <toolkit:IconTintColorBehavior TintColor="{AppThemeBinding Light={StaticResource Danger}, Dark=#FCA5A5}" />
                                         </Image.Behaviors>
                                     </Image>
-                                    <VerticalStackLayout Grid.Column="1" Spacing="1">
-                                        <Label Text="Giờ yên tĩnh" Style="{StaticResource CardTitleLabel}" />
-                                        <Label Text="Không gửi thông báo trong khung giờ này."
-                                               Style="{StaticResource CaptionLabel}" />
-                                    </VerticalStackLayout>
+                                    <Label Grid.Column="1"
+                                           Text="{Binding ErrorMessage}"
+                                           FontSize="12.5"
+                                           LineHeight="1.35"
+                                           TextColor="{AppThemeBinding Light=#991B1B, Dark=#FECACA}" />
                                 </Grid>
-
-                                <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
-                                    <VerticalStackLayout Spacing="4">
-                                        <Label Text="Bắt đầu" Style="{StaticResource CaptionLabel}" />
-                                        <Border Style="{StaticResource InputBorder}" Padding="12,0">
-                                            <TimePicker Time="{Binding QuietStart, Mode=TwoWay}"
-                                                        Format="HH:mm"
-                                                        AutomationId="QuietStartTimePicker"
-                                                        SemanticProperties.Description="Giờ bắt đầu khoảng yên tĩnh"
-                                                        IsEnabled="{Binding CanEditPreferences}" />
-                                        </Border>
-                                    </VerticalStackLayout>
-                                    <VerticalStackLayout Grid.Column="1" Spacing="4">
-                                        <Label Text="Kết thúc" Style="{StaticResource CaptionLabel}" />
-                                        <Border Style="{StaticResource InputBorder}" Padding="12,0">
-                                            <TimePicker Time="{Binding QuietEnd, Mode=TwoWay}"
-                                                        Format="HH:mm"
-                                                        AutomationId="QuietEndTimePicker"
-                                                        SemanticProperties.Description="Giờ kết thúc khoảng yên tĩnh"
-                                                        IsEnabled="{Binding CanEditPreferences}" />
-                                        </Border>
-                                    </VerticalStackLayout>
-                                </Grid>
+                                <Button Text="Thử lại"
+                                        Command="{Binding RefreshCommand}"
+                                        Style="{StaticResource PrimaryButton}"
+                                        HeightRequest="42"
+                                        HorizontalOptions="Start"
+                                        Padding="18,0" />
                             </VerticalStackLayout>
                         </Border>
 
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                            <VerticalStackLayout Spacing="1" VerticalOptions="Center">
-                                <Label Text="Giờ tổng kết ngày" Style="{StaticResource CardTitleLabel}" />
-                                <Label Text="Thời điểm gửi báo cáo tổng kết."
-                                       Style="{StaticResource CaptionLabel}" />
-                            </VerticalStackLayout>
-                            <Border Grid.Column="1"
-                                    Style="{StaticResource InputBorder}"
-                                    Padding="12,0"
-                                    WidthRequest="112">
-                                <TimePicker Time="{Binding DailySummaryTime, Mode=TwoWay}"
-                                            Format="HH:mm"
-                                            AutomationId="DailySummaryTimePicker"
-                                            SemanticProperties.Description="Giờ gửi tổng kết ngày"
-                                            IsEnabled="{Binding CanEditPreferences}" />
-                            </Border>
-                        </Grid>
+                        <ActivityIndicator IsRunning="{Binding IsLoading}"
+                                           IsVisible="{Binding IsLoading}"
+                                           HorizontalOptions="Center"
+                                           Margin="0,8" />
 
-                        <Button Text="Lưu tùy chọn"
-                                Command="{Binding SavePreferencesCommand}"
-                                IsEnabled="{Binding CanEditPreferences}"
-                                AutomationId="SaveNotificationPreferencesButton"
-                                SemanticProperties.Description="Lưu tùy chọn thông báo đẩy"
-                                Style="{StaticResource PrimaryButton}" />
-
-                        <Label Text="{Binding PreferencesStatus}"
-                               IsVisible="{Binding HasPreferencesStatus}"
-                               FontSize="12.5"
-                               TextColor="{AppThemeBinding Light={StaticResource TextSecondaryLight}, Dark={StaticResource TextSecondaryDark}}">
-                            <Label.Triggers>
-                                <DataTrigger TargetType="Label"
-                                             Binding="{Binding PreferencesStatusIsError}"
-                                             Value="True">
-                                    <Setter Property="TextColor"
-                                            Value="{AppThemeBinding Light=#B91C1C, Dark=#FCA5A5}" />
-                                </DataTrigger>
-                            </Label.Triggers>
-                        </Label>
-                    </VerticalStackLayout>
-                </Border>
-
-                <Grid ColumnDefinitions="*,Auto" Margin="2,4,0,0">
-                    <Label Text="Lịch sử thông báo" Style="{StaticResource SectionLabel}" />
-                    <Label Grid.Column="1"
-                           Text="Mới nhất trước"
-                           Style="{StaticResource CaptionLabel}"
-                           VerticalOptions="Center" />
-                </Grid>
-
-                <VerticalStackLayout BindableLayout.ItemsSource="{Binding Items}" Spacing="8">
-                    <BindableLayout.ItemTemplate>
-                        <DataTemplate x:DataType="vm:NotificationItem">
-                            <Border Style="{StaticResource CardBorder}" Padding="14">
-                                <Border.GestureRecognizers>
-                                    <TapGestureRecognizer Tapped="OnNotificationTapped" />
-                                </Border.GestureRecognizers>
-                                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-                                    <Border WidthRequest="36"
-                                            HeightRequest="36"
-                                            StrokeThickness="0"
-                                            StrokeShape="RoundRectangle 12"
-                                            BackgroundColor="{AppThemeBinding Light={StaticResource PrimarySoft}, Dark={StaticResource PrimarySoftDark}}">
-                                        <Border.Triggers>
-                                            <DataTrigger TargetType="Border"
-                                                         Binding="{Binding CategoryText}"
-                                                         Value="Cảnh báo tập trung">
-                                                <Setter Property="BackgroundColor"
-                                                        Value="{AppThemeBinding Light={StaticResource AmberSoft}, Dark={StaticResource AmberSoftDark}}" />
-                                            </DataTrigger>
-                                            <DataTrigger TargetType="Border"
-                                                         Binding="{Binding CategoryText}"
-                                                         Value="Tổng kết ngày">
-                                                <Setter Property="BackgroundColor"
-                                                        Value="{AppThemeBinding Light={StaticResource BlueSoft}, Dark={StaticResource BlueSoftDark}}" />
-                                            </DataTrigger>
-                                            <DataTrigger TargetType="Border"
-                                                         Binding="{Binding CategoryText}"
-                                                         Value="Cảnh báo bảo mật">
-                                                <Setter Property="BackgroundColor"
-                                                        Value="{AppThemeBinding Light={StaticResource DangerSoft}, Dark={StaticResource DangerSoftDark}}" />
-                                            </DataTrigger>
-                                            <DataTrigger TargetType="Border"
-                                                         Binding="{Binding CategoryText}"
-                                                         Value="Hoạt động trong phiên học">
-                                                <Setter Property="BackgroundColor"
-                                                        Value="{AppThemeBinding Light={StaticResource AmberSoft}, Dark={StaticResource AmberSoftDark}}" />
-                                            </DataTrigger>
-                                            <DataTrigger TargetType="Border"
-                                                         Binding="{Binding CategoryText}"
-                                                         Value="Báo cáo phiên học">
-                                                <Setter Property="BackgroundColor"
-                                                        Value="{AppThemeBinding Light={StaticResource BlueSoft}, Dark={StaticResource BlueSoftDark}}" />
-                                            </DataTrigger>
-                                        </Border.Triggers>
-                                        <Image Source="icon_bell.png" WidthRequest="17" HeightRequest="17"
-                                               Aspect="AspectFit" HorizontalOptions="Center" VerticalOptions="Center">
+                        <Border Style="{StaticResource CardBorder}">
+                            <VerticalStackLayout Spacing="16">
+                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                                    <Border Style="{StaticResource IconBadge}">
+                                        <Image Source="icon_bell.png" WidthRequest="20" HeightRequest="20"
+                                               Aspect="AspectFit">
                                             <Image.Behaviors>
                                                 <toolkit:IconTintColorBehavior TintColor="{AppThemeBinding Light={StaticResource Primary}, Dark=#5EEAD4}" />
                                             </Image.Behaviors>
                                         </Image>
                                     </Border>
-
-                                    <VerticalStackLayout Grid.Column="1" Spacing="2" VerticalOptions="Center">
-                                        <Label Text="{Binding CategoryText}"
-                                               FontSize="14"
-                                               FontAttributes="Bold" />
-                                        <Label Text="{Binding TimeText}"
+                                    <VerticalStackLayout Grid.Column="1" Spacing="3" VerticalOptions="Center">
+                                        <Label Text="Tùy chọn thông báo" Style="{StaticResource SectionLabel}" />
+                                        <Label Text="Chỉ nhận những gì hữu ích với gia đình bạn."
                                                Style="{StaticResource CaptionLabel}" />
                                     </VerticalStackLayout>
+                                </Grid>
 
-                                    <Border Grid.Column="2"
-                                            Style="{StaticResource PillBorder}"
-                                            Padding="8,4"
-                                            VerticalOptions="Center">
-                                        <Border.Triggers>
-                                            <DataTrigger TargetType="Border"
-                                                         Binding="{Binding StatusText}"
-                                                         Value="">
-                                                <Setter Property="IsVisible" Value="False" />
-                                            </DataTrigger>
-                                            <DataTrigger TargetType="Border"
-                                                         Binding="{Binding StatusText}"
-                                                         Value="Gửi lỗi">
-                                                <Setter Property="BackgroundColor"
-                                                        Value="{AppThemeBinding Light={StaticResource DangerSoft}, Dark={StaticResource DangerSoftDark}}" />
-                                            </DataTrigger>
-                                            <DataTrigger TargetType="Border"
-                                                         Binding="{Binding StatusText}"
-                                                         Value="Bị tạm hoãn">
-                                                <Setter Property="BackgroundColor"
-                                                        Value="{AppThemeBinding Light={StaticResource AmberSoft}, Dark={StaticResource AmberSoftDark}}" />
-                                            </DataTrigger>
-                                            <DataTrigger TargetType="Border"
-                                                         Binding="{Binding StatusText}"
-                                                         Value="Đang chờ gửi">
-                                                <Setter Property="BackgroundColor"
-                                                        Value="{AppThemeBinding Light={StaticResource BlueSoft}, Dark={StaticResource BlueSoftDark}}" />
-                                            </DataTrigger>
-                                        </Border.Triggers>
-                                        <Label Text="{Binding StatusText}"
-                                               Style="{StaticResource PillLabel}"
-                                               TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark=#5EEAD4}">
-                                            <Label.Triggers>
-                                                <DataTrigger TargetType="Label"
-                                                             Binding="{Binding StatusText}"
-                                                             Value="Gửi lỗi">
-                                                    <Setter Property="TextColor"
-                                                            Value="{AppThemeBinding Light={StaticResource Danger}, Dark=#FCA5A5}" />
-                                                </DataTrigger>
-                                                <DataTrigger TargetType="Label"
-                                                             Binding="{Binding StatusText}"
-                                                             Value="Bị tạm hoãn">
-                                                    <Setter Property="TextColor"
-                                                            Value="{AppThemeBinding Light={StaticResource Amber}, Dark={StaticResource AmberBright}}" />
-                                                </DataTrigger>
-                                                <DataTrigger TargetType="Label"
-                                                             Binding="{Binding StatusText}"
-                                                             Value="Đang chờ gửi">
-                                                    <Setter Property="TextColor"
-                                                            Value="{AppThemeBinding Light={StaticResource Blue}, Dark=#93C5FD}" />
-                                                </DataTrigger>
-                                            </Label.Triggers>
-                                        </Label>
+                                <VerticalStackLayout Spacing="14">
+                                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                                        <Image Source="icon_target.png" WidthRequest="19" HeightRequest="19"
+                                               Aspect="AspectFit" VerticalOptions="Center">
+                                            <Image.Behaviors>
+                                                <toolkit:IconTintColorBehavior TintColor="{AppThemeBinding Light={StaticResource Primary}, Dark=#5EEAD4}" />
+                                            </Image.Behaviors>
+                                        </Image>
+                                        <VerticalStackLayout Grid.Column="1" Spacing="1" VerticalOptions="Center">
+                                            <Label Text="Cảnh báo tập trung" Style="{StaticResource CardTitleLabel}" />
+                                            <Label Text="Khi mức tập trung xuống thấp bất thường."
+                                                   Style="{StaticResource CaptionLabel}" />
+                                        </VerticalStackLayout>
+                                        <Switch Grid.Column="2"
+                                                IsToggled="{Binding AttentionAlert}"
+                                                IsEnabled="{Binding CanEditPreferences}"
+                                                AutomationId="AttentionAlertSwitch"
+                                                SemanticProperties.Description="Bật hoặc tắt thông báo cảnh báo tập trung"
+                                                VerticalOptions="Center" />
+                                    </Grid>
+
+                                    <BoxView HeightRequest="1"
+                                             Color="{AppThemeBinding Light={StaticResource BorderLight}, Dark={StaticResource BorderDark}}" />
+
+                                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                                        <Image Source="icon_alert.png" WidthRequest="19" HeightRequest="19"
+                                               Aspect="AspectFit" VerticalOptions="Center">
+                                            <Image.Behaviors>
+                                                <toolkit:IconTintColorBehavior TintColor="{AppThemeBinding Light={StaticResource Amber}, Dark=#FCD34D}" />
+                                            </Image.Behaviors>
+                                        </Image>
+                                        <VerticalStackLayout Grid.Column="1" Spacing="1" VerticalOptions="Center">
+                                            <Label Text="Truy cập bị chặn" Style="{StaticResource CardTitleLabel}" />
+                                            <Label Text="Khi học sinh truy cập trang web bị chặn."
+                                                   Style="{StaticResource CaptionLabel}" />
+                                        </VerticalStackLayout>
+                                        <Switch Grid.Column="2"
+                                                IsToggled="{Binding BlockedAttempt}"
+                                                IsEnabled="{Binding CanEditPreferences}"
+                                                AutomationId="BlockedAttemptSwitch"
+                                                SemanticProperties.Description="Bật hoặc tắt thông báo truy cập bị chặn"
+                                                VerticalOptions="Center" />
+                                    </Grid>
+
+                                    <BoxView HeightRequest="1"
+                                             Color="{AppThemeBinding Light={StaticResource BorderLight}, Dark={StaticResource BorderDark}}" />
+
+                                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                                        <Image Source="icon_clock.png" WidthRequest="19" HeightRequest="19"
+                                               Aspect="AspectFit" VerticalOptions="Center">
+                                            <Image.Behaviors>
+                                                <toolkit:IconTintColorBehavior TintColor="{AppThemeBinding Light={StaticResource Blue}, Dark=#93C5FD}" />
+                                            </Image.Behaviors>
+                                        </Image>
+                                        <VerticalStackLayout Grid.Column="1" Spacing="1" VerticalOptions="Center">
+                                            <Label Text="Tổng kết ngày" Style="{StaticResource CardTitleLabel}" />
+                                            <Label Text="Tóm tắt ngắn gọn vào cuối mỗi ngày."
+                                                   Style="{StaticResource CaptionLabel}" />
+                                        </VerticalStackLayout>
+                                        <Switch Grid.Column="2"
+                                                IsToggled="{Binding DailySummary}"
+                                                IsEnabled="{Binding CanEditPreferences}"
+                                                AutomationId="DailySummarySwitch"
+                                                SemanticProperties.Description="Bật hoặc tắt thông báo tổng kết ngày"
+                                                VerticalOptions="Center" />
+                                    </Grid>
+
+                                    <BoxView HeightRequest="1"
+                                             Color="{AppThemeBinding Light={StaticResource BorderLight}, Dark={StaticResource BorderDark}}" />
+
+                                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                                        <Image Source="icon_shield.png" WidthRequest="19" HeightRequest="19"
+                                               Aspect="AspectFit" VerticalOptions="Center">
+                                            <Image.Behaviors>
+                                                <toolkit:IconTintColorBehavior TintColor="{AppThemeBinding Light={StaticResource Amber}, Dark=#FCD34D}" />
+                                            </Image.Behaviors>
+                                        </Image>
+                                        <VerticalStackLayout Grid.Column="1" Spacing="1" VerticalOptions="Center">
+                                            <Label Text="Bảo vệ tạm tắt" Style="{StaticResource CardTitleLabel}" />
+                                            <Label Text="Khi chế độ bảo vệ trên máy tính được tắt."
+                                                   Style="{StaticResource CaptionLabel}" />
+                                        </VerticalStackLayout>
+                                        <Switch Grid.Column="2"
+                                                IsToggled="{Binding ProtectionOff}"
+                                                IsEnabled="{Binding CanEditPreferences}"
+                                                AutomationId="ProtectionOffSwitch"
+                                                SemanticProperties.Description="Bật hoặc tắt thông báo khi chế độ bảo vệ tạm tắt"
+                                                VerticalOptions="Center" />
+                                    </Grid>
+
+                                    <BoxView HeightRequest="1"
+                                             Color="{AppThemeBinding Light={StaticResource BorderLight}, Dark={StaticResource BorderDark}}" />
+
+                                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                                        <Image Source="icon_activity.png" WidthRequest="19" HeightRequest="19"
+                                               Aspect="AspectFit" VerticalOptions="Center">
+                                            <Image.Behaviors>
+                                                <toolkit:IconTintColorBehavior TintColor="{AppThemeBinding Light={StaticResource Primary}, Dark=#5EEAD4}" />
+                                            </Image.Behaviors>
+                                        </Image>
+                                        <VerticalStackLayout Grid.Column="1" Spacing="1" VerticalOptions="Center">
+                                            <Label Text="Hoạt động trong phiên học" Style="{StaticResource CardTitleLabel}" />
+                                            <Label Text="Khi phát hiện ứng dụng hoặc trang web mới trong phiên học."
+                                                   Style="{StaticResource CaptionLabel}" />
+                                        </VerticalStackLayout>
+                                        <Switch Grid.Column="2"
+                                                IsToggled="{Binding ActivityAlert}"
+                                                IsEnabled="{Binding CanEditPreferences}"
+                                                AutomationId="ActivityAlertSwitch"
+                                                SemanticProperties.Description="Bật hoặc tắt thông báo hoạt động trong phiên học"
+                                                VerticalOptions="Center" />
+                                    </Grid>
+
+                                    <BoxView HeightRequest="1"
+                                             Color="{AppThemeBinding Light={StaticResource BorderLight}, Dark={StaticResource BorderDark}}" />
+
+                                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                                        <Image Source="icon_layers.png" WidthRequest="19" HeightRequest="19"
+                                               Aspect="AspectFit" VerticalOptions="Center">
+                                            <Image.Behaviors>
+                                                <toolkit:IconTintColorBehavior TintColor="{AppThemeBinding Light={StaticResource Blue}, Dark=#93C5FD}" />
+                                            </Image.Behaviors>
+                                        </Image>
+                                        <VerticalStackLayout Grid.Column="1" Spacing="1" VerticalOptions="Center">
+                                            <Label Text="Báo cáo phiên học" Style="{StaticResource CardTitleLabel}" />
+                                            <Label Text="Khi phiên học kết thúc và có báo cáo hoạt động chi tiết."
+                                                   Style="{StaticResource CaptionLabel}" />
+                                        </VerticalStackLayout>
+                                        <Switch Grid.Column="2"
+                                                IsToggled="{Binding SessionActivityReport}"
+                                                IsEnabled="{Binding CanEditPreferences}"
+                                                AutomationId="SessionActivityReportSwitch"
+                                                SemanticProperties.Description="Bật hoặc tắt thông báo báo cáo phiên học"
+                                                VerticalOptions="Center" />
+                                    </Grid>
+
+                                    <BoxView HeightRequest="1"
+                                             Color="{AppThemeBinding Light={StaticResource BorderLight}, Dark={StaticResource BorderDark}}" />
+
+                                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                                        <Image Source="icon_lock.png" WidthRequest="19" HeightRequest="19"
+                                               Aspect="AspectFit" VerticalOptions="Center">
+                                            <Image.Behaviors>
+                                                <toolkit:IconTintColorBehavior TintColor="{AppThemeBinding Light={StaticResource Danger}, Dark=#FCA5A5}" />
+                                            </Image.Behaviors>
+                                        </Image>
+                                        <VerticalStackLayout Grid.Column="1" Spacing="1" VerticalOptions="Center">
+                                            <Label Text="Cảnh báo bảo mật" Style="{StaticResource CardTitleLabel}" />
+                                            <Label Text="Thay đổi quan trọng về kết nối và quyền truy cập."
+                                                   Style="{StaticResource CaptionLabel}" />
+                                        </VerticalStackLayout>
+                                        <Switch Grid.Column="2"
+                                                IsToggled="{Binding SecurityAlert}"
+                                                IsEnabled="{Binding CanEditPreferences}"
+                                                AutomationId="SecurityAlertSwitch"
+                                                SemanticProperties.Description="Bật hoặc tắt thông báo cảnh báo bảo mật"
+                                                VerticalOptions="Center" />
+                                    </Grid>
+                                </VerticalStackLayout>
+
+                                <Border Style="{StaticResource SoftCardBorder}">
+                                    <VerticalStackLayout Spacing="12">
+                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                                            <Image Source="icon_moon.png" WidthRequest="18" HeightRequest="18"
+                                                   Aspect="AspectFit" VerticalOptions="Center">
+                                                <Image.Behaviors>
+                                                    <toolkit:IconTintColorBehavior TintColor="{AppThemeBinding Light={StaticResource Violet}, Dark=#C4B5FD}" />
+                                                </Image.Behaviors>
+                                            </Image>
+                                            <VerticalStackLayout Grid.Column="1" Spacing="1">
+                                                <Label Text="Giờ yên tĩnh" Style="{StaticResource CardTitleLabel}" />
+                                                <Label Text="Không gửi thông báo trong khung giờ này."
+                                                       Style="{StaticResource CaptionLabel}" />
+                                            </VerticalStackLayout>
+                                        </Grid>
+
+                                        <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                                            <VerticalStackLayout Spacing="4">
+                                                <Label Text="Bắt đầu" Style="{StaticResource CaptionLabel}" />
+                                                <Border Style="{StaticResource InputBorder}" Padding="12,0">
+                                                    <TimePicker Time="{Binding QuietStart, Mode=TwoWay}"
+                                                                Format="HH:mm"
+                                                                AutomationId="QuietStartTimePicker"
+                                                                SemanticProperties.Description="Giờ bắt đầu khoảng yên tĩnh"
+                                                                IsEnabled="{Binding CanEditPreferences}" />
+                                                </Border>
+                                            </VerticalStackLayout>
+                                            <VerticalStackLayout Grid.Column="1" Spacing="4">
+                                                <Label Text="Kết thúc" Style="{StaticResource CaptionLabel}" />
+                                                <Border Style="{StaticResource InputBorder}" Padding="12,0">
+                                                    <TimePicker Time="{Binding QuietEnd, Mode=TwoWay}"
+                                                                Format="HH:mm"
+                                                                AutomationId="QuietEndTimePicker"
+                                                                SemanticProperties.Description="Giờ kết thúc khoảng yên tĩnh"
+                                                                IsEnabled="{Binding CanEditPreferences}" />
+                                                </Border>
+                                            </VerticalStackLayout>
+                                        </Grid>
+                                    </VerticalStackLayout>
+                                </Border>
+
+                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                                    <VerticalStackLayout Spacing="1" VerticalOptions="Center">
+                                        <Label Text="Giờ tổng kết ngày" Style="{StaticResource CardTitleLabel}" />
+                                        <Label Text="Thời điểm gửi báo cáo tổng kết."
+                                               Style="{StaticResource CaptionLabel}" />
+                                    </VerticalStackLayout>
+                                    <Border Grid.Column="1"
+                                            Style="{StaticResource InputBorder}"
+                                            Padding="12,0"
+                                            WidthRequest="112">
+                                        <TimePicker Time="{Binding DailySummaryTime, Mode=TwoWay}"
+                                                    Format="HH:mm"
+                                                    AutomationId="DailySummaryTimePicker"
+                                                    SemanticProperties.Description="Giờ gửi tổng kết ngày"
+                                                    IsEnabled="{Binding CanEditPreferences}" />
                                     </Border>
                                 </Grid>
-                            </Border>
-                        </DataTemplate>
-                    </BindableLayout.ItemTemplate>
-                </VerticalStackLayout>
 
-                <Button Text="Tải thêm"
-                        IsVisible="{Binding CanLoadMore}"
-                        Command="{Binding LoadMoreCommand}"
-                        AutomationId="LoadMoreNotificationsButton"
-                        SemanticProperties.Description="Tải thêm lịch sử thông báo cũ hơn"
-                        Style="{StaticResource SecondaryButton}" />
+                                <Button Text="Lưu tùy chọn"
+                                        Command="{Binding SavePreferencesCommand}"
+                                        IsEnabled="{Binding CanEditPreferences}"
+                                        AutomationId="SaveNotificationPreferencesButton"
+                                        SemanticProperties.Description="Lưu tùy chọn thông báo đẩy"
+                                        Style="{StaticResource PrimaryButton}" />
 
-                <ActivityIndicator IsRunning="{Binding IsLoadingMore}"
-                                   IsVisible="{Binding IsLoadingMore}"
-                                   HorizontalOptions="Center" />
-
-                <Border IsVisible="{Binding ShowEmptyState}" Style="{StaticResource CardBorder}" Padding="22">
-                    <VerticalStackLayout Spacing="12" HorizontalOptions="Center">
-                        <Border WidthRequest="52" HeightRequest="52" StrokeThickness="0"
-                                StrokeShape="RoundRectangle 16"
-                                BackgroundColor="{AppThemeBinding Light={StaticResource PrimarySoft}, Dark={StaticResource PrimarySoftDark}}">
-                            <Image Source="icon_bell.png" WidthRequest="24" HeightRequest="24"
-                                   Aspect="AspectFit" HorizontalOptions="Center" VerticalOptions="Center">
-                                <Image.Behaviors>
-                                    <toolkit:IconTintColorBehavior TintColor="{AppThemeBinding Light={StaticResource Primary}, Dark=#5EEAD4}" />
-                                </Image.Behaviors>
-                            </Image>
+                                <Label Text="{Binding PreferencesStatus}"
+                                       IsVisible="{Binding HasPreferencesStatus}"
+                                       FontSize="12.5"
+                                       TextColor="{AppThemeBinding Light={StaticResource TextSecondaryLight}, Dark={StaticResource TextSecondaryDark}}">
+                                    <Label.Triggers>
+                                        <DataTrigger TargetType="Label"
+                                                     Binding="{Binding PreferencesStatusIsError}"
+                                                     Value="True">
+                                            <Setter Property="TextColor"
+                                                    Value="{AppThemeBinding Light=#B91C1C, Dark=#FCA5A5}" />
+                                        </DataTrigger>
+                                    </Label.Triggers>
+                                </Label>
+                            </VerticalStackLayout>
                         </Border>
-                        <Label Text="Chưa có thông báo"
-                               FontSize="15"
-                               FontAttributes="Bold"
-                               HorizontalTextAlignment="Center" />
-                        <Label Text="Cảnh báo và tổng kết ngày sẽ xuất hiện ở đây."
-                               Style="{StaticResource CaptionLabel}"
-                               HorizontalTextAlignment="Center" />
+
+                        <Grid ColumnDefinitions="*,Auto" Margin="2,4,0,0">
+                            <Label Text="Lịch sử thông báo" Style="{StaticResource SectionLabel}" />
+                            <Label Grid.Column="1"
+                                   Text="Mới nhất trước"
+                                   Style="{StaticResource CaptionLabel}"
+                                   VerticalOptions="Center" />
+                        </Grid>
                     </VerticalStackLayout>
-                </Border>
-            </VerticalStackLayout>
-        </ScrollView>
+                </DataTemplate>
+            </CollectionView.HeaderTemplate>
+
+            <CollectionView.ItemTemplate>
+                <DataTemplate x:DataType="vm:NotificationItem">
+                    <VerticalStackLayout Padding="20,4" MaximumWidthRequest="680">
+                        <Border Style="{StaticResource CardBorder}" Padding="14">
+                            <Border.GestureRecognizers>
+                                <TapGestureRecognizer Tapped="OnNotificationTapped" />
+                            </Border.GestureRecognizers>
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                                <Border WidthRequest="36"
+                                        HeightRequest="36"
+                                        StrokeThickness="0"
+                                        StrokeShape="RoundRectangle 12"
+                                        BackgroundColor="{AppThemeBinding Light={StaticResource PrimarySoft}, Dark={StaticResource PrimarySoftDark}}">
+                                    <Border.Triggers>
+                                        <DataTrigger TargetType="Border"
+                                                     Binding="{Binding CategoryText}"
+                                                     Value="Cảnh báo tập trung">
+                                            <Setter Property="BackgroundColor"
+                                                    Value="{AppThemeBinding Light={StaticResource AmberSoft}, Dark={StaticResource AmberSoftDark}}" />
+                                        </DataTrigger>
+                                        <DataTrigger TargetType="Border"
+                                                     Binding="{Binding CategoryText}"
+                                                     Value="Tổng kết ngày">
+                                            <Setter Property="BackgroundColor"
+                                                    Value="{AppThemeBinding Light={StaticResource BlueSoft}, Dark={StaticResource BlueSoftDark}}" />
+                                        </DataTrigger>
+                                        <DataTrigger TargetType="Border"
+                                                     Binding="{Binding CategoryText}"
+                                                     Value="Cảnh báo bảo mật">
+                                            <Setter Property="BackgroundColor"
+                                                    Value="{AppThemeBinding Light={StaticResource DangerSoft}, Dark={StaticResource DangerSoftDark}}" />
+                                        </DataTrigger>
+                                        <DataTrigger TargetType="Border"
+                                                     Binding="{Binding CategoryText}"
+                                                     Value="Hoạt động trong phiên học">
+                                            <Setter Property="BackgroundColor"
+                                                    Value="{AppThemeBinding Light={StaticResource AmberSoft}, Dark={StaticResource AmberSoftDark}}" />
+                                        </DataTrigger>
+                                        <DataTrigger TargetType="Border"
+                                                     Binding="{Binding CategoryText}"
+                                                     Value="Báo cáo phiên học">
+                                            <Setter Property="BackgroundColor"
+                                                    Value="{AppThemeBinding Light={StaticResource BlueSoft}, Dark={StaticResource BlueSoftDark}}" />
+                                        </DataTrigger>
+                                    </Border.Triggers>
+                                    <Image Source="icon_bell.png" WidthRequest="17" HeightRequest="17"
+                                           Aspect="AspectFit" HorizontalOptions="Center" VerticalOptions="Center">
+                                        <Image.Behaviors>
+                                            <toolkit:IconTintColorBehavior TintColor="{AppThemeBinding Light={StaticResource Primary}, Dark=#5EEAD4}" />
+                                        </Image.Behaviors>
+                                    </Image>
+                                </Border>
+
+                                <VerticalStackLayout Grid.Column="1" Spacing="2" VerticalOptions="Center">
+                                    <Label Text="{Binding CategoryText}"
+                                           FontSize="14"
+                                           FontAttributes="Bold" />
+                                    <Label Text="{Binding TimeText}"
+                                           Style="{StaticResource CaptionLabel}" />
+                                </VerticalStackLayout>
+
+                                <Border Grid.Column="2"
+                                        Style="{StaticResource PillBorder}"
+                                        Padding="8,4"
+                                        VerticalOptions="Center">
+                                    <Border.Triggers>
+                                        <DataTrigger TargetType="Border"
+                                                     Binding="{Binding StatusText}"
+                                                     Value="">
+                                            <Setter Property="IsVisible" Value="False" />
+                                        </DataTrigger>
+                                        <DataTrigger TargetType="Border"
+                                                     Binding="{Binding StatusText}"
+                                                     Value="Gửi lỗi">
+                                            <Setter Property="BackgroundColor"
+                                                    Value="{AppThemeBinding Light={StaticResource DangerSoft}, Dark={StaticResource DangerSoftDark}}" />
+                                        </DataTrigger>
+                                        <DataTrigger TargetType="Border"
+                                                     Binding="{Binding StatusText}"
+                                                     Value="Bị tạm hoãn">
+                                            <Setter Property="BackgroundColor"
+                                                    Value="{AppThemeBinding Light={StaticResource AmberSoft}, Dark={StaticResource AmberSoftDark}}" />
+                                        </DataTrigger>
+                                        <DataTrigger TargetType="Border"
+                                                     Binding="{Binding StatusText}"
+                                                     Value="Đang chờ gửi">
+                                            <Setter Property="BackgroundColor"
+                                                    Value="{AppThemeBinding Light={StaticResource BlueSoft}, Dark={StaticResource BlueSoftDark}}" />
+                                        </DataTrigger>
+                                    </Border.Triggers>
+                                    <Label Text="{Binding StatusText}"
+                                           Style="{StaticResource PillLabel}"
+                                           TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark=#5EEAD4}">
+                                        <Label.Triggers>
+                                            <DataTrigger TargetType="Label"
+                                                         Binding="{Binding StatusText}"
+                                                         Value="Gửi lỗi">
+                                                <Setter Property="TextColor"
+                                                        Value="{AppThemeBinding Light={StaticResource Danger}, Dark=#FCA5A5}" />
+                                            </DataTrigger>
+                                            <DataTrigger TargetType="Label"
+                                                         Binding="{Binding StatusText}"
+                                                         Value="Bị tạm hoãn">
+                                                <Setter Property="TextColor"
+                                                        Value="{AppThemeBinding Light={StaticResource Amber}, Dark={StaticResource AmberBright}}" />
+                                            </DataTrigger>
+                                            <DataTrigger TargetType="Label"
+                                                         Binding="{Binding StatusText}"
+                                                         Value="Đang chờ gửi">
+                                                <Setter Property="TextColor"
+                                                        Value="{AppThemeBinding Light={StaticResource Blue}, Dark=#93C5FD}" />
+                                            </DataTrigger>
+                                        </Label.Triggers>
+                                    </Label>
+                                </Border>
+                            </Grid>
+                        </Border>
+                    </VerticalStackLayout>
+                </DataTemplate>
+            </CollectionView.ItemTemplate>
+
+            <CollectionView.FooterTemplate>
+                <DataTemplate x:DataType="vm:NotificationsViewModel">
+                    <VerticalStackLayout Padding="20,8,20,28" Spacing="12" MaximumWidthRequest="680">
+                        <Button Text="Tải thêm"
+                                IsVisible="{Binding CanLoadMore}"
+                                Command="{Binding LoadMoreCommand}"
+                                AutomationId="LoadMoreNotificationsButton"
+                                SemanticProperties.Description="Tải thêm lịch sử thông báo cũ hơn"
+                                Style="{StaticResource SecondaryButton}" />
+
+                        <ActivityIndicator IsRunning="{Binding IsLoadingMore}"
+                                           IsVisible="{Binding IsLoadingMore}"
+                                           HorizontalOptions="Center" />
+
+                        <Border IsVisible="{Binding ShowEmptyState}"
+                                Style="{StaticResource CardBorder}"
+                                Padding="22"
+                                AutomationId="NotificationsEmptyStateCard">
+                            <VerticalStackLayout Spacing="12" HorizontalOptions="Center">
+                                <Border WidthRequest="52" HeightRequest="52" StrokeThickness="0"
+                                        StrokeShape="RoundRectangle 16"
+                                        BackgroundColor="{AppThemeBinding Light={StaticResource PrimarySoft}, Dark={StaticResource PrimarySoftDark}}">
+                                    <Image Source="icon_bell.png" WidthRequest="24" HeightRequest="24"
+                                           Aspect="AspectFit" HorizontalOptions="Center" VerticalOptions="Center">
+                                        <Image.Behaviors>
+                                            <toolkit:IconTintColorBehavior TintColor="{AppThemeBinding Light={StaticResource Primary}, Dark=#5EEAD4}" />
+                                        </Image.Behaviors>
+                                    </Image>
+                                </Border>
+                                <Label Text="Chưa có thông báo"
+                                       FontSize="15"
+                                       FontAttributes="Bold"
+                                       HorizontalTextAlignment="Center" />
+                                <Label Text="Cảnh báo và tổng kết ngày sẽ xuất hiện ở đây."
+                                       Style="{StaticResource CaptionLabel}"
+                                       HorizontalTextAlignment="Center" />
+                            </VerticalStackLayout>
+                        </Border>
+                    </VerticalStackLayout>
+                </DataTemplate>
+            </CollectionView.FooterTemplate>
+        </CollectionView>
     </RefreshView>
 </ContentPage>

@@ -66,6 +66,8 @@ internal sealed class FakeParentDataService : IParentDataService
 
     public List<NotificationListResponse> NotificationPages { get; } = [];
 
+    public Func<int, string?, CancellationToken, Task<NotificationListResponse>>? NotificationsHandler { get; set; }
+
     public NotificationPreferencesDto PreferencesResult { get; set; } = DefaultPreferences();
 
     public NotificationPreferencesDto? UpdatePreferencesResult { get; set; }
@@ -102,6 +104,8 @@ internal sealed class FakeParentDataService : IParentDataService
         CancellationToken cancellationToken = default)
     {
         NotificationRequests.Add((limit, before));
+        if (NotificationsHandler is not null)
+            return NotificationsHandler(limit, before, cancellationToken);
         if (NotificationsError is not null)
             return Task.FromException<NotificationListResponse>(NotificationsError);
 

@@ -303,4 +303,64 @@ public sealed class NotificationsViewModelTests
         await viewModel.RefreshCommand.ExecuteAsync(null);
         Assert.True(viewModel.DailySummary);
     }
+
+    [Fact]
+    public async Task LoadMore_superseded_by_reload_or_family_switch_discards_stale_page_and_errors()
+    {
+        var harness = new ScreenHarness();
+        var page2Entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allowPage2Finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var firstItem = TestNotifications.Notification(NotificationKind.DailySummary);
+        var stalePage2Item = TestNotifications.Notification(NotificationKind.SecurityAlert);
+        var freshReloadItem = TestNotifications.Notification(NotificationKind.AttentionAlert);
+
+        var callIndex = 0;
+        harness.Api.NotificationsHandler = async (_, before, ct) =>
+        {
+            var current = Interlocked.Increment(ref callIndex);
+            if (current == 1)
+            {
+                return new EduFocus.Cloud.Contracts.Notifications.NotificationListResponse([firstItem], "cursor-a1");
+            }
+
+            if (before == "cursor-a1")
+            {
+                page2Entered.TrySetResult();
+                await allowPage2Finish.Task;
+                ct.ThrowIfCancellationRequested();
+                return new EduFocus.Cloud.Contracts.Notifications.NotificationListResponse([stalePage2Item], "cursor-a2");
+            }
+
+            return new EduFocus.Cloud.Contracts.Notifications.NotificationListResponse([freshReloadItem], null);
+        };
+
+        var viewModel = harness.Notifications();
+        await viewModel.LoadAsync();
+        Assert.True(viewModel.CanLoadMore);
+
+        var loadMoreTask = viewModel.LoadMoreCommand.ExecuteAsync(null);
+        await page2Entered.Task;
+
+        // Incoming push triggers LoadAsync(), cancelling LoadMore and advancing generation.
+        var reloadTask = viewModel.LoadAsync();
+        allowPage2Finish.SetResult();
+        await Task.WhenAll(loadMoreTask, reloadTask);
+
+        Assert.False(viewModel.HasError);
+        Assert.False(viewModel.IsLoadingMore);
+        Assert.False(viewModel.CanLoadMore);
+        Assert.Equal(freshReloadItem.Id, Assert.Single(viewModel.Items).Id);
+
+        // Re-seed cursor on Family A, switch to Family B without reloading yet, and verify LoadMore refuses Family A's cursor.
+        harness.Api.NotificationsHandler = (_, _, _) =>
+            Task.FromResult(new EduFocus.Cloud.Contracts.Notifications.NotificationListResponse([firstItem], "cursor-family-a"));
+        await viewModel.LoadAsync();
+        Assert.True(viewModel.CanLoadMore);
+
+        var requestsBeforeSwitch = harness.Api.NotificationRequests.Count;
+        harness.State.FamilyId = Guid.NewGuid();
+        await viewModel.LoadMoreCommand.ExecuteAsync(null);
+        Assert.Equal(requestsBeforeSwitch, harness.Api.NotificationRequests.Count);
+    }
 }

@@ -179,6 +179,64 @@ public sealed class PushStreamLifecycleCoordinatorTests
         Assert.Equal(7, actualStopId);
     }
 
+    [Fact]
+    public async Task Stale_OnDestroy_stop_from_previous_owner_cannot_kill_sticky_restarted_owner_stream()
+    {
+        var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var allowFirstExit = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var owner1 = new object();
+        var owner2 = new object();
+        var unexpectedOwners = new List<object?>();
+        var launchCount = 0;
+
+        using var coordinator = new PushStreamLifecycleCoordinator(
+            async token =>
+            {
+                var run = Interlocked.Increment(ref launchCount);
+                if (run == 1)
+                {
+                    firstEntered.TrySetResult();
+                    try
+                    {
+                        await Task.Delay(Timeout.InfiniteTimeSpan, token);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        await allowFirstExit.Task;
+                    }
+                }
+                else
+                {
+                    secondEntered.TrySetResult();
+                    await Task.Delay(Timeout.InfiniteTimeSpan, token);
+                }
+            },
+            onUnexpectedStop: (_, owner) => unexpectedOwners.Add(owner));
+
+        await coordinator.StartAsync(restart: false, startId: 1, owner: owner1);
+        await firstEntered.Task;
+
+        // Owner 1 begins slow OnDestroy teardown while sticky restart creates Owner 2 (restart: false, startId: 1).
+        var stopOwner1Task = coordinator.StopAsync(owner: owner1);
+        var startOwner2Task = coordinator.StartAsync(restart: false, startId: 1, owner: owner2);
+
+        allowFirstExit.SetResult();
+        await Task.WhenAll(stopOwner1Task, startOwner2Task);
+        await secondEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.True(coordinator.IsRunning);
+        Assert.Equal(2, launchCount);
+
+        // Late/duplicate OnDestroy from owner1 must be ignored while owner2 owns the stream.
+        await coordinator.StopAsync(owner: owner1);
+        Assert.True(coordinator.IsRunning);
+        Assert.Empty(unexpectedOwners);
+
+        await coordinator.StopAsync(owner: owner2);
+        Assert.False(coordinator.IsRunning);
+    }
+
     private static void UpdateMax(ref int target, int candidate)
     {
         while (true)

@@ -21,10 +21,10 @@ public sealed record PushNotificationPayload(
     string? NotificationId = null);
 
 /// <summary>
-/// Backend sends encrypted Web Push messages whose decoded JSON has exactly the
-/// keys in <c>PushRules.BuildPushData</c>: type, date (yyyy-MM-dd) and
-/// notificationId. Anything else (unknown type, control characters) is dropped
-/// before it can reach a notification or a log.
+/// Parses push messages delivered over the primary WSS stream or optional Web Push
+/// fallback whose decoded JSON has the keys in <c>PushRules.BuildPushData</c>:
+/// type, date (yyyy-MM-dd) and notificationId. Anything else (unknown type,
+/// control characters) is dropped before it can reach a notification or a log.
 /// </summary>
 public static class PushNotificationPayloadParser
 {

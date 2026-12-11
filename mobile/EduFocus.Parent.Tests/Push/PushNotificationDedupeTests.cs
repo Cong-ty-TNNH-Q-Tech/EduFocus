@@ -73,4 +73,46 @@ public sealed class PushNotificationDedupeTests
 
         Assert.True(dedupe.TryRemember("daily_summary:id-1"));
     }
+
+    [Fact]
+    public async Task Concurrent_same_and_distinct_deliveries_are_atomic_without_duplicates_or_lost_updates()
+    {
+        var store = new FakeKeyValueStore();
+        var dedupe = Create(store);
+
+        using var barrier = new ManualResetEventSlim(false);
+        var sameKeyTasks = Enumerable.Range(0, 32)
+            .Select(_ => Task.Run(() =>
+            {
+                barrier.Wait();
+                return dedupe.TryRemember("security_alert:race-same");
+            }))
+            .ToArray();
+
+        barrier.Set();
+        var sameResults = await Task.WhenAll(sameKeyTasks);
+        Assert.Equal(1, sameResults.Count(shown => shown));
+
+        using var distinctBarrier = new ManualResetEventSlim(false);
+        var distinctKeys = Enumerable.Range(0, 40)
+            .Select(i => $"attention_alert:race-{i}")
+            .ToArray();
+        var distinctTasks = distinctKeys
+            .Select(key => Task.Run(() =>
+            {
+                distinctBarrier.Wait();
+                return dedupe.TryRemember(key);
+            }))
+            .ToArray();
+
+        distinctBarrier.Set();
+        var distinctResults = await Task.WhenAll(distinctTasks);
+        Assert.All(distinctResults, Assert.True);
+
+        // Zero lost updates: every single key recorded concurrently must now suppress repeats.
+        foreach (var key in distinctKeys)
+        {
+            Assert.False(dedupe.TryRemember(key));
+        }
+    }
 }

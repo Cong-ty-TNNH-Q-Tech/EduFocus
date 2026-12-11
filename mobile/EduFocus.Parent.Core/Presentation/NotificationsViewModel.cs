@@ -47,6 +47,8 @@ public sealed partial class NotificationsViewModel(
     private bool _securityAlertBypassQuietHours = true;
     private int _loadGeneration;
     private Guid? _displayedFamilyId;
+    private CancellationTokenSource? _activeLoadCts;
+    private CancellationTokenSource? _activeLoadMoreCts;
     private bool _applyingPreferences;
     private bool _preferencesDirty;
     private List<NotificationItem> _loaded = [];
@@ -77,7 +79,7 @@ public sealed partial class NotificationsViewModel(
 
     public async Task LoadAsync()
     {
-        if (IsLoading || IsRefreshing)
+        if ((IsLoading || IsRefreshing) && IsDisplayedFamilyCurrent())
             return;
 
         await LoadCoreAsync(refresh: false);
@@ -88,8 +90,8 @@ public sealed partial class NotificationsViewModel(
     {
         // RefreshView sets IsRefreshing before it invokes this command, so a
         // guard on IsRefreshing would swallow every pull-to-refresh and leave
-        // the spinner stuck. Only an in-flight full load blocks a refresh.
-        if (IsLoading)
+        // the spinner stuck. Only an in-flight full load for the same family blocks a refresh.
+        if (IsLoading && IsDisplayedFamilyCurrent())
         {
             IsRefreshing = false;
             return;
@@ -101,32 +103,62 @@ public sealed partial class NotificationsViewModel(
     [RelayCommand]
     private async Task LoadMoreAsync()
     {
-        if (IsLoadingMore || IsLoading || IsRefreshing || _nextBefore is null)
+        if (IsLoadingMore
+            || IsLoading
+            || IsRefreshing
+            || _nextBefore is null
+            || !appState.IsLinked
+            || appState.FamilyId is not { } familyId
+            || _displayedFamilyId != familyId)
+        {
             return;
+        }
 
         var generation = _loadGeneration;
+        var cursor = _nextBefore;
+        CancelSafely(_activeLoadMoreCts);
+        using var loadMoreCts = new CancellationTokenSource();
+        _activeLoadMoreCts = loadMoreCts;
+
         IsLoadingMore = true;
         ErrorMessage = string.Empty;
         try
         {
-            var page = await data.GetNotificationsAsync(PageSize, _nextBefore);
-            if (generation != _loadGeneration)
+            var page = await data.GetNotificationsAsync(PageSize, cursor, loadMoreCts.Token);
+            if (generation != _loadGeneration || !appState.IsLinked || appState.FamilyId != familyId)
                 return;
 
             _nextBefore = page.NextBefore;
             ApplyPage(page.Items, replace: false);
         }
+        catch (OperationCanceledException) when (loadMoreCts.IsCancellationRequested)
+        {
+        }
         catch (Exception exception)
         {
+            if (generation != _loadGeneration || !appState.IsLinked || appState.FamilyId != familyId)
+                return;
+
             if (CloudErrors.IsUnauthorized(exception))
-                await session.HandleUnauthorizedAsync(exception);
+                await session.HandleUnauthorizedAsync(exception, CancellationToken.None);
 
             ErrorMessage = CloudErrors.Describe(exception);
         }
         finally
         {
-            IsLoadingMore = false;
-            CanLoadMore = _nextBefore is not null;
+            if (ReferenceEquals(_activeLoadMoreCts, loadMoreCts))
+                _activeLoadMoreCts = null;
+
+            if (generation == _loadGeneration && appState.IsLinked && appState.FamilyId == familyId)
+            {
+                IsLoadingMore = false;
+                CanLoadMore = _nextBefore is not null;
+            }
+            else if (generation == _loadGeneration)
+            {
+                IsLoadingMore = false;
+                CanLoadMore = false;
+            }
         }
     }
 
@@ -161,7 +193,7 @@ public sealed partial class NotificationsViewModel(
         catch (Exception exception)
         {
             if (CloudErrors.IsUnauthorized(exception))
-                await session.HandleUnauthorizedAsync(exception);
+                await session.HandleUnauthorizedAsync(exception, CancellationToken.None);
 
             PreferencesStatus = CloudErrors.IsUnauthorized(exception)
                 ? CloudErrors.SessionExpired
@@ -176,13 +208,27 @@ public sealed partial class NotificationsViewModel(
 
     private async Task LoadCoreAsync(bool refresh)
     {
-        if (refresh)
-            IsRefreshing = true;
-        else
-            IsLoading = true;
+        var generation = ++_loadGeneration;
+        CancelSafely(_activeLoadMoreCts);
+        CancelSafely(_activeLoadCts);
+        using var loadCts = new CancellationTokenSource();
+        _activeLoadCts = loadCts;
+        var effectiveToken = loadCts.Token;
 
-        _loadGeneration++;
+        IsLoadingMore = false;
+        if (refresh)
+        {
+            IsLoading = false;
+            IsRefreshing = true;
+        }
+        else
+        {
+            IsRefreshing = false;
+            IsLoading = true;
+        }
+
         var zone = FamilyCalendar.Resolve(appState.TimeZone);
+        var familyId = appState.FamilyId;
         ErrorMessage = string.Empty;
 
         try
@@ -203,7 +249,6 @@ public sealed partial class NotificationsViewModel(
                     return;
                 }
 
-                var familyId = appState.FamilyId;
                 if (_displayedFamilyId != familyId)
                 {
                     _displayedFamilyId = familyId;
@@ -212,17 +257,25 @@ public sealed partial class NotificationsViewModel(
                     IsShowingCachedData = false;
                     CachedBannerText = string.Empty;
                     CanEditPreferences = false;
+                    PreferencesStatus = string.Empty;
+                    PreferencesStatusIsError = false;
                     ApplyPage([], replace: true);
                 }
 
-                var page = await data.GetNotificationsAsync(PageSize, before: null);
+                var page = await data.GetNotificationsAsync(PageSize, before: null, effectiveToken);
+                if (generation != _loadGeneration)
+                    return;
+
                 if (!appState.IsLinked || appState.FamilyId != familyId)
                 {
-                    _displayedFamilyId = appState.IsLinked ? appState.FamilyId : null;
+                    _displayedFamilyId = null;
                     _preferencesDirty = false;
                     _nextBefore = null;
                     IsShowingCachedData = false;
                     CachedBannerText = string.Empty;
+                    CanEditPreferences = false;
+                    PreferencesStatus = string.Empty;
+                    PreferencesStatusIsError = false;
                     ApplyPage([], replace: true);
                     return;
                 }
@@ -233,10 +286,20 @@ public sealed partial class NotificationsViewModel(
                 CachedBannerText = string.Empty;
                 ApplyPage(page.Items, replace: true);
             }
+            catch (OperationCanceledException) when (effectiveToken.IsCancellationRequested)
+            {
+                return;
+            }
             catch (Exception exception)
             {
+                if (generation != _loadGeneration)
+                    return;
+
                 if (CloudErrors.IsUnauthorized(exception))
-                    await session.HandleUnauthorizedAsync();
+                    await session.HandleUnauthorizedAsync(exception);
+
+                if (appState.IsLinked && appState.FamilyId != familyId)
+                    return;
 
                 ErrorMessage = CloudErrors.Describe(exception);
                 if (appState.IsLinked && cache.TryGetNotifications(out var cachedPage, out var savedAt))
@@ -256,27 +319,37 @@ public sealed partial class NotificationsViewModel(
                 }
             }
 
-            if (appState.IsLinked
+            if (generation == _loadGeneration
+                && appState.IsLinked
+                && appState.FamilyId == familyId
                 && !IsSavingPreferences
                 && (!CanEditPreferences || !_preferencesDirty || refresh))
             {
-                await LoadPreferencesAsync();
+                await LoadPreferencesAsync(generation, familyId, effectiveToken);
             }
         }
         finally
         {
-            IsLoading = false;
-            IsRefreshing = false;
+            if (ReferenceEquals(_activeLoadCts, loadCts))
+                _activeLoadCts = null;
+
+            if (generation == _loadGeneration)
+            {
+                IsLoading = false;
+                IsRefreshing = false;
+            }
         }
     }
 
-    private async Task LoadPreferencesAsync()
+    private async Task LoadPreferencesAsync(
+        int generation,
+        Guid? expectedFamilyId,
+        CancellationToken cancellationToken)
     {
-        var familyId = appState.FamilyId;
         try
         {
-            var preferences = await data.GetPreferencesAsync();
-            if (!appState.IsLinked || appState.FamilyId != familyId)
+            var preferences = await data.GetPreferencesAsync(cancellationToken);
+            if (generation != _loadGeneration || !appState.IsLinked || appState.FamilyId != expectedFamilyId)
                 return;
 
             ApplyPreferences(preferences);
@@ -284,10 +357,16 @@ public sealed partial class NotificationsViewModel(
             PreferencesStatus = string.Empty;
             PreferencesStatusIsError = false;
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
         catch (Exception exception)
         {
+            if (generation != _loadGeneration || (appState.IsLinked && appState.FamilyId != expectedFamilyId))
+                return;
+
             if (CloudErrors.IsUnauthorized(exception))
-                await session.HandleUnauthorizedAsync(exception);
+                await session.HandleUnauthorizedAsync(exception, CancellationToken.None);
 
             CanEditPreferences = false;
             PreferencesStatus = CloudErrors.IsUnauthorized(exception)
@@ -341,4 +420,23 @@ public sealed partial class NotificationsViewModel(
 
     private static int ToMinutes(TimeSpan time) =>
         Math.Clamp((int)time.TotalMinutes, 0, 1439);
+
+    private bool IsDisplayedFamilyCurrent() =>
+        appState.IsLinked
+            ? _displayedFamilyId == appState.FamilyId
+            : _displayedFamilyId is null;
+
+    private static void CancelSafely(CancellationTokenSource? cts)
+    {
+        if (cts is null)
+            return;
+
+        try
+        {
+            cts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+    }
 }

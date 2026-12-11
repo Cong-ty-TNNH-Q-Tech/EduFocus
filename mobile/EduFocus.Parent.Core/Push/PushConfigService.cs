@@ -11,9 +11,8 @@ public interface IPushConfigService
 }
 
 /// <summary>
-/// Fetches the application server's public Web Push settings. The VAPID public
-/// key is not a secret, but it must match the backend key so the distributor
-/// binds the endpoint to the right application server.
+/// Fetches the relay's realtime push transport configuration (direct WSS stream
+/// availability and optional Web Push VAPID public key fallback).
 /// </summary>
 public sealed class PushConfigService(
     ICloudApiClient api,

@@ -439,4 +439,56 @@ public sealed class ReportsViewModelTests
         Assert.Equal("1 giờ", viewModel.AverageStudyText);
         Assert.Single(viewModel.Sessions);
     }
+
+    [Fact]
+    public async Task Rapid_range_toggling_during_refresh_and_inflight_load_never_throws_disposed_cts_and_clears_refresh_spinner()
+    {
+        var harness = new ScreenHarness();
+        var refreshStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Exception? observedTokenError = null;
+
+        harness.Api.DailyHandler = async (from, to, ct) =>
+        {
+            var span = to.DayNumber - from.DayNumber + 1;
+            if (span == ReportsViewModel.RangeDays && !refreshStarted.Task.IsCompleted)
+            {
+                refreshStarted.TrySetResult();
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(5), ct);
+                }
+                catch (OperationCanceledException)
+                {
+                    try
+                    {
+                        _ = ct.WaitHandle;
+                    }
+                    catch (Exception ex)
+                    {
+                        observedTokenError = ex;
+                    }
+
+                    throw;
+                }
+            }
+
+            return [TestSummaries.Daily(ScreenHarness.Today.AddDays(-18), studySeconds: 3600)];
+        };
+
+        var viewModel = harness.Reports();
+        viewModel.IsRefreshing = true;
+        var refreshTask = viewModel.RefreshCommand.ExecuteAsync(null);
+        await refreshStarted.Task;
+
+        // Switching to 31 days while pull-to-refresh is in-flight must clear IsRefreshing and load 31 days.
+        await viewModel.SelectThirtyOneDaysCommand.ExecuteAsync(null);
+        await refreshTask;
+
+        Assert.Null(observedTokenError);
+        Assert.False(viewModel.IsRefreshing);
+        Assert.False(viewModel.IsLoading);
+        Assert.True(viewModel.IsThirtyOneDayRange);
+        Assert.Single(viewModel.Days);
+        Assert.Equal(ScreenHarness.Today.AddDays(-18), viewModel.Days[0].Date);
+    }
 }

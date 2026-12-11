@@ -4,19 +4,25 @@ namespace EduFocus.Parent.Core.Push;
 
 /// <summary>
 /// Serializes foreground WebSocket push stream start, restart, and stop transitions
-/// so two stream loops can never run concurrently and no <see cref="CancellationTokenSource"/>
-/// is ever disposed while an active loop may still observe its token (#159).
+/// so two stream loops can never run concurrently, stale <c>OnDestroy</c> callbacks
+/// from a replaced Android Service instance cannot kill a sticky-restarted stream (#178),
+/// and no <see cref="CancellationTokenSource"/> is ever disposed while an active loop
+/// may still observe its token (#159).
 /// </summary>
 public sealed class PushStreamLifecycleCoordinator : IDisposable
 {
     private readonly Func<CancellationToken, Task> _loopRunner;
-    private readonly Action<int>? _onUnexpectedStop;
+    private readonly Action<int, object?>? _onUnexpectedStop;
     private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
     private readonly object _stateLock = new();
 
     private CancellationTokenSource? _activeCts;
     private Task? _activeLoopTask;
     private long _activeGeneration;
+    private long _commandSequence;
+    private long _activeStartTicket;
+    private object? _activeOwner;
+    private object? _latestStartOwner;
     private int _latestStartId;
     private int _isRunning;
     private bool _disposed;
@@ -24,6 +30,17 @@ public sealed class PushStreamLifecycleCoordinator : IDisposable
     public PushStreamLifecycleCoordinator(
         Func<CancellationToken, Task> loopRunner,
         Action<int>? onUnexpectedStop = null)
+        : this(
+            loopRunner,
+            onUnexpectedStop is null
+                ? null
+                : (startId, _) => onUnexpectedStop(startId))
+    {
+    }
+
+    public PushStreamLifecycleCoordinator(
+        Func<CancellationToken, Task> loopRunner,
+        Action<int, object?>? onUnexpectedStop)
     {
         _loopRunner = loopRunner ?? throw new ArgumentNullException(nameof(loopRunner));
         _onUnexpectedStop = onUnexpectedStop;
@@ -33,12 +50,26 @@ public sealed class PushStreamLifecycleCoordinator : IDisposable
 
     public bool IsRunning => Volatile.Read(ref _isRunning) == 1;
 
-    public async Task StartAsync(
+    public Task StartAsync(
         bool restart = false,
         int startId = 0,
+        CancellationToken cancellationToken = default) =>
+        StartAsync(restart, startId, owner: null, cancellationToken);
+
+    public async Task StartAsync(
+        bool restart,
+        int startId,
+        object? owner,
         CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+
+        long ticket;
+        lock (_stateLock)
+        {
+            ticket = ++_commandSequence;
+            _latestStartOwner = owner;
+        }
 
         await _lifecycleGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -50,15 +81,27 @@ public sealed class PushStreamLifecycleCoordinator : IDisposable
 
             lock (_stateLock)
             {
-                if (startId != 0 || _latestStartId == 0)
+                if (ticket < _commandSequence)
+                {
+                    return;
+                }
+
+                var ownerChanged = owner is not null
+                    && _activeOwner is not null
+                    && !ReferenceEquals(owner, _activeOwner);
+
+                if (startId != 0 || _latestStartId == 0 || ownerChanged)
                 {
                     _latestStartId = startId;
                 }
 
                 if (_activeLoopTask is { IsCompleted: false } runningTask)
                 {
-                    if (!restart)
+                    if (!restart && !ownerChanged)
                     {
+                        _activeStartTicket = ticket;
+                        if (owner is not null)
+                            _activeOwner = owner;
                         return;
                     }
 
@@ -75,11 +118,18 @@ public sealed class PushStreamLifecycleCoordinator : IDisposable
 
             cancellationToken.ThrowIfCancellationRequested();
 
-            var nextCts = new CancellationTokenSource();
-            long generation;
+            CancellationTokenSource? nextCts = null;
             lock (_stateLock)
             {
-                generation = ++_activeGeneration;
+                if (ticket < _commandSequence || _disposed)
+                {
+                    return;
+                }
+
+                nextCts = new CancellationTokenSource();
+                var generation = ++_activeGeneration;
+                _activeStartTicket = ticket;
+                _activeOwner = owner;
                 if (startId != 0 || _latestStartId == 0)
                 {
                     _latestStartId = startId;
@@ -87,7 +137,7 @@ public sealed class PushStreamLifecycleCoordinator : IDisposable
 
                 _activeCts = nextCts;
                 Interlocked.Exchange(ref _isRunning, 1);
-                _activeLoopTask = RunLoopCoreAsync(nextCts, generation);
+                _activeLoopTask = RunLoopCoreAsync(nextCts, generation, owner);
             }
 
             NotifyStateChanged();
@@ -98,11 +148,34 @@ public sealed class PushStreamLifecycleCoordinator : IDisposable
         }
     }
 
-    public async Task StopAsync(CancellationToken cancellationToken = default)
+    public Task StopAsync(CancellationToken cancellationToken = default) =>
+        StopAsync(owner: null, cancellationToken);
+
+    public async Task StopAsync(
+        object? owner,
+        CancellationToken cancellationToken = default)
     {
         if (_disposed)
         {
             return;
+        }
+
+        long ticket;
+        lock (_stateLock)
+        {
+            if (owner is not null)
+            {
+                // Ignore stale OnDestroy from a replaced Service instance when a newer
+                // Service instance already owns (or has queued) the stream (#178).
+                if (!ReferenceEquals(_activeOwner, owner)
+                    || (_latestStartOwner is not null && !ReferenceEquals(_latestStartOwner, owner)))
+                {
+                    return;
+                }
+            }
+
+            ticket = ++_commandSequence;
+            _latestStartOwner = null;
         }
 
         await _lifecycleGate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -114,10 +187,22 @@ public sealed class PushStreamLifecycleCoordinator : IDisposable
 
             lock (_stateLock)
             {
+                // A newer StartAsync already entered _lifecycleGate before this StopAsync.
+                if (ticket < _activeStartTicket)
+                {
+                    return;
+                }
+
+                if (owner is not null && !ReferenceEquals(_activeOwner, owner))
+                {
+                    return;
+                }
+
                 taskToAwait = _activeLoopTask;
                 ctsToCancel = _activeCts;
                 _activeCts = null;
                 _activeLoopTask = null;
+                _activeOwner = null;
                 _activeGeneration++;
                 wasRunning = Interlocked.Exchange(ref _isRunning, 0) == 1;
             }
@@ -150,9 +235,12 @@ public sealed class PushStreamLifecycleCoordinator : IDisposable
         CancellationTokenSource? ctsToCancel;
         lock (_stateLock)
         {
+            _commandSequence++;
             ctsToCancel = _activeCts;
             _activeCts = null;
             _activeLoopTask = null;
+            _activeOwner = null;
+            _latestStartOwner = null;
             _activeGeneration++;
             Interlocked.Exchange(ref _isRunning, 0);
         }
@@ -162,7 +250,8 @@ public sealed class PushStreamLifecycleCoordinator : IDisposable
 
     private async Task RunLoopCoreAsync(
         CancellationTokenSource cts,
-        long generation)
+        long generation,
+        object? loopOwner)
     {
         var token = cts.Token;
         try
@@ -188,6 +277,7 @@ public sealed class PushStreamLifecycleCoordinator : IDisposable
                 {
                     _activeCts = null;
                     _activeLoopTask = null;
+                    _activeOwner = null;
                     stopStartId = _latestStartId;
                     Interlocked.Exchange(ref _isRunning, 0);
                     isCurrentGeneration = true;
@@ -209,7 +299,7 @@ public sealed class PushStreamLifecycleCoordinator : IDisposable
                 {
                     try
                     {
-                        _onUnexpectedStop?.Invoke(stopStartId);
+                        _onUnexpectedStop?.Invoke(stopStartId, loopOwner);
                     }
                     catch (Exception exception)
                     {

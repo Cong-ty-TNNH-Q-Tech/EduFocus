@@ -84,9 +84,10 @@ public sealed class WssPushService : Service
             }
 
             _stopPending = false;
+            _activeInstance = null;
+            _ = Coordinator.StopAsync();
         }
 
-        _ = Coordinator.StopAsync();
         try
         {
             Application.Context.StopService(new Intent(
@@ -135,24 +136,32 @@ public sealed class WssPushService : Service
         }
 
         bool shouldStopImmediately;
+        var restartRequested = string.Equals(intent?.Action, ActionRestart, StringComparison.Ordinal);
         lock (ServiceGate)
         {
             shouldStopImmediately = _stopPending;
             _startPending = false;
             _stopPending = false;
+
+            if (shouldStopImmediately)
+            {
+                if (ReferenceEquals(_activeInstance, this))
+                    _activeInstance = null;
+                _ = Coordinator.StopAsync();
+            }
+            else
+            {
+                _activeInstance = this;
+                _ = Coordinator.StartAsync(restartRequested, startId, owner: this);
+            }
         }
 
         if (shouldStopImmediately)
         {
-            _ = Coordinator.StopAsync();
             StopForeground(StopForegroundFlags.Remove);
             StopSelf(startId);
             return StartCommandResult.NotSticky;
         }
-
-        Volatile.Write(ref _activeInstance, this);
-        var restartRequested = string.Equals(intent?.Action, ActionRestart, StringComparison.Ordinal);
-        _ = Coordinator.StartAsync(restartRequested, startId);
 
         return StartCommandResult.Sticky;
     }
@@ -161,12 +170,22 @@ public sealed class WssPushService : Service
     {
         lock (ServiceGate)
         {
-            _startPending = false;
-            _stopPending = false;
+            var wasActive = ReferenceEquals(_activeInstance, this);
+            if (wasActive)
+            {
+                _activeInstance = null;
+            }
+
+            // Do not clear _startPending when a fresh StartForegroundService intent
+            // is already queued, and scope teardown strictly to this Service instance
+            // so OnDestroy cannot race a sticky restart (#178).
+            if (wasActive && !_startPending)
+            {
+                _stopPending = false;
+                _ = Coordinator.StopAsync(owner: this);
+            }
         }
 
-        Interlocked.CompareExchange(ref _activeInstance, null, this);
-        _ = Coordinator.StopAsync();
         StopForeground(StopForegroundFlags.Remove);
         base.OnDestroy();
     }
@@ -177,7 +196,19 @@ public sealed class WssPushService : Service
     {
         var coordinator = new PushStreamLifecycleCoordinator(
             RunClientLoopAsync,
-            onUnexpectedStop: startId => Volatile.Read(ref _activeInstance)?.TryStopSelf(startId));
+            onUnexpectedStop: (startId, owner) =>
+            {
+                WssPushService? active;
+                lock (ServiceGate)
+                {
+                    active = _activeInstance;
+                }
+
+                if (owner is WssPushService ownerService && ReferenceEquals(active, ownerService))
+                {
+                    ownerService.TryStopSelf(startId);
+                }
+            });
         coordinator.StateChanged += () => StateChanged?.Invoke();
         return coordinator;
     }
