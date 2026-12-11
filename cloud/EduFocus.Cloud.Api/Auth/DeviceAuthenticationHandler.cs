@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
+using EduFocus.Cloud.Api.RateLimiting;
 using EduFocus.Cloud.Data;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.EntityFrameworkCore;
@@ -27,6 +28,7 @@ public sealed class DeviceAuthenticationHandler(
         var token = header["Bearer ".Length..].Trim();
         if (!DeviceTokenService.TryHash(token, out var hash))
         {
+            Context.Items[PreAuthGuardMiddleware.AuthFailedItemKey] = true;
             return AuthenticateResult.Fail("invalid_token");
         }
 
@@ -36,6 +38,7 @@ public sealed class DeviceAuthenticationHandler(
             .FirstOrDefaultAsync(t => t.TokenHash == hash && t.RevokedAtUtc == null, Context.RequestAborted);
         if (tokenEntity is null)
         {
+            Context.Items[PreAuthGuardMiddleware.AuthFailedItemKey] = true;
             return AuthenticateResult.Fail("invalid_token");
         }
 
@@ -43,6 +46,7 @@ public sealed class DeviceAuthenticationHandler(
                 Encoding.ASCII.GetBytes(hash),
                 Encoding.ASCII.GetBytes(tokenEntity.TokenHash)))
         {
+            Context.Items[PreAuthGuardMiddleware.AuthFailedItemKey] = true;
             return AuthenticateResult.Fail("invalid_token");
         }
 
@@ -51,6 +55,7 @@ public sealed class DeviceAuthenticationHandler(
             .FirstOrDefaultAsync(d => d.Id == tokenEntity.DeviceId, Context.RequestAborted);
         if (device is null || device.RevokedAtUtc is not null)
         {
+            Context.Items[PreAuthGuardMiddleware.AuthFailedItemKey] = true;
             return AuthenticateResult.Fail("device_revoked");
         }
 
@@ -59,6 +64,7 @@ public sealed class DeviceAuthenticationHandler(
             .FirstOrDefaultAsync(f => f.Id == device.FamilyId, Context.RequestAborted);
         if (family is null || family.DeletedAtUtc is not null)
         {
+            Context.Items[PreAuthGuardMiddleware.AuthFailedItemKey] = true;
             return AuthenticateResult.Fail("family_deleted");
         }
 

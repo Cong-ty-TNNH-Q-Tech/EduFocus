@@ -1,0 +1,188 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Threading.RateLimiting;
+using EduFocus.Cloud.Api.Auth;
+using EduFocus.Cloud.Api.Options;
+using EduFocus.Cloud.Contracts.Common;
+
+namespace EduFocus.Cloud.Api.RateLimiting;
+
+/// <summary>
+/// Runs after <c>UseForwardedHeaders</c> and strictly BEFORE <c>UseAuthentication</c>
+/// (#173) so floods of malformed or random Bearer tokens are throttled or rejected
+/// per client IP before computing SHA-256 hashes or querying SQLite.
+/// </summary>
+public sealed class PreAuthGuardState : IDisposable
+{
+    private static readonly TimeSpan Window = TimeSpan.FromMinutes(1);
+
+    private readonly PartitionedRateLimiter<HttpContext> _ipLimiter;
+    private readonly ConcurrentDictionary<string, InvalidAuthWindow> _invalidWindows = new(StringComparer.Ordinal);
+    private readonly int _invalidAuthLimit;
+    private readonly TimeProvider _timeProvider;
+    private long _operationCounter;
+
+    public PreAuthGuardState(RateLimitOptions limits, TimeProvider? timeProvider = null)
+    {
+        ArgumentNullException.ThrowIfNull(limits);
+        _timeProvider = timeProvider ?? TimeProvider.System;
+        _invalidAuthLimit = Math.Max(1, limits.InvalidAuthPerMinute);
+
+        var preAuthLimit = Math.Max(1, limits.PreAuthRequestsPerMinute);
+        _ipLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+            RateLimitPartition.GetFixedWindowLimiter(
+                $"preauth:{ClientIpKey(context)}",
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = preAuthLimit,
+                    Window = Window,
+                    QueueLimit = 0,
+                    AutoReplenishment = true,
+                }));
+    }
+
+    public ValueTask<RateLimitLease> AcquireIpLeaseAsync(HttpContext context, CancellationToken cancellationToken) =>
+        _ipLimiter.AcquireAsync(context, 1, cancellationToken);
+
+    public bool IsInvalidAuthBlocked(string ipKey, out int retryAfterSeconds)
+    {
+        var now = _timeProvider.GetUtcNow();
+        MaybeSweep(now);
+
+        if (_invalidWindows.TryGetValue(ipKey, out var entry))
+        {
+            lock (entry)
+            {
+                if (now < entry.ExpiresAtUtc && entry.Count >= _invalidAuthLimit)
+                {
+                    retryAfterSeconds = Math.Max(1, (int)Math.Ceiling((entry.ExpiresAtUtc - now).TotalSeconds));
+                    return true;
+                }
+            }
+        }
+
+        retryAfterSeconds = 0;
+        return false;
+    }
+
+    public bool RecordInvalidAuthAndCheckExceeded(string ipKey, out int retryAfterSeconds)
+    {
+        var now = _timeProvider.GetUtcNow();
+        var entry = _invalidWindows.GetOrAdd(ipKey, _ => new InvalidAuthWindow(now + Window));
+        lock (entry)
+        {
+            if (now >= entry.ExpiresAtUtc)
+            {
+                entry.Count = 0;
+                entry.ExpiresAtUtc = now + Window;
+            }
+
+            entry.Count++;
+            if (entry.Count > _invalidAuthLimit)
+            {
+                retryAfterSeconds = Math.Max(1, (int)Math.Ceiling((entry.ExpiresAtUtc - now).TotalSeconds));
+                return true;
+            }
+        }
+
+        retryAfterSeconds = 0;
+        return false;
+    }
+
+    public static string ClientIpKey(HttpContext context) =>
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+    public void Dispose() => _ipLimiter.Dispose();
+
+    private void MaybeSweep(DateTimeOffset now)
+    {
+        if ((Interlocked.Increment(ref _operationCounter) & 0xFF) != 0)
+            return;
+
+        foreach (var pair in _invalidWindows)
+        {
+            if (now >= pair.Value.ExpiresAtUtc)
+            {
+                _invalidWindows.TryRemove(pair.Key, out _);
+            }
+        }
+    }
+
+    private sealed class InvalidAuthWindow(DateTimeOffset expiresAtUtc)
+    {
+        public int Count;
+        public DateTimeOffset ExpiresAtUtc = expiresAtUtc;
+    }
+}
+
+public sealed class PreAuthGuardMiddleware(RequestDelegate next, PreAuthGuardState state)
+{
+    public const string AuthFailedItemKey = "EduFocus.AuthFailed";
+
+    public async Task InvokeAsync(HttpContext context)
+    {
+        if (context.Request.Path.StartsWithSegments("/healthz", StringComparison.OrdinalIgnoreCase))
+        {
+            await next(context);
+            return;
+        }
+
+        using var ipLease = await state.AcquireIpLeaseAsync(context, context.RequestAborted);
+        if (!ipLease.IsAcquired)
+        {
+            var retryAfterSeconds = ipLease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter)
+                ? Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds))
+                : 60;
+            await WriteRateLimitedAsync(context, retryAfterSeconds);
+            return;
+        }
+
+        var ipKey = PreAuthGuardState.ClientIpKey(context);
+        var authHeader = context.Request.Headers.Authorization.ToString();
+        if (!string.IsNullOrWhiteSpace(authHeader))
+        {
+            if (state.IsInvalidAuthBlocked(ipKey, out var blockedRetrySeconds))
+            {
+                await WriteRateLimitedAsync(context, blockedRetrySeconds);
+                return;
+            }
+
+            if (authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+            {
+                var rawToken = authHeader["Bearer ".Length..].Trim();
+                if (!DeviceTokenService.IsWellFormed(rawToken))
+                {
+                    if (state.RecordInvalidAuthAndCheckExceeded(ipKey, out var malformedRetrySeconds))
+                    {
+                        await WriteRateLimitedAsync(context, malformedRetrySeconds);
+                        return;
+                    }
+
+                    context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+                    await context.Response.WriteAsJsonAsync(
+                        new ApiErrorResponse(new ApiError("unauthorized", "Thiết bị chưa được xác thực.")),
+                        context.RequestAborted);
+                    return;
+                }
+            }
+        }
+
+        await next(context);
+
+        if (context.Items.ContainsKey(AuthFailedItemKey))
+        {
+            state.RecordInvalidAuthAndCheckExceeded(ipKey, out _);
+        }
+    }
+
+    private static Task WriteRateLimitedAsync(HttpContext context, int retryAfterSeconds)
+    {
+        context.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+        context.Response.Headers.RetryAfter = retryAfterSeconds.ToString(CultureInfo.InvariantCulture);
+        return context.Response.WriteAsJsonAsync(
+            new ApiErrorResponse(new ApiError(
+                "rate_limited",
+                "Quá nhiều yêu cầu. Vui lòng thử lại sau.")),
+            context.RequestAborted);
+    }
+}

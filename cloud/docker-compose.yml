@@ -39,6 +39,8 @@ services:
       RateLimiting__CommandCreatePerHour: ${RATE_LIMIT_COMMAND_CREATE_PER_HOUR:-10}
       RateLimiting__RequestsPerMinute: ${RATE_LIMIT_REQUESTS_PER_MINUTE:-120}
       RateLimiting__SyncRequestsPerMinute: ${RATE_LIMIT_SYNC_REQUESTS_PER_MINUTE:-60}
+      RateLimiting__PreAuthRequestsPerMinute: ${RATE_LIMIT_PRE_AUTH_REQUESTS_PER_MINUTE:-480}
+      RateLimiting__InvalidAuthPerMinute: ${RATE_LIMIT_INVALID_AUTH_PER_MINUTE:-30}
     volumes:
       - edufocus-data:/data
     ports:

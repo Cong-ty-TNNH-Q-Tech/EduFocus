@@ -18,9 +18,8 @@ public static class DeviceTokenService
         return (token, Hash(token));
     }
 
-    public static bool TryHash(string? token, out string hash)
+    public static bool IsWellFormed(string? token)
     {
-        hash = string.Empty;
         if (string.IsNullOrWhiteSpace(token))
         {
             return false;
@@ -37,17 +36,23 @@ public static class DeviceTokenService
         {
             var payload = token[4..].Replace('-', '+').Replace('_', '/');
             payload = payload.PadRight(payload.Length + (4 - payload.Length % 4) % 4, '=');
-            if (Convert.FromBase64String(payload).Length != TokenBytes)
-            {
-                return false;
-            }
+            return Convert.FromBase64String(payload).Length == TokenBytes;
         }
         catch (FormatException)
         {
             return false;
         }
+    }
 
-        hash = Hash(token);
+    public static bool TryHash(string? token, out string hash)
+    {
+        hash = string.Empty;
+        if (!IsWellFormed(token))
+        {
+            return false;
+        }
+
+        hash = Hash(token!);
         return true;
     }
 

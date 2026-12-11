@@ -19,6 +19,7 @@ public static class RateLimitSetup
     public static IServiceCollection AddCloudRateLimiting(this IServiceCollection services, RateLimitOptions limits)
     {
         services.AddSingleton(new CommandCreateRateLimiter(limits));
+        services.AddSingleton(sp => new PreAuthGuardState(limits, sp.GetService<TimeProvider>()));
         services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
