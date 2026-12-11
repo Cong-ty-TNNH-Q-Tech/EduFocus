@@ -45,9 +45,22 @@ public sealed class ServiceControlClient : IProtectionUseCase, IServiceControlCl
 
     public async Task<ProtectionStatus> GetStatusAsync(CancellationToken cancellationToken = default)
     {
+        var (status, _) = await GetStatusWithServiceInfoAsync(cancellationToken).ConfigureAwait(false);
+        return status;
+    }
+
+    public async Task<(ProtectionStatus Status, ProtectionServiceInfo? Service)> GetStatusWithServiceInfoAsync(
+        CancellationToken cancellationToken = default)
+    {
         var response = await SendAsync(ServiceControlCommand.Status, cancellationToken).ConfigureAwait(false);
-        return response.Status
+        var status = response.Status
             ?? throw ProtocolError("Dịch vụ bảo vệ không trả về trạng thái.");
+        return (status, response.Service);
+    }
+
+    public async Task WakeCloudAsync(CancellationToken cancellationToken = default)
+    {
+        await SendAsync(ServiceControlCommand.WakeCloud, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<ProtectionOperationResult> EnableAsync(CancellationToken cancellationToken = default)

@@ -67,6 +67,7 @@ public sealed class CloudCommandWorker : IDisposable
     private readonly IAppLogger _logger;
     private readonly TimeProvider _timeProvider;
     private readonly Action<ProtectionOperationResult, bool>? _onRemoteCommandApplied;
+    private readonly Action<Guid, ProtectionOperationResult, bool>? _onRemoteCommandExecuted;
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
     private readonly int _waitSeconds;
     private readonly bool _allowInsecureDevelopmentEndpoints;
@@ -100,7 +101,8 @@ public sealed class CloudCommandWorker : IDisposable
         Action<ProtectionOperationResult, bool>? onRemoteCommandApplied = null,
         Func<TimeSpan, CancellationToken, Task>? delay = null,
         int waitSeconds = DefaultWaitSeconds,
-        bool? allowInsecureDevelopmentEndpoints = null)
+        bool? allowInsecureDevelopmentEndpoints = null,
+        Action<Guid, ProtectionOperationResult, bool>? onRemoteCommandExecuted = null)
     {
         _links = links ?? throw new ArgumentNullException(nameof(links));
         _executedCommands = executedCommands ?? throw new ArgumentNullException(nameof(executedCommands));
@@ -113,6 +115,7 @@ public sealed class CloudCommandWorker : IDisposable
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
         _onRemoteCommandApplied = onRemoteCommandApplied;
+        _onRemoteCommandExecuted = onRemoteCommandExecuted;
         _delay = delay ?? Task.Delay;
         _waitSeconds = Math.Clamp(waitSeconds, 0, 25);
         _allowInsecureDevelopmentEndpoints = allowInsecureDevelopmentEndpoints ??
@@ -525,7 +528,7 @@ public sealed class CloudCommandWorker : IDisposable
 
         if (executionResult.Status == CloudRemoteCommandOutcome.Succeeded && operationResult is not null)
         {
-            NotifyUiBestEffort(operationResult, enableRequested);
+            NotifyUiBestEffort(command.Id, operationResult, enableRequested);
         }
 
         await ReportResultWithRetryAsync(
@@ -607,8 +610,22 @@ public sealed class CloudCommandWorker : IDisposable
         }
     }
 
-    private void NotifyUiBestEffort(ProtectionOperationResult result, bool enabled)
+    private void NotifyUiBestEffort(Guid commandId, ProtectionOperationResult result, bool enabled)
     {
+        if (_onRemoteCommandExecuted is not null)
+        {
+            try
+            {
+                _onRemoteCommandExecuted(commandId, result, enabled);
+            }
+            catch (Exception ex)
+            {
+                _logger.Warning(
+                    LogCategories.Cloud,
+                    $"Could not record executed remote protection change ({ex.GetType().Name}).");
+            }
+        }
+
         if (_onRemoteCommandApplied is null)
             return;
 

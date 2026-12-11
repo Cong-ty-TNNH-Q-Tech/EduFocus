@@ -32,7 +32,10 @@ public sealed record ProtectionServiceInfo(
     bool ProtectionEnabled,
     DateTimeOffset? ActiveSessionStartedAtUtc,
     ServiceHealthState Health = ServiceHealthState.Healthy,
-    string? DegradedReason = null);
+    string? DegradedReason = null,
+    Guid? LastRemoteCommandId = null,
+    bool? LastRemoteCommandEnabled = null,
+    DateTimeOffset? LastRemoteCommandAtUtc = null);
 
 /// <summary>
 /// Command response. A failed command always carries a stable

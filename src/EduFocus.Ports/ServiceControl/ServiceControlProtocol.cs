@@ -35,6 +35,7 @@ public static class ServiceControlCommand
     public const string ReloadRules = "reload-rules";
     public const string RemoteEnable = "remote-enable";
     public const string RemoteDisable = "remote-disable";
+    public const string WakeCloud = "wake-cloud";
 }
 
 public static class ServiceControlErrorCode

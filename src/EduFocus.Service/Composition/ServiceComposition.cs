@@ -1,11 +1,15 @@
+using System.Net.Http;
 using EduFocus.Domain.Protection;
 using EduFocus.Infrastructure;
+using EduFocus.Infrastructure.Cloud;
 using EduFocus.Infrastructure.Logging;
 using EduFocus.Infrastructure.ServiceControl;
 using EduFocus.Ports.Inbound;
+using EduFocus.Ports.Outbound.Cloud;
 using EduFocus.Ports.Outbound.Persistence;
 using EduFocus.Ports.Outbound.Services;
 using EduFocus.Ports.ServiceControl;
+using EduFocus.Service.Cloud;
 using EduFocus.Service.Control;
 using EduFocus.Service.Hosting;
 using EduFocus.Service.NoOps;
@@ -13,6 +17,7 @@ using EduFocus.Service.Runtime;
 using EduFocus.SqliteDataAccess.Persistence;
 using EduFocus.SqliteDataAccess.Repositories;
 using EduFocus.UseCases.Blocking;
+using EduFocus.UseCases.Cloud;
 using EduFocus.UseCases.Protection;
 using EduFocus.UseCases.Retention;
 using EduFocus.UseCases.Schedule;
@@ -22,10 +27,11 @@ using Microsoft.Extensions.DependencyInjection;
 namespace EduFocus.Service.Composition;
 
 /// <summary>
-/// Service-process composition. It reuses every infrastructure adapter but
-/// swaps the interactive-only monitoring ports for no-ops and owns the
-/// protection state machine, heartbeat, schedule and retention. Logs go to
-/// ProgramData because SYSTEM has no local-app-data profile.
+/// Service-process composition. It reuses every infrastructure adapter, swaps
+/// interactive-only monitoring ports for no-ops, and owns the protection state
+/// machine, heartbeat, schedule, retention, and background Cloud Relay command
+/// polling / outbox sync (#172). Logs go to ProgramData because SYSTEM has no
+/// local-app-data profile.
 /// </summary>
 public static class ServiceComposition
 {
@@ -51,10 +57,14 @@ public static class ServiceComposition
         services.AddSingleton<IAuditLogRepository, SqliteAuditLogRepository>();
         services.AddSingleton<IStudySessionRepository, SqliteStudySessionRepository>();
         services.AddSingleton<IAttentionEventRepository, SqliteAttentionEventRepository>();
+        services.AddSingleton<IActivitySampleRepository, SqliteActivitySampleRepository>();
         services.AddSingleton<IScheduleWindowRepository, SqliteScheduleWindowRepository>();
         services.AddSingleton<IBlockRuleRepository, SqliteBlockRuleRepository>();
         services.AddSingleton<IBlockedAttemptRepository, SqliteBlockedAttemptRepository>();
         services.AddSingleton<IRetentionRepository, SqliteRetentionRepository>();
+        services.AddSingleton<ICloudLinkRepository, SqliteCloudLinkRepository>();
+        services.AddSingleton<ICloudOutboxRepository, SqliteCloudOutboxRepository>();
+        services.AddSingleton<ICloudExecutedCommandRepository, SqliteCloudExecutedCommandRepository>();
 
         services.AddSingleton<ISystemPowerEventPort>(powerNotifier);
         services.AddSingleton(new StudySessionHeartbeatOptions());
@@ -67,13 +77,70 @@ public static class ServiceComposition
         services.AddSingleton<IBlockRuleSeedUseCase, BlockRuleSeedService>();
         services.AddSingleton<ServiceRequestAuthorizer>();
         services.AddSingleton<IParentAuthorizer>(provider => provider.GetRequiredService<ServiceRequestAuthorizer>());
+        services.AddSingleton<ServiceRuntimeStatus>();
+
+        // Cloud Relay workers stay completely inert until the parent consents and pairs
+        // in Parent Mode; when paired, the Windows Service owns long-poll command reception
+        // and outbox delivery even while the WPF UI is closed (#172).
+        services.AddSingleton(_ => new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false })
+        {
+            Timeout = Timeout.InfiniteTimeSpan
+        });
+        services.AddSingleton<ICloudSyncPort>(provider => new CloudSyncClient(
+            provider.GetRequiredService<HttpClient>(),
+            typeof(ServiceComposition).Assembly.GetName().Version?.ToString(3) ?? "1.0.0"));
+        services.AddSingleton<CloudSyncWorker>();
+        services.AddSingleton<ICloudOutboxNotifier>(provider =>
+            provider.GetRequiredService<CloudSyncWorker>());
+        services.AddSingleton<ICloudOutboxUseCase, CloudOutboxService>();
+        services.AddSingleton<ICloudEventSink, CloudEventSink>();
+        services.AddSingleton<CloudDailySummaryProducer>();
+        services.AddSingleton<CloudProtectionStateProducer>();
+        services.AddSingleton<CloudSessionActivityReportProducer>();
+        services.AddSingleton<CloudSecurityAlertProducer>();
+        services.AddSingleton<CloudBlockedAttemptProducer>();
+
         services.AddSingleton<ProtectionService>();
-        services.AddSingleton<IProtectionUseCase>(provider => provider.GetRequiredService<ProtectionService>());
+        services.AddSingleton<IProtectionUseCase>(provider =>
+            new CloudEventProtectionDecorator(
+                provider.GetRequiredService<ProtectionService>(),
+                provider.GetRequiredService<CloudDailySummaryProducer>(),
+                provider.GetRequiredService<ICloudEventSink>(),
+                provider.GetRequiredService<IAppLogger>(),
+                provider.GetRequiredService<TimeProvider>(),
+                provider.GetRequiredService<CloudSessionActivityReportProducer>(),
+                provider.GetRequiredService<IStudySessionRepository>(),
+                provider.GetRequiredService<CloudProtectionStateProducer>(),
+                provider.GetRequiredService<IParentAuthorizer>()));
+
+        services.AddSingleton(provider =>
+        {
+            var runtimeStatus = provider.GetRequiredService<ServiceRuntimeStatus>();
+            var timeProvider = provider.GetRequiredService<TimeProvider>();
+            return new CloudCommandWorker(
+                provider.GetRequiredService<ICloudLinkRepository>(),
+                provider.GetRequiredService<ICloudExecutedCommandRepository>(),
+                provider.GetRequiredService<ICloudSyncPort>(),
+                provider.GetRequiredService<IProtectionUseCase>(),
+                provider.GetRequiredService<IParentAuthorizer>(),
+                provider.GetRequiredService<IMonotonicClockPort>(),
+                provider.GetRequiredService<IAuditLogRepository>(),
+                provider.GetRequiredService<ICorrelationContext>(),
+                provider.GetRequiredService<IAppLogger>(),
+                timeProvider,
+                onRemoteCommandExecuted: (commandId, result, enabled) =>
+                {
+                    var (health, reason) = ServiceRuntimeStatus.EvaluateOperation(result);
+                    runtimeStatus.UpdateHealth(health, reason);
+                    runtimeStatus.RecordRemoteCommand(commandId, enabled, timeProvider.GetUtcNow());
+                });
+        });
+        services.AddSingleton<IServiceCloudCoordinator, ServiceCloudCoordinator>();
+
         services.AddSingleton<IScheduleUseCase, ScheduleService>();
         services.AddSingleton(new RetentionOptions());
         services.AddSingleton<IRetentionUseCase, RetentionService>();
 
-        services.AddSingleton<ServiceRuntimeStatus>();
         services.AddSingleton(new ServiceRuntimeOptions());
         services.AddSingleton(new ServiceControlServerOptions
         {
@@ -87,7 +154,13 @@ public static class ServiceComposition
             var options = provider.GetRequiredService<ServiceControlServerOptions>();
             return new ExpectedProcessPipeClientVerifier(options.ExpectedClientImagePath!);
         });
-        services.AddSingleton<IServiceControlHandler, ServiceCommandHandler>();
+        services.AddSingleton<IServiceControlHandler>(provider => new ServiceCommandHandler(
+            provider.GetRequiredService<IProtectionUseCase>(),
+            provider.GetRequiredService<ServiceRequestAuthorizer>(),
+            provider.GetRequiredService<ServiceRuntimeStatus>(),
+            provider.GetRequiredService<TimeProvider>(),
+            provider.GetRequiredService<IAppLogger>(),
+            wakeCloud: () => provider.GetService<IServiceCloudCoordinator>()?.Wake()));
         services.AddSingleton<ServiceControlServer>();
         services.AddSingleton<ServiceRuntime>();
 

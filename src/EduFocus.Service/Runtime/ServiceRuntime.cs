@@ -7,6 +7,7 @@ using EduFocus.Ports.Inbound;
 using EduFocus.Ports.Outbound.Persistence;
 using EduFocus.Ports.Outbound.Services;
 using EduFocus.Ports.ServiceControl;
+using EduFocus.Service.Cloud;
 using EduFocus.SqliteDataAccess.Persistence;
 
 namespace EduFocus.Service.Runtime;
@@ -38,6 +39,7 @@ public sealed class ServiceRuntime : IAsyncDisposable
     private readonly ServiceControlServer _controlServer;
     private readonly ServiceRuntimeStatus _status;
     private readonly ServiceRuntimeOptions _options;
+    private readonly IServiceCloudCoordinator? _cloudCoordinator;
     private readonly CancellationTokenSource _stop = new();
     private readonly SemaphoreSlim _lifecycle = new(1, 1);
 
@@ -65,7 +67,8 @@ public sealed class ServiceRuntime : IAsyncDisposable
         ServiceControlServer controlServer,
         ServiceRuntimeStatus status,
         ServiceRuntimeOptions options,
-        IAttentionEventRepository? attentionEvents = null)
+        IAttentionEventRepository? attentionEvents = null,
+        IServiceCloudCoordinator? cloudCoordinator = null)
     {
         _initializer = initializer ?? throw new ArgumentNullException(nameof(initializer));
         _seed = seed ?? throw new ArgumentNullException(nameof(seed));
@@ -104,6 +107,7 @@ public sealed class ServiceRuntime : IAsyncDisposable
             throw new ArgumentOutOfRangeException(nameof(options), "StopTimeout must be between 1 and 60 seconds.");
 
         _options = options;
+        _cloudCoordinator = cloudCoordinator;
     }
 
     public DateTimeOffset? StartedAtUtc => _status.StartedAtUtc;
@@ -219,6 +223,7 @@ public sealed class ServiceRuntime : IAsyncDisposable
 
                 _scheduleLoop = Task.Run(() => ScheduleLoopAsync(_stop.Token), CancellationToken.None);
                 _retentionLoop = Task.Run(() => RetentionLoopAsync(_stop.Token), CancellationToken.None);
+                _cloudCoordinator?.Start();
 
                 _logger.Info(LogCategories.App, "====== EduFocus protection service started ======");
             }
@@ -251,6 +256,7 @@ public sealed class ServiceRuntime : IAsyncDisposable
             _stop.Cancel();
 
             await SafeStopControlServerAsync(cancellationToken).ConfigureAwait(false);
+            await SafeStopCloudCoordinatorAsync(cancellationToken).ConfigureAwait(false);
             await WaitForLoopsAsync(cancellationToken).ConfigureAwait(false);
 
             await InterruptActiveSessionAsync(cancellationToken).ConfigureAwait(false);
@@ -285,6 +291,7 @@ public sealed class ServiceRuntime : IAsyncDisposable
         }
         finally
         {
+            _cloudCoordinator?.Dispose();
             _stop.Dispose();
             _lifecycle.Dispose();
         }
@@ -443,6 +450,27 @@ public sealed class ServiceRuntime : IAsyncDisposable
                 LogCategories.Session,
                 "Could not interrupt the active session during service stop.",
                 ex);
+        }
+    }
+
+    private async Task SafeStopCloudCoordinatorAsync(CancellationToken cancellationToken)
+    {
+        if (_cloudCoordinator is null)
+            return;
+
+        try
+        {
+            await _cloudCoordinator.StopAsync(_options.StopTimeout, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            _logger.Warning(LogCategories.Cloud, "Stopping service cloud workers was cancelled by stop timeout.");
+        }
+        catch (Exception ex)
+        {
+            _logger.Warning(
+                LogCategories.Cloud,
+                $"Could not stop service cloud workers cleanly ({ex.GetType().Name}).");
         }
     }
 

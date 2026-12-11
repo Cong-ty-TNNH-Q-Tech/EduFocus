@@ -30,6 +30,7 @@ public sealed class ServiceCommandHandler : IServiceControlHandler
     private readonly ServiceRuntimeStatus _runtimeStatus;
     private readonly TimeProvider _timeProvider;
     private readonly IAppLogger? _logger;
+    private readonly Action? _wakeCloud;
     private readonly string _version;
 
     public ServiceCommandHandler(
@@ -37,13 +38,15 @@ public sealed class ServiceCommandHandler : IServiceControlHandler
         ServiceRequestAuthorizer authorizer,
         ServiceRuntimeStatus runtimeStatus,
         TimeProvider timeProvider,
-        IAppLogger? logger = null)
+        IAppLogger? logger = null,
+        Action? wakeCloud = null)
     {
         _protection = protection ?? throw new ArgumentNullException(nameof(protection));
         _authorizer = authorizer ?? throw new ArgumentNullException(nameof(authorizer));
         _runtimeStatus = runtimeStatus ?? throw new ArgumentNullException(nameof(runtimeStatus));
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
         _logger = logger;
+        _wakeCloud = wakeCloud;
         _version = typeof(ServiceCommandHandler).Assembly
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
             .InformationalVersion
@@ -113,6 +116,10 @@ public sealed class ServiceCommandHandler : IServiceControlHandler
                         request,
                         () => _protection.DisableAsync(cancellationToken));
 
+                case ServiceControlCommand.WakeCloud:
+                    _wakeCloud?.Invoke();
+                    return ServiceControlResponse.Success(service: await BuildServiceInfoAsync(cancellationToken));
+
                 default:
                     return ServiceControlResponse.Failure(
                         ServiceControlErrorCode.UnknownCommand,
@@ -173,7 +180,9 @@ public sealed class ServiceCommandHandler : IServiceControlHandler
         }
 
         using var scope = _authorizer.BeginRemoteCommand(commandId, requestedByDeviceId);
-        return Success(await operation().ConfigureAwait(false));
+        var result = await operation().ConfigureAwait(false);
+        _runtimeStatus.RecordRemoteCommand(commandId, result.Status.IsEnabled, _timeProvider.GetUtcNow());
+        return Success(result);
     }
 
     private async Task<ProtectionServiceInfo> BuildServiceInfoAsync(CancellationToken cancellationToken)
@@ -198,6 +207,7 @@ public sealed class ServiceCommandHandler : IServiceControlHandler
             reason = null;
         }
 
+        var lastRemote = _runtimeStatus.GetLastRemoteCommand();
         return new ProtectionServiceInfo(
             _version,
             Environment.ProcessId,
@@ -205,7 +215,10 @@ public sealed class ServiceCommandHandler : IServiceControlHandler
             status.IsEnabled,
             status.ActiveSessionStartedAtUtc is { } started ? new DateTimeOffset(started, TimeSpan.Zero) : null,
             health,
-            health == ServiceHealthState.Healthy ? null : reason);
+            health == ServiceHealthState.Healthy ? null : reason,
+            lastRemote.CommandId,
+            lastRemote.Enabled,
+            lastRemote.AppliedAtUtc);
     }
 
     private ServiceControlResponse Success(ProtectionOperationResult operation)

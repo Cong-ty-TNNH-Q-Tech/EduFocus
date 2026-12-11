@@ -15,6 +15,9 @@ public sealed class ServiceRuntimeStatus
     private long _startedAtUtcTicks;
     private ServiceHealthState _health = ServiceHealthState.Starting;
     private string? _degradedReason;
+    private Guid? _lastRemoteCommandId;
+    private bool? _lastRemoteCommandEnabled;
+    private DateTimeOffset? _lastRemoteCommandAtUtc;
 
     public DateTimeOffset? StartedAtUtc
     {
@@ -64,6 +67,25 @@ public sealed class ServiceRuntimeStatus
             _health = health;
             _degradedReason = health == ServiceHealthState.Healthy ? null : degradedReason;
         }
+    }
+
+    public void RecordRemoteCommand(Guid commandId, bool enabled, DateTimeOffset appliedAtUtc)
+    {
+        if (commandId == Guid.Empty)
+            return;
+
+        lock (_lock)
+        {
+            _lastRemoteCommandId = commandId;
+            _lastRemoteCommandEnabled = enabled;
+            _lastRemoteCommandAtUtc = appliedAtUtc;
+        }
+    }
+
+    public (Guid? CommandId, bool? Enabled, DateTimeOffset? AppliedAtUtc) GetLastRemoteCommand()
+    {
+        lock (_lock)
+            return (_lastRemoteCommandId, _lastRemoteCommandEnabled, _lastRemoteCommandAtUtc);
     }
 
     public static (ServiceHealthState Health, string? Reason) EvaluateOperation(
