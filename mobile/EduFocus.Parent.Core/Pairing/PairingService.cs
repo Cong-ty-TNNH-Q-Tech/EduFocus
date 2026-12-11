@@ -127,7 +127,7 @@ public sealed class PairingService(
             ? await TryReadTokenAsync(cancellationToken)
             : null;
 
-        var normalizedUrl = cloudBaseUrl!.GetLeftPart(UriPartial.Authority);
+        var normalizedUrl = cloudBaseUrl!.GetLeftPart(UriPartial.Path).TrimEnd('/');
 
         ClaimPairingResponse response;
         try

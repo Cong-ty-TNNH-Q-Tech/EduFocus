@@ -257,7 +257,7 @@ public sealed class CloudApiClient(
             baseUri = appBaseUri;
         }
 
-        var request = new HttpRequestMessage(method, new Uri(baseUri, relativePath));
+        var request = new HttpRequestMessage(method, ResolveEndpointUri(baseUri, relativePath));
         if (body is not null)
         {
             request.Content = JsonContent.Create(body, options: ApiJson.Options);
@@ -275,6 +275,18 @@ public sealed class CloudApiClient(
         }
 
         return request;
+    }
+
+    public static Uri ResolveEndpointUri(Uri baseUri, string relativePath)
+    {
+        ArgumentNullException.ThrowIfNull(baseUri);
+        ArgumentException.ThrowIfNullOrWhiteSpace(relativePath);
+
+        if (!baseUri.IsAbsoluteUri)
+            throw new ArgumentException("Base URI must be absolute.", nameof(baseUri));
+
+        var normalizedBase = new Uri(baseUri.GetLeftPart(UriPartial.Path).TrimEnd('/') + "/", UriKind.Absolute);
+        return new Uri(normalizedBase, relativePath.TrimStart('/'));
     }
 
     private static async Task<CloudApiException> CreateExceptionAsync(

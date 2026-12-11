@@ -59,15 +59,39 @@ public static class CloudUrlPolicy
             }
         }
 
-        if (uri.AbsolutePath is not ("" or "/")
-            || !string.IsNullOrEmpty(uri.Query)
-            || !string.IsNullOrEmpty(uri.Fragment))
+        if (!string.IsNullOrEmpty(uri.Query)
+            || !string.IsNullOrEmpty(uri.Fragment)
+            || !TryNormalizeBasePath(uri.AbsolutePath, out var normalizedBasePath))
         {
-            error = "Chỉ nhập địa chỉ gốc của cloud, không kèm đường dẫn, tham số hoặc neo.";
+            error = "Chỉ nhập địa chỉ gốc hoặc subpath của cloud (ví dụ https://cloud.example.com hoặc https://cloud.example.com/edufocus), không kèm tham số hay đường dẫn /v1.";
             return false;
         }
 
-        cloudBaseUrl = new Uri(uri.GetLeftPart(UriPartial.Authority));
+        cloudBaseUrl = new Uri(uri.GetLeftPart(UriPartial.Authority) + normalizedBasePath);
+        return true;
+    }
+
+    private static bool TryNormalizeBasePath(string absolutePath, out string normalizedBasePath)
+    {
+        normalizedBasePath = string.Empty;
+        if (string.IsNullOrEmpty(absolutePath) || absolutePath == "/")
+            return true;
+
+        if (absolutePath.Contains('\\') || absolutePath.Contains("//", StringComparison.Ordinal))
+            return false;
+
+        var segments = absolutePath.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+        foreach (var segment in segments)
+        {
+            if (segment is "." or ".."
+                || segment.Equals("v1", StringComparison.OrdinalIgnoreCase)
+                || segment.Any(char.IsControl))
+            {
+                return false;
+            }
+        }
+
+        normalizedBasePath = "/" + string.Join("/", segments);
         return true;
     }
 

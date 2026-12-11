@@ -511,10 +511,12 @@ public sealed class CloudSyncClient : ICloudSyncPort
         _ => throw new ArgumentException("Unsupported cloud event type.", nameof(type)),
     };
 
-    private Uri BuildUri(Uri cloudBaseUrl, string relativePath)
+    public Uri BuildUri(Uri cloudBaseUrl, string relativePath)
     {
         if (!cloudBaseUrl.IsAbsoluteUri
             || !string.IsNullOrEmpty(cloudBaseUrl.UserInfo)
+            || !string.IsNullOrEmpty(cloudBaseUrl.Query)
+            || !string.IsNullOrEmpty(cloudBaseUrl.Fragment)
             || !IsAllowedCloudEndpoint(cloudBaseUrl, _allowInsecureDevelopmentEndpoints))
         {
             throw new CloudSyncException(
@@ -522,8 +524,8 @@ public sealed class CloudSyncClient : ICloudSyncPort
                 "Địa chỉ máy chủ cloud không hợp lệ hoặc không hỗ trợ HTTPS.");
         }
 
-        var root = new Uri(cloudBaseUrl.GetLeftPart(UriPartial.Authority).TrimEnd('/') + "/");
-        return new Uri(root, relativePath);
+        var root = new Uri(cloudBaseUrl.GetLeftPart(UriPartial.Path).TrimEnd('/') + "/", UriKind.Absolute);
+        return new Uri(root, relativePath.TrimStart('/'));
     }
 
     internal static bool IsAllowedCloudEndpoint(Uri uri, bool allowInsecureDevelopmentEndpoints)
