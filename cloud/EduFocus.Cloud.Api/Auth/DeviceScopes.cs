@@ -10,6 +10,6 @@ public static class DeviceScopes
 
     public const string ClaimType = "scope";
 
-    public const string Desktop = Sync + "," + FamilyAdmin + "," + Control;
+    public const string Desktop = Sync + "," + Control;
     public const string Mobile = Read + "," + Preferences + "," + FamilyAdmin + "," + Control;
 }

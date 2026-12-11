@@ -106,7 +106,19 @@ builder.Services.AddOptions<RateLimitOptions>()
     .Validate(
         options => options.SyncRequestsPerMinute is >= 1 and <= 100_000,
         "RateLimiting:SyncRequestsPerMinute must be between 1 and 100000")
+    .Validate(
+        options => options.PreAuthRequestsPerMinute is >= 1 and <= 100_000,
+        "RateLimiting:PreAuthRequestsPerMinute must be between 1 and 100000")
+    .Validate(
+        options => options.InvalidAuthPerMinute is >= 1 and <= 10_000,
+        "RateLimiting:InvalidAuthPerMinute must be between 1 and 10000")
     .ValidateOnStart();
+
+builder.Services.AddHsts(options =>
+{
+    options.MaxAge = TimeSpan.FromDays(365);
+    options.IncludeSubDomains = true;
+});
 
 var rateLimits = builder.Configuration
     .GetSection(RateLimitOptions.SectionName)
@@ -259,13 +271,44 @@ else
 var cloudOptions = builder.Configuration
     .GetSection(CloudApiOptions.SectionName)
     .Get<CloudApiOptions>() ?? new CloudApiOptions();
-var forwardedHeaders = new ForwardedHeadersOptions
+var resolvedPublicUrl = builder.Configuration["EDUFOCUS_CLOUD_PUBLIC_URL"];
+if (!string.IsNullOrWhiteSpace(resolvedPublicUrl))
 {
-    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
-    ForwardLimit = Math.Clamp(cloudOptions.ForwardLimit, 1, 10),
-};
+    cloudOptions.PublicBaseUrl = resolvedPublicUrl.TrimEnd('/');
+}
+
+if (!app.Environment.IsDevelopment()
+    && !cloudOptions.TrustForwardedHeaders
+    && cloudOptions.PublicBaseUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+{
+    app.Logger.LogWarning(
+        "Cloud:PublicBaseUrl uses https:// ({PublicBaseUrl}) while Cloud:TrustForwardedHeaders is false. " +
+        "Enable Cloud__TrustForwardedHeaders=true behind Caddy/reverse proxy so HSTS and per-client IP rate limiting use forwarded headers.",
+        cloudOptions.PublicBaseUrl);
+}
+
 if (cloudOptions.TrustForwardedHeaders)
 {
+    // Normalize dual-stack IPv4-mapped IPv6 addresses (e.g. ::ffff:172.18.0.2 from Docker bridge)
+    // before ForwardedHeadersMiddleware matches KnownIPNetworks / KnownProxies.
+    app.Use((context, next) =>
+    {
+        if (context.Connection.RemoteIpAddress is { IsIPv4MappedToIPv6: true } remoteIp)
+        {
+            context.Connection.RemoteIpAddress = remoteIp.MapToIPv4();
+        }
+
+        return next();
+    });
+
+    var forwardedHeaders = new ForwardedHeadersOptions
+    {
+        ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
+        ForwardLimit = Math.Clamp(cloudOptions.ForwardLimit, 1, 10),
+    };
+    forwardedHeaders.KnownIPNetworks.Clear();
+    forwardedHeaders.KnownProxies.Clear();
+
     // Restrict trusted proxies to loopback, Docker/private subnets, and explicitly configured entries.
     forwardedHeaders.KnownIPNetworks.Add(System.Net.IPNetwork.Parse("127.0.0.0/8"));
     forwardedHeaders.KnownIPNetworks.Add(System.Net.IPNetwork.Parse("10.0.0.0/8"));
@@ -285,12 +328,13 @@ if (cloudOptions.TrustForwardedHeaders)
     {
         if (IPAddress.TryParse(proxyIp, out var address))
         {
-            forwardedHeaders.KnownProxies.Add(address);
+            forwardedHeaders.KnownProxies.Add(address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address);
         }
     }
+
+    app.UseForwardedHeaders(forwardedHeaders);
 }
 
-app.UseForwardedHeaders(forwardedHeaders);
 if (!app.Environment.IsDevelopment())
 {
     app.UseHsts();
@@ -321,6 +365,7 @@ app.UseWebSockets(new WebSocketOptions
 {
     KeepAliveInterval = TimeSpan.FromSeconds(pushOptions.WebSocketHeartbeatSeconds),
 });
+app.UseMiddleware<PreAuthGuardMiddleware>();
 app.UseAuthentication();
 app.UseRateLimiter();
 app.UseAuthorization();

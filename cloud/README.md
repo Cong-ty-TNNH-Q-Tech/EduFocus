@@ -112,7 +112,7 @@ thiết bị/gia đình) và điều khiển bảo vệ từ xa (`/v1/commands`,
 | `EDUFOCUS_CLOUD_AUTO_MIGRATE` | Không | `true` để startup tự chạy migration; compose mặc định bật |
 | `ASPNETCORE_ENVIRONMENT` | Không | `Development` bật OpenAPI và fallback DB |
 | `ASPNETCORE_URLS` | Không | Mặc định trong Docker là `http://+:8080` |
-| `Cloud__TrustForwardedHeaders` | Không | `true` khi chạy sau Caddy nội bộ; mặc định compose là `true` |
+| `Cloud__TrustForwardedHeaders` | Không | `true` khi chạy sau Caddy/reverse proxy nội bộ (mặc định trong `docker-compose.yml` & `.env.example` là `true`; mặc định khi chạy process trần `appsettings.json` là `false`) |
 | `Push__WebSocketEnabled` | Không | Bật kết nối WSS cho app phụ huynh; compose mặc định `true` |
 | `Push__WebSocketHeartbeatSeconds` | Không | Chu kỳ heartbeat WSS, mặc định `20` (5–120) |
 | `Push__Enabled`, `Push__VapidPublicKey`, `Push__VapidPrivateKey`, `Push__VapidSubject`, `Push__AllowedEndpointHosts__0` | Khi dùng fallback | VAPID và host endpoint UnifiedPush/ntfy |
@@ -135,8 +135,8 @@ thiết bị/gia đình) và điều khiển bảo vệ từ xa (`/v1/commands`,
 - **Phân biệt giao thức Dev vs Production:** bản thân tiến trình `EduFocus.Cloud.Api` lắng nghe HTTP khi chạy local/dev (`http://localhost:8080`) và cho healthcheck nội bộ trong mạng Docker (`http://localhost:8080/healthz`). Ở production, toàn bộ lưu lượng bên ngoài (HTTPS REST và `WSS /v1/push/stream`) **phải** đi qua Caddy/reverse proxy bật TLS + HSTS (`--profile tls`, `API_BIND=127.0.0.1`, `Cloud__TrustForwardedHeaders=true`); bản Release của desktop và Android từ chối gọi HTTP trần ra mạng ngoài.
 - Token thiết bị đục 32 byte (`efd_`/`efm_`), server chỉ lưu SHA-256 hex, so sánh constant-time,
   không log token. Pairing code chỉ lưu hash và dùng một lần.
-- Rate limit fixed-window theo IP/token: tạo phiên 10/giờ, claim 20/giờ, chung 120/phút; trả 429 kèm
-  `Retry-After`.
+- Rate limit hai lớp fixed-window: lớp pre-auth theo IP chặn sớm flood (`PreAuthRequestsPerMinute` mặc định 480/phút/IP) và lỗi Bearer sai/ngẫu nhiên (`InvalidAuthPerMinute` mặc định 30/phút/IP) trước khi hash SHA-256 hay chạm SQLite; lớp post-auth theo IP/token giới hạn tạo phiên 10/giờ, claim 20/giờ, lệnh từ xa 10/giờ, sync 60/phút/token, chung 120/phút/token; trả 429 kèm `Retry-After`.
+- Phân quyền thu hồi thiết bị: token desktop `efd_` chỉ có `sync,control` và chỉ được phép tự hủy liên kết của chính mình (`DELETE /v1/devices/self` hoặc `DELETE /v1/devices/{ownDesktopId}`), không thể thu hồi điện thoại phụ huynh; chỉ token mobile `efm_` mang `family:admin` mới được thu hồi thiết bị khác trong gia đình.
 
 ## CI
 

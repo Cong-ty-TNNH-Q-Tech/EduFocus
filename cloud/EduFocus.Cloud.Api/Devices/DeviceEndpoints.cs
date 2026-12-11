@@ -30,7 +30,7 @@ public static class DeviceEndpoints
             .RequireRateLimiting(RateLimitPolicies.Token);
 
         group.MapDelete("/{deviceId:guid}", RevokeDeviceAsync)
-            .RequireAuthorization(AuthorizationPolicies.FamilyAdmin)
+            .RequireAuthorization()
             .RequireRateLimiting(RateLimitPolicies.Token);
 
         return endpoints;
@@ -84,7 +84,9 @@ public static class DeviceEndpoints
 
         var now = DateTimeOffset.UtcNow;
         var (token, hash) = DeviceTokenService.Create(device.Kind);
-        var scopes = httpContext.User.Scopes();
+        var scopes = device.Kind == DeviceKind.Desktop
+            ? DeviceScopes.Desktop
+            : httpContext.User.Scopes();
         if (string.IsNullOrWhiteSpace(scopes))
         {
             scopes = device.Kind == DeviceKind.Desktop
@@ -144,6 +146,16 @@ public static class DeviceEndpoints
         var currentDeviceId = httpContext.User.DeviceId();
         var familyId = httpContext.User.FamilyId();
 
+        // Desktop tokens (including legacy rows that still carried family:admin)
+        // may only revoke themselves; revoking another family device requires a
+        // parent mobile device carrying family:admin (#173).
+        if (deviceId != currentDeviceId
+            && (httpContext.User.DeviceKind() != DeviceKind.Mobile
+                || !httpContext.User.HasClaim(DeviceScopes.ClaimType, DeviceScopes.FamilyAdmin)))
+        {
+            return ApiResults.Forbidden("Chỉ ứng dụng phụ huynh mới có quyền thu hồi thiết bị khác trong gia đình.");
+        }
+
         var target = await db.Devices
             .FirstOrDefaultAsync(
                 d => d.Id == deviceId && d.FamilyId == familyId,
@@ -152,9 +164,6 @@ public static class DeviceEndpoints
         {
             return ApiResults.NotFound();
         }
-
-        // The family:admin policy applies to callers; any family device may be revoked,
-        // including the caller itself (its token stops working after this request).
 
         if (target.RevokedAtUtc is null)
         {

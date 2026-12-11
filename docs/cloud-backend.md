@@ -245,9 +245,9 @@ Base path: `/v1`. Response lỗi dùng JSON `{"error":{"code","message","traceId
 |---|---|---|---|
 | `POST` | `/v1/pairing/sessions` | không | Desktop tạo phiên ghép nối, nhận `code` + token desktop (rate limit theo IP) |
 | `POST` | `/v1/pairing/claim` | không | Mobile claim bằng `code` (+ `sessionId` tùy chọn), trả token mobile |
-| `GET` | `/v1/pairing/sessions/{id}` | `efd_`+`family:admin` | Desktop poll trạng thái phiên (hết hạn 10 phút) |
+| `GET` | `/v1/pairing/sessions/{id}` | `efd_`+`sync` | Desktop poll trạng thái phiên của chính mình (hết hạn 10 phút) |
 | `GET` | `/v1/link/status` | `efd_`/`efm_` | Trạng thái ghép nối, thiết bị, lần đồng bộ cuối |
-| `DELETE` | `/v1/devices/{id}` | `family:admin` | Thu hồi thiết bị, token và push registration |
+| `DELETE` | `/v1/devices/{id}` | `efm_`+`family:admin` (hoặc tự thu hồi chính mình) | Thu hồi thiết bị, token và push registration (desktop chỉ được tự thu hồi chính nó) |
 | `POST` | `/v1/devices/token/rotate` | `efd_`/`efm_` | Xoay token của chính thiết bị đang gọi |
 | `POST` | `/v1/sync/events` | `efd_`+`sync` | Ingest batch sự kiện |
 | `POST` | `/v1/push/registrations` | `efm_` | Đăng ký/cập nhật UnifiedPush endpoint + khóa Web Push fallback |
@@ -270,7 +270,7 @@ Base path: `/v1`. Response lỗi dùng JSON `{"error":{"code","message","traceId
 | `DELETE` | `/v1/family` | `efm_`+`family:admin` | Xóa toàn bộ dữ liệu cloud (body `{"confirmation":"XÓA"}`) |
 | `GET` | `/healthz` | không | Health check cho container/orchestrator |
 
-Rate limit fixed-window: tạo phiên **10/giờ/IP**, claim **20/giờ/IP**, tạo lệnh điều khiển **10/giờ/thiết bị mobile** (dùng chung hạn mức **120/phút/token**), sync **60/phút/token**, chung **120/phút/token**;
+Rate limit fixed-window hai lớp: pre-auth theo IP (**480/phút/IP** tổng và **30 lỗi Bearer/phút/IP** chặn trước khi hash SHA-256 hay đọc SQLite); post-auth gồm tạo phiên **10/giờ/IP**, claim **20/giờ/IP**, tạo lệnh điều khiển **10/giờ/thiết bị mobile** (dùng chung hạn mức **120/phút/token**), sync **60/phút/token**, chung **120/phút/token**;
 vượt → `429` kèm `Retry-After` và `code: rate_limited`.
 
 ### 4.1. Ghép nối
@@ -374,8 +374,7 @@ tồn tại.
 - `GET /v1/notifications/{id}` (`read`): trả cùng cấu trúc chi tiết metadata cho một thông báo;
   `referenceId` của `session_activity_report` là Id report để app tải đúng báo cáo.
 - `GET /v1/devices` (`read`): danh sách thiết bị trong gia đình kèm `revokedAtUtc`.
-- `DELETE /v1/devices/{id}` (`family:admin`): thu hồi bất kỳ thiết bị nào trong gia đình, kể cả thiết
-  bị đang gọi (token bị thu hồi có hiệu lực ngay ở request kế tiếp).
+- `DELETE /v1/devices/{id}`: thiết bị `efm_` có `family:admin` được thu hồi bất kỳ thiết bị nào trong gia đình; thiết bị `efd_` (kể cả token cũ) chỉ được phép tự thu hồi chính mình (`id == callerDeviceId`, hoặc qua `DELETE /v1/devices/self`), gọi lên thiết bị khác trả `403 forbidden`. Token bị thu hồi mất hiệu lực ngay ở request kế tiếp.
 - `DELETE /v1/family` (`family:admin`): body `{ "confirmation": "XÓA" }` (so khớp chính xác, sai →
   `400 confirmation_required`). Xóa cứng ngay trong một transaction theo cascade (thiết bị, token,
   push registration, preference, summary, sync event, notification, pairing session, command, trạng thái bảo vệ) và ghi audit ẩn

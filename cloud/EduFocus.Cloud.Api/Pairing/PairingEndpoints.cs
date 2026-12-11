@@ -33,7 +33,7 @@ public static class PairingEndpoints
             .AllowAnonymous();
 
         group.MapGet("/sessions/{sessionId:guid}", GetSessionStatusAsync)
-            .RequireAuthorization(AuthorizationPolicies.FamilyAdmin)
+            .RequireAuthorization(AuthorizationPolicies.Sync)
             .RequireRateLimiting(RateLimitPolicies.Token);
 
         return endpoints;
