@@ -9,6 +9,7 @@ public partial class SessionReportPage : ContentPage, IQueryAttributable
     private readonly SessionReportViewModel _viewModel;
     private Guid? _reportId;
     private Guid? _sessionId;
+    private bool _deleting;
 
     public SessionReportPage()
     {
@@ -63,6 +64,10 @@ public partial class SessionReportPage : ContentPage, IQueryAttributable
 
     private async void OnDeleteClicked(object? sender, EventArgs e)
     {
+        if (_deleting)
+            return;
+
+        _deleting = true;
         try
         {
             var confirmed = await DisplayAlertAsync(
@@ -78,6 +83,10 @@ public partial class SessionReportPage : ContentPage, IQueryAttributable
         catch (Exception ex)
         {
             Debug.WriteLine($"Session report delete failed: {ex.GetType().Name}");
+        }
+        finally
+        {
+            _deleting = false;
         }
     }
 }

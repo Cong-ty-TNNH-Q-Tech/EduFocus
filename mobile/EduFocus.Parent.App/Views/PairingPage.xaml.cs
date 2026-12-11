@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using EduFocus.Parent.App.Services;
 using EduFocus.Parent.App.ViewModels;
 using EduFocus.Parent.Core.Presentation;
@@ -10,13 +11,16 @@ namespace EduFocus.Parent.App.Views;
 public partial class PairingPage : ContentPage, IQueryAttributable
 {
     private readonly PairingViewModel _viewModel;
+    private bool _propertyChangedSubscribed;
     private bool _handlingScan;
+    private bool _togglingScanner;
+    private bool _navigating;
+    private bool _completingPairing;
 
     public PairingPage()
     {
         InitializeComponent();
         _viewModel = ServiceHelper.GetService<PairingViewModel>();
-        _viewModel.PropertyChanged += OnViewModelPropertyChanged;
         BindingContext = _viewModel;
     }
 
@@ -29,9 +33,12 @@ public partial class PairingPage : ContentPage, IQueryAttributable
     protected override void OnAppearing()
     {
         base.OnAppearing();
+        SubscribeViewModel();
         _viewModel.RefreshLinkedState();
         _viewModel.ConfirmReplaceAsync = ConfirmReplaceAsync;
+        _viewModel.PairingSucceeded -= OnPairingSucceeded;
         _viewModel.PairingSucceeded += OnPairingSucceeded;
+        UpdateScanner();
     }
 
     protected override void OnDisappearing()
@@ -39,7 +46,40 @@ public partial class PairingPage : ContentPage, IQueryAttributable
         _viewModel.PairingSucceeded -= OnPairingSucceeded;
         _viewModel.ConfirmReplaceAsync = null;
         _viewModel.SetScannerActive(false);
+        UnsubscribeViewModel();
+        TeardownScanner();
         base.OnDisappearing();
+    }
+
+    protected override void OnHandlerChanging(HandlerChangingEventArgs args)
+    {
+        if (args.NewHandler is null)
+        {
+            _viewModel.PairingSucceeded -= OnPairingSucceeded;
+            _viewModel.ConfirmReplaceAsync = null;
+            UnsubscribeViewModel();
+            TeardownScanner();
+        }
+
+        base.OnHandlerChanging(args);
+    }
+
+    private void SubscribeViewModel()
+    {
+        if (_propertyChangedSubscribed)
+            return;
+
+        _viewModel.PropertyChanged += OnViewModelPropertyChanged;
+        _propertyChangedSubscribed = true;
+    }
+
+    private void UnsubscribeViewModel()
+    {
+        if (!_propertyChangedSubscribed)
+            return;
+
+        _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
+        _propertyChangedSubscribed = false;
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -61,55 +101,115 @@ public partial class PairingPage : ContentPage, IQueryAttributable
                 HorizontalOptions = LayoutOptions.Fill,
                 VerticalOptions = LayoutOptions.Fill,
             };
+            SemanticProperties.SetDescription(scanner, "Khung quét mã QR ghép nối từ máy tính");
             scanner.BarcodesDetected += OnBarcodesDetected;
             ScannerHost.Content = scanner;
         }
         else
         {
-            if (ScannerHost.Content is CameraBarcodeReaderView scanner)
-                scanner.BarcodesDetected -= OnBarcodesDetected;
+            TeardownScanner();
+        }
+    }
 
+    private void TeardownScanner()
+    {
+        if (ScannerHost.Content is not CameraBarcodeReaderView scanner)
+        {
             ScannerHost.Content = null;
+            return;
+        }
+
+        try
+        {
+            scanner.BarcodesDetected -= OnBarcodesDetected;
+            scanner.IsDetecting = false;
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"QR scanner stop failed: {ex.GetType().Name}");
+        }
+
+        ScannerHost.Content = null;
+
+        try
+        {
+            scanner.Handler?.DisconnectHandler();
+            (scanner as IDisposable)?.Dispose();
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"QR scanner dispose failed: {ex.GetType().Name}");
         }
     }
 
     private async void OnBarcodesDetected(object? sender, BarcodeDetectionEventArgs e)
     {
+        if (_handlingScan)
+            return;
+
         var raw = e.Results?.FirstOrDefault()?.Value;
         if (string.IsNullOrWhiteSpace(raw))
             return;
 
-        await MainThread.InvokeOnMainThreadAsync(async () =>
+        try
         {
-            if (_handlingScan)
-                return;
+            await MainThread.InvokeOnMainThreadAsync(async () =>
+            {
+                if (_handlingScan)
+                    return;
 
-            _handlingScan = true;
-            try
-            {
-                _viewModel.SetScannerActive(false);
-                await _viewModel.HandleScannedPayloadAsync(raw);
-            }
-            finally
-            {
-                _handlingScan = false;
-            }
-        });
+                _handlingScan = true;
+                try
+                {
+                    _viewModel.SetScannerActive(false);
+                    TeardownScanner();
+                    await _viewModel.HandleScannedPayloadAsync(raw);
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine($"QR scan handling failed: {ex.GetType().Name}");
+                }
+                finally
+                {
+                    _handlingScan = false;
+                }
+            });
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"QR scan dispatch failed: {ex.GetType().Name}");
+        }
     }
 
     private async void OnToggleScannerClicked(object sender, EventArgs e)
     {
-        if (_viewModel.IsScannerActive)
-        {
-            _viewModel.SetScannerActive(false);
+        if (_togglingScanner)
             return;
-        }
 
-        var status = await Permissions.RequestAsync<Permissions.Camera>();
-        if (status == PermissionStatus.Granted)
-            _viewModel.SetScannerActive(true);
-        else
-            _viewModel.ReportCameraPermissionDenied();
+        _togglingScanner = true;
+        try
+        {
+            if (_viewModel.IsScannerActive)
+            {
+                _viewModel.SetScannerActive(false);
+                return;
+            }
+
+            var status = await Permissions.RequestAsync<Permissions.Camera>();
+            if (status == PermissionStatus.Granted)
+                _viewModel.SetScannerActive(true);
+            else
+                _viewModel.ReportCameraPermissionDenied();
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Camera toggle failed: {ex.GetType().Name}");
+            _viewModel.SetScannerActive(false);
+        }
+        finally
+        {
+            _togglingScanner = false;
+        }
     }
 
     private void OnOpenPermissionSettingsClicked(object sender, EventArgs e) =>
@@ -117,8 +217,24 @@ public partial class PairingPage : ContentPage, IQueryAttributable
 
     private async void OnBackClicked(object sender, EventArgs e)
     {
-        _viewModel.SetScannerActive(false);
-        await Shell.Current.GoToAsync(_viewModel.IsAlreadyLinked ? "//settings" : "//welcome");
+        if (_navigating)
+            return;
+
+        _navigating = true;
+        try
+        {
+            _viewModel.SetScannerActive(false);
+            TeardownScanner();
+            await Shell.Current.GoToAsync(_viewModel.IsAlreadyLinked ? "//settings" : "//welcome");
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Pairing back navigation failed: {ex.GetType().Name}");
+        }
+        finally
+        {
+            _navigating = false;
+        }
     }
 
     private async Task<bool> ConfirmReplaceAsync() =>
@@ -130,23 +246,38 @@ public partial class PairingPage : ContentPage, IQueryAttributable
 
     private async void OnPairingSucceeded(object? sender, EventArgs e)
     {
-        ServiceHelper.GetService<SessionExpiryService>().Reset();
+        if (_completingPairing)
+            return;
 
-        await DisplayAlertAsync(
-            "Ghép nối thành công",
-            "Từ giờ bạn sẽ nhận thông báo và báo cáo tổng hợp từ máy tính.",
-            "Xem tổng quan");
-
+        _completingPairing = true;
         try
         {
-            var coordinator = ServiceHelper.GetService<PushCoordinator>();
-            await coordinator.EnableNotificationsAsync(this, forceReconnect: true);
+            ServiceHelper.GetService<SessionExpiryService>().Reset();
+
+            await DisplayAlertAsync(
+                "Ghép nối thành công",
+                "Từ giờ bạn sẽ nhận thông báo và báo cáo tổng hợp từ máy tính.",
+                "Xem tổng quan");
+
+            try
+            {
+                var coordinator = ServiceHelper.GetService<PushCoordinator>();
+                await coordinator.EnableNotificationsAsync(this, forceReconnect: true);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"Push setup skipped: {ex.GetType().Name}");
+            }
+
+            await Shell.Current.GoToAsync("//overview");
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"Push setup skipped: {ex.GetType().Name}");
+            Debug.WriteLine($"Pairing completion flow failed: {ex.GetType().Name}");
         }
-
-        await Shell.Current.GoToAsync("//overview");
+        finally
+        {
+            _completingPairing = false;
+        }
     }
 }

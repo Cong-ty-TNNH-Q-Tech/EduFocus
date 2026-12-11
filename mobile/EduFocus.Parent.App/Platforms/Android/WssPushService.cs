@@ -3,12 +3,10 @@ using Android.App;
 using Android.Content;
 using Android.Content.PM;
 using Android.OS;
-using AndroidX.Core.App;
 using EduFocus.Parent.App.Services;
 using EduFocus.Parent.Core.Push;
 using Application = Android.App.Application;
 using Debug = System.Diagnostics.Debug;
-using OperationCanceledException = System.OperationCanceledException;
 
 namespace EduFocus.Parent.App;
 
@@ -20,15 +18,13 @@ public sealed class WssPushService : Service
     public const string ActionRestart = "edufocus.action.WSS_RESTART";
     private const string ChannelId = "edufocus_connection";
     private const int NotificationId = 41001;
-    private static int _running;
 
-    private readonly object _loopGate = new();
-    private CancellationTokenSource? _cancellation;
-    private bool _loopRunning;
+    private static readonly PushStreamLifecycleCoordinator Coordinator = CreateCoordinator();
+    private static WssPushService? _activeInstance;
 
     public static event Action? StateChanged;
 
-    public static bool IsRunning => Volatile.Read(ref _running) == 1;
+    public static bool IsRunning => Coordinator.IsRunning;
 
     public static void Start(bool restart = false)
     {
@@ -99,142 +95,53 @@ public sealed class WssPushService : Service
         catch (Exception exception)
         {
             Debug.WriteLine($"Push stream service foreground failed: {exception.GetType().Name}");
-            Interlocked.Exchange(ref _running, 0);
-            StateChanged?.Invoke();
+            _ = Coordinator.StopAsync();
             StopSelf(startId);
             return StartCommandResult.NotSticky;
         }
 
+        Volatile.Write(ref _activeInstance, this);
         var restartRequested = string.Equals(intent?.Action, ActionRestart, StringComparison.Ordinal);
-        CancellationTokenSource? previousCts = null;
-        CancellationTokenSource? startCts = null;
-
-        lock (_loopGate)
-        {
-            if (restartRequested && _loopRunning)
-            {
-                previousCts = _cancellation;
-                _cancellation = null;
-                _loopRunning = false;
-            }
-
-            if (!_loopRunning)
-            {
-                startCts = new CancellationTokenSource();
-                _cancellation = startCts;
-                _loopRunning = true;
-                Interlocked.Exchange(ref _running, 1);
-            }
-        }
-
-        if (previousCts is not null)
-        {
-            try
-            {
-                previousCts.Cancel();
-            }
-            catch (ObjectDisposedException)
-            {
-            }
-
-            previousCts.Dispose();
-        }
-
-        if (startCts is not null)
-        {
-            StateChanged?.Invoke();
-            _ = RunAsync(startCts, startId);
-        }
+        _ = Coordinator.StartAsync(restartRequested, startId);
 
         return StartCommandResult.Sticky;
     }
 
     public override void OnDestroy()
     {
-        CancellationTokenSource? cts;
-        lock (_loopGate)
-        {
-            cts = _cancellation;
-            _cancellation = null;
-            _loopRunning = false;
-            Interlocked.Exchange(ref _running, 0);
-        }
-
-        if (cts is not null)
-        {
-            try
-            {
-                cts.Cancel();
-            }
-            catch (ObjectDisposedException)
-            {
-            }
-
-            cts.Dispose();
-        }
-
-        StateChanged?.Invoke();
+        Interlocked.CompareExchange(ref _activeInstance, null, this);
+        _ = Coordinator.StopAsync();
         StopForeground(StopForegroundFlags.Remove);
         base.OnDestroy();
     }
 
     public override IBinder? OnBind(Intent? intent) => null;
 
-    private async Task RunAsync(CancellationTokenSource cts, int startId)
+    private static PushStreamLifecycleCoordinator CreateCoordinator()
     {
-        var cancellationToken = cts.Token;
+        var coordinator = new PushStreamLifecycleCoordinator(
+            RunClientLoopAsync,
+            onUnexpectedStop: startId => Volatile.Read(ref _activeInstance)?.TryStopSelf(startId));
+        coordinator.StateChanged += () => StateChanged?.Invoke();
+        return coordinator;
+    }
+
+    private static async Task RunClientLoopAsync(CancellationToken cancellationToken)
+    {
+        var client = ServiceHelper.GetService<IPushStreamClient>();
+        var handler = ServiceHelper.GetService<PushMessageHandler>();
+        await client.RunAsync(handler.Handle, cancellationToken);
+    }
+
+    private void TryStopSelf(int startId)
+    {
         try
         {
-            var client = ServiceHelper.GetService<IPushStreamClient>();
-            var handler = ServiceHelper.GetService<PushMessageHandler>();
-            await client.RunAsync(handler.Handle, cancellationToken);
-        }
-        catch (OperationCanceledException)
-        {
+            StopSelf(startId);
         }
         catch (Exception exception)
         {
-            Debug.WriteLine($"Push stream service stopped: {exception.GetType().Name}");
-        }
-        finally
-        {
-            var wasCancelled = true;
-            try
-            {
-                wasCancelled = cts.IsCancellationRequested;
-            }
-            catch (ObjectDisposedException)
-            {
-            }
-
-            var isCurrent = false;
-            lock (_loopGate)
-            {
-                if (ReferenceEquals(_cancellation, cts))
-                {
-                    _cancellation = null;
-                    _loopRunning = false;
-                    Interlocked.Exchange(ref _running, 0);
-                    isCurrent = true;
-                }
-            }
-
-            try
-            {
-                cts.Dispose();
-            }
-            catch (ObjectDisposedException)
-            {
-            }
-
-            if (isCurrent)
-            {
-                StateChanged?.Invoke();
-                if (!wasCancelled)
-                {
-                    StopSelf(startId);
-                }
-            }
+            Debug.WriteLine($"Push stream StopSelf failed: {exception.GetType().Name}");
         }
     }
 

@@ -2,32 +2,17 @@ using EduFocus.Parent.Core.Services;
 
 namespace EduFocus.Parent.App.Services;
 
-public sealed class SecureStorageTokenStore : ITokenStore
+public sealed class SecureStorageTokenStore() : SecretBackendTokenStore(new MauiSecureStorageBackend())
 {
-    private const string TokenKey = "edufocus.parent.mobile_token";
-    private const string PendingRevokeTokenKey = "edufocus.parent.pending_revoke_token";
-
-    public Task<string?> GetTokenAsync(CancellationToken cancellationToken = default) =>
-        SecureStorage.Default.GetAsync(TokenKey);
-
-    public Task SaveTokenAsync(string token, CancellationToken cancellationToken = default) =>
-        SecureStorage.Default.SetAsync(TokenKey, token);
-
-    public Task ClearAsync(CancellationToken cancellationToken = default)
+    private sealed class MauiSecureStorageBackend : ISecureKeyValueBackend
     {
-        SecureStorage.Default.Remove(TokenKey);
-        return Task.CompletedTask;
-    }
+        public Task<string?> GetAsync(string key) =>
+            SecureStorage.Default.GetAsync(key);
 
-    public Task<string?> GetPendingRevokeTokenAsync(CancellationToken cancellationToken = default) =>
-        SecureStorage.Default.GetAsync(PendingRevokeTokenKey);
+        public Task SetAsync(string key, string value) =>
+            SecureStorage.Default.SetAsync(key, value);
 
-    public Task SavePendingRevokeTokenAsync(string token, CancellationToken cancellationToken = default) =>
-        SecureStorage.Default.SetAsync(PendingRevokeTokenKey, token);
-
-    public Task ClearPendingRevokeTokenAsync(CancellationToken cancellationToken = default)
-    {
-        SecureStorage.Default.Remove(PendingRevokeTokenKey);
-        return Task.CompletedTask;
+        public bool Remove(string key) =>
+            SecureStorage.Default.Remove(key);
     }
 }

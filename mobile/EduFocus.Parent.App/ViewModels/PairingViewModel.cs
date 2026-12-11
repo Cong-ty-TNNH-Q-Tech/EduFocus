@@ -173,7 +173,7 @@ public sealed partial class PairingViewModel : ObservableObject
         }
 
         var sessionId = code == _prefillCode ? _prefillSessionId : null;
-        await ClaimAsync(code, url!.GetLeftPart(UriPartial.Authority), sessionId);
+        await ClaimAsync(code, url!.GetLeftPart(UriPartial.Path).TrimEnd('/'), sessionId);
     }
 
     private async Task ClaimAsync(string code, string cloudBaseUrl, Guid? sessionId)
