@@ -587,4 +587,79 @@ public sealed class SyncIngestTests
 
     private static CloudDbContext CreateContext(string connectionString) =>
             new(new DbContextOptionsBuilder<CloudDbContext>().UseSqlite(connectionString).Options);
+
+    [Fact]
+    public async Task Unique_constraint_race_on_ClientEventId_returns_Duplicate_without_aborting_batch()
+    {
+        var connectionString = Environment.GetEnvironmentVariable(TestDbVariable);
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            return;
+        }
+
+        await ResetDatabaseAsync(connectionString);
+        var now = DateTimeOffset.UtcNow;
+        var localDate = LocalToday().ToString("yyyy-MM-dd");
+        var familyId = Guid.NewGuid();
+        var deviceId = Guid.NewGuid();
+
+        await using (var seedDb = CreateContext(connectionString))
+        {
+            seedDb.Families.Add(new Family
+            {
+                Id = familyId,
+                CreatedAtUtc = now,
+                TimeZoneId = "Asia/Ho_Chi_Minh",
+            });
+            seedDb.Devices.Add(new Device
+            {
+                Id = deviceId,
+                FamilyId = familyId,
+                Kind = DeviceKind.Desktop,
+                DisplayName = "Student PC",
+                Platform = "windows",
+                CreatedAtUtc = now,
+                LastSeenAtUtc = now,
+            });
+            // Pre-insert "raced-event" directly into DB without putting it into knownDuplicates,
+            // simulating another request inserting the same ClientEventId right after the precheck!
+            seedDb.SyncEvents.Add(new SyncEvent
+            {
+                Id = Guid.NewGuid(),
+                FamilyId = familyId,
+                ClientEventId = "raced-event",
+                Type = EduFocus.Cloud.Data.Entities.SyncEventType.BlockedAttempt,
+                ReceivedAtUtc = now,
+                ProcessedAtUtc = now,
+                Status = SyncEventStatus.Processed,
+            });
+            await seedDb.SaveChangesAsync();
+        }
+
+        await using var db = CreateContext(connectionString);
+        var family = await db.Families.SingleAsync(f => f.Id == familyId);
+        var knownDuplicates = new HashSet<string>(StringComparer.Ordinal); // Empty -> forces DB unique constraint race!
+        var options = new EduFocus.Cloud.Api.Options.SyncOptions();
+
+        var racedDto = new SyncEventDto(
+            "raced-event",
+            EduFocus.Cloud.Contracts.Sync.SyncEventType.BlockedAttempt,
+            now,
+            JsonSerializer.SerializeToElement(new { localDate }));
+        var (racedResult, _) = await EduFocus.Cloud.Api.Sync.SyncEndpoints.ProcessEventAsync(
+            db, family, deviceId, racedDto, now, options, knownDuplicates, CancellationToken.None);
+
+        Assert.Equal(SyncEventResultStatus.Duplicate, racedResult.Status);
+
+        // Subsequent valid event on the same DbContext still applies cleanly!
+        var nextDto = new SyncEventDto(
+            "fresh-event-after-race",
+            EduFocus.Cloud.Contracts.Sync.SyncEventType.BlockedAttempt,
+            now,
+            JsonSerializer.SerializeToElement(new { localDate }));
+        var (nextResult, _) = await EduFocus.Cloud.Api.Sync.SyncEndpoints.ProcessEventAsync(
+            db, family, deviceId, nextDto, now, options, knownDuplicates, CancellationToken.None);
+
+        Assert.Equal(SyncEventResultStatus.Applied, nextResult.Status);
+    }
 }

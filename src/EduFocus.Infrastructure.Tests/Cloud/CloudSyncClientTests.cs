@@ -399,6 +399,18 @@ public sealed class CloudSyncClientTests
     }
 
     [Fact]
+    public async Task BuildUri_preserves_subpath_prefix_on_requests()
+    {
+        var handler = new StubHandler(_ => JsonResponse(HttpStatusCode.OK, new { success = true }));
+        var client = new CloudSyncClient(new HttpClient(handler));
+
+        await client.RevokeCurrentDeviceAsync(new Uri("https://cloud.example.com/edufocus"), Token);
+
+        handler.Requests.Should().ContainSingle();
+        handler.Requests[0].Uri.Should().Be(new Uri("https://cloud.example.com/edufocus/v1/devices/self"));
+    }
+
+    [Fact]
     public async Task Poll_pending_command_maps_200_response_and_wait_query()
     {
         var commandId = Guid.Parse("55555555-6666-7777-8888-999999999999");

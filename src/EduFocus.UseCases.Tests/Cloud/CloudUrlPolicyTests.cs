@@ -11,6 +11,8 @@ public sealed class CloudUrlPolicyTests
     [InlineData("  https://cloud.example.com  ", "https://cloud.example.com")]
     [InlineData("https://cloud.example.com:8443", "https://cloud.example.com:8443")]
     [InlineData("HTTPS://Cloud.Example.COM", "https://cloud.example.com")]
+    [InlineData("https://cloud.example.com/edufocus", "https://cloud.example.com/edufocus")]
+    [InlineData("https://cloud.example.com/edufocus/", "https://cloud.example.com/edufocus")]
     public void Https_endpoints_are_accepted_and_normalized(string input, string expected)
     {
         var ok = CloudUrlPolicy.TryNormalize(input, allowInsecureDevelopmentEndpoints: false, out var url, out var error);
@@ -78,8 +80,8 @@ public sealed class CloudUrlPolicyTests
     [InlineData("cloud.example.com")]
     [InlineData("ftp://cloud.example.com")]
     [InlineData("https://user:secret@cloud.example.com")]
-    [InlineData("https://cloud.example.com/api")]
-    [InlineData("https://cloud.example.com/api/")]
+    [InlineData("https://cloud.example.com/v1/sync")]
+    [InlineData("https://cloud.example.com/edufocus//nested")]
     [InlineData("https://cloud.example.com?x=1")]
     [InlineData("https://cloud.example.com#fragment")]
     public void Malformed_or_unsupported_urls_are_rejected(string input)

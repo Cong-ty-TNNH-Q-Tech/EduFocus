@@ -118,6 +118,29 @@ public sealed class CloudApiClientTests
         await client.DeleteAsync("/v1/devices/1");
     }
 
+    [Fact]
+    public async Task Subpath_base_url_is_preserved_across_leading_slash_requests_pairing_and_wss()
+    {
+        var handler = new StubHttpMessageHandler(_ => JsonResponse(
+            HttpStatusCode.OK, """{"status":"healthy","checkedAtUtc":"2026-11-17T08:00:00+00:00"}"""));
+        var client = CreateClient(handler, baseUrl: "https://cloud.example.com/edufocus");
+
+        var health = await client.GetAsync<HealthResponse>("/v1/health");
+
+        Assert.Equal("healthy", health.Status);
+        Assert.Equal("https://cloud.example.com/edufocus/v1/health", handler.LastRequest?.RequestUri?.ToString());
+
+        Assert.True(EduFocus.Parent.Core.Pairing.CloudServerUrl.TryNormalize(
+            "https://cloud.example.com/edufocus/",
+            allowInsecureDevelopmentEndpoints: false,
+            out var normalizedBase,
+            out _));
+        Assert.Equal("https://cloud.example.com/edufocus", normalizedBase!.ToString());
+
+        var wssUri = EduFocus.Parent.Core.Push.PushStreamClient.BuildStreamUri("https://cloud.example.com/edufocus");
+        Assert.Equal("wss://cloud.example.com/edufocus/v1/push/stream", wssUri.ToString());
+    }
+
     private static CloudApiClient CreateClient(
         StubHttpMessageHandler handler,
         string? baseUrl = "https://cloud.example.com",

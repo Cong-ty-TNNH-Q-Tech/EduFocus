@@ -494,8 +494,13 @@ yêu cầu; retention chỉ dọn các bản ghi còn sót của gia đình đã
   chia sẻ hoạt động đang bật (mặc định sau khi ghép nối) — danh sách tên app/website theo từng phiên
   (không URL/title).
 - Không hỗ trợ đồng bộ hai chiều cấu hình blocklist từ điện thoại trong bản này.
-- SQLite phù hợp một instance API; không scale ngang nhiều replica cùng một file. Nếu cần HA/quy mô
-  lớn hơn, phải đổi sang database server (ví dụ PostgreSQL) và cập nhật migration/backup.
+- SQLite phù hợp một instance API (single-writer); không scale ngang nhiều replica cùng một file. Rate limiting (`pairing:create`, `pairing:claim`, `token`) dùng bộ đếm trong RAM của từng instance API và phân vùng theo IP đối với endpoint chưa xác thực — nhiều thiết bị cùng NAT công cộng sẽ dùng chung hạn mức IP, và khi khởi động lại container bộ đếm sẽ reset. Nếu triển khai sau reverse proxy (Caddy/Nginx), cần cấu hình đúng `Cloud__TrustForwardedHeaders=true` trên mạng nội bộ tin cậy để tránh toàn bộ client dùng chung IP proxy. Nếu cần HA/multi-replica, phải chuyển sang PostgreSQL + distributed rate limiter.
+- Triển khai dưới subpath (ví dụ `https://example.com/edufocus`): cả Desktop (`CloudUrlPolicy` / `CloudSyncClient`), Mobile (`CloudServerUrl` / `CloudApiClient` / `PushStreamClient` WSS) đều giữ nguyên tiền tố subpath khi ghép nối và gọi `/v1/...` (reverse proxy strip prefix `/edufocus` trước khi forward vào container API).
+- Chính sách Quiet Hours (giờ yên lặng):
+  - **Bypass ngay lập tức:** `security_alert` (khi `SecurityAlertBypassQuietHours = true`).
+  - **Trì hoãn (Defer) tới khi hết giờ yên lặng (tối đa 24 giờ):** các thông báo tổng hợp/trạng thái quan trọng gồm `daily_summary`, `session_activity_report`, `protection_off` (và `security_alert` nếu tắt bypass) được giữ ở trạng thái `Pending` (`quiet_hours_deferred`) để đẩy ngay sau khi hết khung giờ yên lặng.
+  - **Chặn đẩy (Suppress push, vẫn giữ trong danh sách thông báo trong app):** các cảnh báo tức thời (`attention_alert`, `blocked_attempt`, `activity_alert`) được đánh dấu `Suppressed` (`quiet_hours`) nhằm tránh dồn hàng loạt cảnh báo cũ vào buổi sáng.
+- Kết nối WebSocket (`/v1/push/stream`) giới hạn tối đa `Push__MaxWebSocketConnectionsPerFamily` (mặc định 8 thiết bị/kết nối đồng thời mỗi gia đình, tự thu hồi kết nối cũ nhất hoặc quá hạn `Push__WebSocketIdleTimeoutSeconds` = 180 giây). Danh sách báo cáo phiên `GET /v1/reports/sessions` hỗ trợ phân trang `limit` (mặc định 100, tối đa 200) và `offset`, kèm header `X-Total-Count` và `X-Has-More`.
 - Nếu phụ huynh tự host, chất lượng dịch vụ và trách nhiệm pháp lý thuộc về họ.
 
 ## 10. Tài liệu liên quan

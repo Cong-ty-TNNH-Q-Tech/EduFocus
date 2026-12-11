@@ -382,6 +382,95 @@ public sealed class ReadApiTests
     }
 
     [Fact]
+    public async Task Session_reports_support_pagination_and_fast_31_day_queries()
+    {
+        var connectionString = TestConnectionString();
+        if (connectionString is null)
+        {
+            return;
+        }
+
+        await ResetDatabaseAsync(connectionString);
+        await using var factory = new CloudApiFactory(connectionString);
+        using var anonymous = factory.CreateClient();
+        var paired = await PairAsync(anonymous);
+        using var desktop = CreateClient(factory, paired.DesktopToken);
+        using var mobile = CreateClient(factory, paired.MobileToken);
+
+        var today = LocalToday();
+        var from = today.AddDays(-30);
+        var baseStart = DateTimeOffset.UtcNow.AddDays(-30);
+
+        await using (var db = CreateContext(connectionString))
+        {
+            var desktopId = await db.Devices
+                .Where(d => d.FamilyId == paired.FamilyId && d.Kind == DeviceKind.Desktop)
+                .Select(d => d.Id)
+                .SingleAsync();
+
+            for (var i = 0; i < 45; i++)
+            {
+                var reportId = Guid.NewGuid();
+                var started = baseStart.AddHours(i * 12);
+                db.SessionReports.Add(new SessionReport
+                {
+                    Id = reportId,
+                    FamilyId = paired.FamilyId,
+                    DesktopDeviceId = desktopId,
+                    SessionId = Guid.NewGuid(),
+                    LocalDate = from.AddDays(i % 31),
+                    StartedAtUtc = started,
+                    EndedAtUtc = started.AddMinutes(45),
+                    Status = EduFocus.Cloud.Data.Entities.SessionReportStatus.Completed,
+                    Trigger = EduFocus.Cloud.Data.Entities.SessionReportTrigger.Manual,
+                    TrackedSeconds = 2700,
+                    CreatedAtUtc = started,
+                    UpdatedAtUtc = started,
+                });
+                db.SessionReportActivities.Add(new SessionReportActivity
+                {
+                    Id = Guid.NewGuid(),
+                    SessionReportId = reportId,
+                    Kind = EduFocus.Cloud.Data.Entities.SessionActivityKind.App,
+                    Name = "Code.exe",
+                    Seconds = 1800,
+                    Ordinal = 0,
+                });
+            }
+
+            await db.SaveChangesAsync();
+        }
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var page1Response = await mobile.GetAsync(
+            $"/v1/reports/sessions?from={from:yyyy-MM-dd}&to={today:yyyy-MM-dd}&limit=20&offset=0");
+        sw.Stop();
+
+        Assert.Equal(HttpStatusCode.OK, page1Response.StatusCode);
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(3), $"31-day paged session query took {sw.Elapsed.TotalMilliseconds:F0} ms.");
+        Assert.Equal("45", Assert.Single(page1Response.Headers.GetValues("X-Total-Count")));
+        Assert.Equal("true", Assert.Single(page1Response.Headers.GetValues("X-Has-More")));
+        var page1 = await page1Response.Content.ReadFromJsonAsync<List<SessionReportSummaryDto>>(Json);
+        Assert.Equal(20, page1!.Count);
+
+        var page3Response = await mobile.GetAsync(
+            $"/v1/reports/sessions?from={from:yyyy-MM-dd}&to={today:yyyy-MM-dd}&limit=20&offset=40");
+        Assert.Equal("false", Assert.Single(page3Response.Headers.GetValues("X-Has-More")));
+        var page3 = await page3Response.Content.ReadFromJsonAsync<List<SessionReportSummaryDto>>(Json);
+        Assert.Equal(5, page3!.Count);
+
+        var badLimit = await mobile.GetAsync(
+            $"/v1/reports/sessions?from={from:yyyy-MM-dd}&to={today:yyyy-MM-dd}&limit=201");
+        Assert.Equal(HttpStatusCode.BadRequest, badLimit.StatusCode);
+        Assert.Equal("invalid_limit", await ReadErrorCodeAsync(badLimit));
+
+        var badOffset = await mobile.GetAsync(
+            $"/v1/reports/sessions?from={from:yyyy-MM-dd}&to={today:yyyy-MM-dd}&offset=-1");
+        Assert.Equal(HttpStatusCode.BadRequest, badOffset.StatusCode);
+        Assert.Equal("invalid_offset", await ReadErrorCodeAsync(badOffset));
+    }
+
+    [Fact]
     public async Task Daily_report_aggregates_multiple_desktops_on_same_date()
     {
         var connectionString = TestConnectionString();

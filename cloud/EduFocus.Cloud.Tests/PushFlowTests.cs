@@ -341,6 +341,114 @@ public sealed class PushFlowTests
     }
 
     [Fact]
+    public async Task Quiet_hours_defer_protection_off_and_deliver_once_quiet_window_ends()
+    {
+        var connectionString = TestConnectionString();
+        if (connectionString is null)
+        {
+            return;
+        }
+
+        await ResetDatabaseAsync(connectionString);
+        var fake = new FakePushSender();
+        await using var factory = CreateFactory(connectionString, fake);
+        using var anonymous = factory.CreateClient();
+        var paired = await PairAsync(anonymous);
+        using var desktop = CreateClient(factory, paired.DesktopToken);
+        using var mobile = CreateClient(factory, paired.MobileToken);
+
+        var localMinutes = PushRules.LocalMinutes(DateTimeOffset.UtcNow, TimeZone);
+        var quietStart = (localMinutes + 1439) % 1440;
+        var quietEnd = (localMinutes + 2) % 1440;
+        await PutPreferencesAsync(mobile, Preferences(quietStart, quietEnd));
+        await RegisterAsync(mobile);
+
+        var now = DateTimeOffset.UtcNow;
+        var localDate = LocalToday().ToString("yyyy-MM-dd");
+        var protectionOff = new SyncEventDto(
+            "prot-off-quiet-1",
+            SyncEventType.ProtectionOff,
+            now,
+            JsonSerializer.SerializeToElement(new { source = "parent", localDate }));
+        await IngestAsync(desktop, protectionOff);
+        await DispatchAsync(factory);
+
+        await using (var db = CreateContext(connectionString))
+        {
+            var deferred = await db.Notifications.AsNoTracking().SingleAsync();
+            Assert.Equal(NotificationStatus.Pending, deferred.Status);
+            Assert.Equal("quiet_hours_deferred", deferred.FailureCode);
+            Assert.Equal(0, deferred.AttemptCount);
+            Assert.Equal(0, fake.Calls);
+        }
+
+        // Disable quiet hours (simulating quiet window ending) and advance recheck timestamp -> deferred push is delivered!
+        await PutPreferencesAsync(mobile, Preferences(quietStart: 0, quietEnd: 0));
+        await ShiftLastAttemptAsync(connectionString);
+        await DispatchAsync(factory);
+
+        await using (var db = CreateContext(connectionString))
+        {
+            var sent = await db.Notifications.AsNoTracking().SingleAsync();
+            Assert.Equal(NotificationStatus.Sent, sent.Status);
+            Assert.Null(sent.FailureCode);
+            Assert.Equal(1, fake.Calls);
+            Assert.Equal("protection_off", fake.Data!["type"]);
+        }
+    }
+
+    [Fact]
+    public void PushStreamRegistry_enforces_per_family_connection_cap_and_idle_timeout()
+    {
+        var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<EduFocus.Cloud.Api.Push.PushStreamRegistry>.Instance;
+        var options = Microsoft.Extensions.Options.Options.Create(new EduFocus.Cloud.Api.Options.PushOptions
+        {
+            MaxWebSocketConnectionsPerFamily = 3,
+            WebSocketIdleTimeoutSeconds = 60,
+        });
+        var clock = new ManualPushClock(DateTimeOffset.UtcNow);
+        var registry = new EduFocus.Cloud.Api.Push.PushStreamRegistry(logger, options, clock);
+
+        var familyA = Guid.NewGuid();
+        var familyB = Guid.NewGuid();
+        var dev1 = Guid.NewGuid();
+        var dev2 = Guid.NewGuid();
+        var dev3 = Guid.NewGuid();
+        var dev4 = Guid.NewGuid();
+        var otherDev = Guid.NewGuid();
+
+        var sock1 = new StubOpenWebSocket();
+        var sock2 = new StubOpenWebSocket();
+        var sock3 = new StubOpenWebSocket();
+        var sock4 = new StubOpenWebSocket();
+        var otherSock = new StubOpenWebSocket();
+
+        registry.Register(dev1, familyA, sock1);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        registry.Register(dev2, familyA, sock2);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        registry.Register(dev3, familyA, sock3);
+        registry.Register(otherDev, familyB, otherSock);
+
+        Assert.Equal(3, registry.GetConnections(familyA).Count);
+        Assert.Single(registry.GetConnections(familyB));
+
+        // Registering a 4th device in familyA evicts the oldest (dev1) without touching familyB.
+        clock.Advance(TimeSpan.FromSeconds(1));
+        registry.Register(dev4, familyA, sock4);
+
+        var activeA = registry.GetConnections(familyA).Select(c => c.DeviceId).ToList();
+        Assert.Equal(3, activeA.Count);
+        Assert.DoesNotContain(dev1, activeA);
+        Assert.True(sock1.Aborted);
+        Assert.Single(registry.GetConnections(familyB));
+
+        // Advancing beyond idle timeout prunes idle connections automatically.
+        clock.Advance(TimeSpan.FromSeconds(65));
+        Assert.Empty(registry.GetConnections(familyA));
+    }
+
+    [Fact]
     public async Task Alerts_in_same_window_create_one_notification_per_event()
     {
         var connectionString = TestConnectionString();
@@ -796,6 +904,56 @@ public sealed class PushFlowTests
             new(new DbContextOptionsBuilder<CloudDbContext>().UseSqlite(connectionString).Options);
 
     private sealed record PairedFamily(string DesktopToken, string MobileToken);
+
+    private sealed class ManualPushClock(DateTimeOffset start) : TimeProvider
+    {
+        private DateTimeOffset _now = start;
+
+        public override DateTimeOffset GetUtcNow() => _now;
+
+        public void Advance(TimeSpan delta) => _now = _now.Add(delta);
+    }
+
+    private sealed class StubOpenWebSocket : WebSocket
+    {
+        private WebSocketState _state = WebSocketState.Open;
+
+        public bool Aborted { get; private set; }
+
+        public override WebSocketCloseStatus? CloseStatus => null;
+
+        public override string? CloseStatusDescription => null;
+
+        public override WebSocketState State => _state;
+
+        public override string? SubProtocol => null;
+
+        public override void Abort()
+        {
+            Aborted = true;
+            _state = WebSocketState.Aborted;
+        }
+
+        public override Task CloseAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken)
+        {
+            _state = WebSocketState.Closed;
+            return Task.CompletedTask;
+        }
+
+        public override Task CloseOutputAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken)
+        {
+            _state = WebSocketState.CloseSent;
+            return Task.CompletedTask;
+        }
+
+        public override void Dispose() => _state = WebSocketState.Closed;
+
+        public override Task<WebSocketReceiveResult> ReceiveAsync(ArraySegment<byte> buffer, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public override Task SendAsync(ArraySegment<byte> buffer, WebSocketMessageType messageType, bool endOfMessage, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+    }
 }
 
 internal sealed class FakePushSender : IPushSender
