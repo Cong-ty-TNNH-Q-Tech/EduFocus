@@ -21,4 +21,7 @@ public sealed partial class AppState : ObservableObject
 
     [ObservableProperty]
     private string? desktopName;
+
+    [ObservableProperty]
+    private bool hasPendingRevoke;
 }

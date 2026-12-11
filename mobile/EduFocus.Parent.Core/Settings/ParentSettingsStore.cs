@@ -29,6 +29,8 @@ public sealed class ParentSettingsStore(IKeyValueStore store)
     public const string PushVapidPublicKeyKey = "edufocus.parent.push_vapid_public";
     public const string PushAppVersionKey = "edufocus.parent.push_app_version";
     public const string PushWebSocketEnabledKey = "edufocus.parent.push_websocket";
+    public const string PendingRevokeDeviceIdKey = "edufocus.parent.pending_revoke_device_id";
+    public const string PendingRevokeBaseUrlKey = "edufocus.parent.pending_revoke_base_url";
     private const string LegacyPushTokenKey = "edufocus.parent.push_token";
 
     public string? CloudBaseUrl
@@ -98,6 +100,34 @@ public sealed class ParentSettingsStore(IKeyValueStore store)
             "true",
             StringComparison.OrdinalIgnoreCase);
         set => SetOptional(PushWebSocketEnabledKey, value ? "true" : null);
+    }
+
+    public Guid? PendingRevokeDeviceId
+    {
+        get => GetGuid(PendingRevokeDeviceIdKey);
+        set => SetOptional(PendingRevokeDeviceIdKey, value?.ToString("D"));
+    }
+
+    public string? PendingRevokeCloudBaseUrl
+    {
+        get => store.Get(PendingRevokeBaseUrlKey);
+        set => SetOptional(PendingRevokeBaseUrlKey, value?.Trim().TrimEnd('/'));
+    }
+
+    public bool HasPendingRevoke =>
+        PendingRevokeDeviceId is not null
+        && !string.IsNullOrWhiteSpace(PendingRevokeCloudBaseUrl);
+
+    public void SetPendingRevoke(Guid deviceId, string cloudBaseUrl)
+    {
+        PendingRevokeDeviceId = deviceId;
+        PendingRevokeCloudBaseUrl = cloudBaseUrl;
+    }
+
+    public void ClearPendingRevoke()
+    {
+        store.Remove(PendingRevokeDeviceIdKey);
+        store.Remove(PendingRevokeBaseUrlKey);
     }
 
     public PushEndpointRegistration? GetPushEndpoint()

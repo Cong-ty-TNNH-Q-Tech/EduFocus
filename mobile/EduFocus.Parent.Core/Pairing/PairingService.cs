@@ -20,6 +20,12 @@ public enum PairingFailure
     Configuration,
 }
 
+public enum UnlinkOutcome
+{
+    Revoked,
+    PendingRevoke,
+}
+
 public sealed class PairingException : Exception
 {
     public PairingException(string message, PairingFailure failure, TimeSpan? retryAfter = null)
@@ -45,13 +51,28 @@ public interface IPairingService
         CancellationToken cancellationToken = default);
 
     Task UnlinkAsync(CancellationToken cancellationToken = default);
+
+    Task<UnlinkOutcome> UnlinkWithStatusAsync(CancellationToken cancellationToken = default) =>
+        UnlinkDefaultAsync(cancellationToken);
+
+    Task<bool> RetryPendingRevokeAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(true);
+
+    private async Task<UnlinkOutcome> UnlinkDefaultAsync(CancellationToken cancellationToken)
+    {
+        await UnlinkAsync(cancellationToken);
+        return UnlinkOutcome.Revoked;
+    }
 }
 
 /// <summary>
 /// Claims a pairing code against the cloud, stores the mobile token only in
 /// <see cref="ITokenStore"/> (SecureStorage on the app) and keeps non-secret
 /// link data in preferences. Tokens and codes never appear in exception
-/// messages or logs.
+/// messages or logs. When an unlink or re-pair cannot reach the server to
+/// revoke the old device token, the token is moved to the dedicated
+/// pending-revoke slot (#153) so sync/push stops immediately while the server
+/// revocation can still be retried once online.
 /// </summary>
 public sealed class PairingService(
     ICloudApiClient api,
@@ -96,8 +117,11 @@ public sealed class PairingService(
         if (appState.IsLinked && !replaceExisting)
             throw new PairingException(LinkedElsewhereMessage, PairingFailure.Configuration);
 
+        if (settings.HasPendingRevoke)
+            await RetryPendingRevokeAsync(cancellationToken);
+
         var wasLinked = appState.IsLinked;
-        var previousBaseUrl = appState.CloudBaseUrl;
+        var previousBaseUrl = appState.CloudBaseUrl ?? settings.CloudBaseUrl;
         var previousDeviceId = appState.DeviceId ?? settings.DeviceId;
         var previousToken = wasLinked && previousDeviceId is not null
             ? await TryReadTokenAsync(cancellationToken)
@@ -171,51 +195,160 @@ public sealed class PairingService(
         settings.PushWebSocketEnabled = false;
 
         // Retire the replaced device only now that the new link is active.
-        // Uses the old token explicitly so the new link is never touched.
+        // Uses the old token explicitly so the new link is never touched; if
+        // the server is unreachable, stage it in PendingRevoke for background retry.
         if (wasLinked
             && previousDeviceId is { } oldDeviceId
             && !string.IsNullOrWhiteSpace(previousToken)
             && TryParseBaseUrl(previousBaseUrl, out var previousBaseUri))
         {
-            await TryRevokeDeviceAsync(previousBaseUri, previousToken, oldDeviceId, cancellationToken);
+            var revoked = await TryRevokeDeviceCoreAsync(
+                previousBaseUri,
+                previousToken,
+                oldDeviceId,
+                cancellationToken);
+            if (!revoked)
+            {
+                await StagePendingRevokeAsync(oldDeviceId, previousBaseUri, previousToken, cancellationToken);
+            }
         }
 
         return response;
     }
 
-    public async Task UnlinkAsync(CancellationToken cancellationToken = default)
+    public async Task UnlinkAsync(CancellationToken cancellationToken = default) =>
+        _ = await UnlinkWithStatusAsync(cancellationToken);
+
+    public async Task<UnlinkOutcome> UnlinkWithStatusAsync(CancellationToken cancellationToken = default)
+    {
+        var deviceId = appState.DeviceId ?? settings.DeviceId;
+        var baseUrl = appState.CloudBaseUrl ?? settings.CloudBaseUrl;
+        var token = deviceId is not null
+            ? await TryReadTokenAsync(cancellationToken)
+            : null;
+
+        // Immediately sever the active local session, push configuration and
+        // cached family data regardless of network reachability.
+        await ClearLocalLinkAsync(cancellationToken);
+
+        if (deviceId is not { } id
+            || string.IsNullOrWhiteSpace(token)
+            || !TryParseBaseUrl(baseUrl, out var baseUri))
+        {
+            return settings.HasPendingRevoke ? UnlinkOutcome.PendingRevoke : UnlinkOutcome.Revoked;
+        }
+
+        // Persist PendingRevoke before calling the network so an app termination
+        // or offline error never loses the ability to revoke the token later.
+        await StagePendingRevokeAsync(id, baseUri, token, cancellationToken);
+
+        var completed = await RetryPendingRevokeAsync(cancellationToken);
+        return completed ? UnlinkOutcome.Revoked : UnlinkOutcome.PendingRevoke;
+    }
+
+    public async Task<bool> RetryPendingRevokeAsync(CancellationToken cancellationToken = default)
+    {
+        var deviceId = settings.PendingRevokeDeviceId;
+        var baseUrl = settings.PendingRevokeCloudBaseUrl;
+        if (deviceId is not { } id || !TryParseBaseUrl(baseUrl, out var baseUri))
+        {
+            await ClearPendingRevokeAsync(cancellationToken);
+            return true;
+        }
+
+        var token = await TryReadPendingRevokeTokenAsync(cancellationToken);
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            await ClearPendingRevokeAsync(cancellationToken);
+            return true;
+        }
+
+        var revoked = await TryRevokeDeviceCoreAsync(baseUri, token, id, cancellationToken);
+        if (revoked)
+        {
+            await ClearPendingRevokeAsync(cancellationToken);
+            return true;
+        }
+
+        appState.HasPendingRevoke = true;
+        return false;
+    }
+
+    private async Task StagePendingRevokeAsync(
+        Guid deviceId,
+        Uri baseUri,
+        string token,
+        CancellationToken cancellationToken)
     {
         try
         {
-            await RevokeCurrentDeviceAsync(cancellationToken);
+            await tokenStore.SavePendingRevokeTokenAsync(token, cancellationToken);
+            settings.SetPendingRevoke(deviceId, baseUri.GetLeftPart(UriPartial.Authority));
+            appState.HasPendingRevoke = true;
         }
-        finally
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            await ClearLocalLinkAsync(cancellationToken);
+            throw;
+        }
+        catch (Exception)
+        {
+            // If SecureStorage cannot write the pending slot, avoid persisting
+            // incomplete metadata without a token.
+            settings.ClearPendingRevoke();
+            appState.HasPendingRevoke = false;
         }
     }
 
-    private async Task RevokeCurrentDeviceAsync(CancellationToken cancellationToken)
+    private async Task ClearPendingRevokeAsync(CancellationToken cancellationToken)
     {
-        var deviceId = appState.DeviceId ?? settings.DeviceId;
-        if (deviceId is null)
-            return;
-
-        var token = await TryReadTokenAsync(cancellationToken);
-        if (string.IsNullOrWhiteSpace(token))
-            return;
-
         try
         {
-            // Best effort: even if the server call fails the phone must forget
-            // the old token locally (issue #90, "thu hồi token cũ nếu có thể").
-            await api.DeleteAsync($"/v1/devices/{deviceId:D}", authenticated: true, cancellationToken);
+            await tokenStore.ClearPendingRevokeTokenAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+        }
+
+        settings.ClearPendingRevoke();
+        appState.HasPendingRevoke = false;
+    }
+
+    private async Task<bool> TryRevokeDeviceCoreAsync(
+        Uri cloudBaseUrl,
+        string token,
+        Guid deviceId,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            await api.DeleteAsync(
+                $"/v1/devices/{deviceId:D}",
+                cloudBaseUrl,
+                token,
+                cancellationToken);
+            return true;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (CloudApiException ex) when (ex.StatusCode is 400 or 401 or 403 or 404)
+        {
+            // 401/403/404 means the token or device record is already invalid/revoked.
+            return true;
         }
         catch (CloudApiException)
         {
+            // 429 or 5xx: keep PendingRevoke so a later retry can retire the token.
+            return false;
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
+            return false;
         }
     }
 
@@ -247,21 +380,19 @@ public sealed class PairingService(
         }
     }
 
-    private async Task TryRevokeDeviceAsync(
-        Uri cloudBaseUrl,
-        string token,
-        Guid deviceId,
-        CancellationToken cancellationToken)
+    private async Task<string?> TryReadPendingRevokeTokenAsync(CancellationToken cancellationToken)
     {
         try
         {
-            await api.DeleteAsync($"/v1/devices/{deviceId:D}", cloudBaseUrl, token, cancellationToken);
+            return await tokenStore.GetPendingRevokeTokenAsync(cancellationToken);
         }
-        catch (CloudApiException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
+            throw;
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        catch (Exception)
         {
+            return null;
         }
     }
 

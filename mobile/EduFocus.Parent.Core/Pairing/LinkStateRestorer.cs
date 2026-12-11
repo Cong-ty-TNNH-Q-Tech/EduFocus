@@ -21,6 +21,7 @@ public sealed class LinkStateRestorer(
     public async Task<bool> RestoreAsync(CancellationToken cancellationToken = default)
     {
         settings.RemoveLegacyPushToken();
+        await SyncPendingRevokeFlagAsync(cancellationToken);
 
         string? token;
         try
@@ -83,5 +84,44 @@ public sealed class LinkStateRestorer(
         appState.DeviceId = null;
         appState.TimeZone = null;
         appState.DesktopName = null;
+    }
+
+    private async Task SyncPendingRevokeFlagAsync(CancellationToken cancellationToken)
+    {
+        if (!settings.HasPendingRevoke)
+        {
+            appState.HasPendingRevoke = false;
+            return;
+        }
+
+        try
+        {
+            var pendingToken = await tokenStore.GetPendingRevokeTokenAsync(cancellationToken);
+            if (string.IsNullOrWhiteSpace(pendingToken))
+            {
+                settings.ClearPendingRevoke();
+                appState.HasPendingRevoke = false;
+                return;
+            }
+
+            appState.HasPendingRevoke = true;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            try
+            {
+                await tokenStore.ClearPendingRevokeTokenAsync(cancellationToken);
+            }
+            catch
+            {
+            }
+
+            settings.ClearPendingRevoke();
+            appState.HasPendingRevoke = false;
+        }
     }
 }
