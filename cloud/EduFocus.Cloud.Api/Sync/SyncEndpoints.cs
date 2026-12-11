@@ -252,19 +252,19 @@ public static class SyncEndpoints
                     false);
             }
 
-            var planned = PlanNotification(validation.Value!, clientEventId, apply.ReferenceId);
-            var notificationPlanned = await PlanNotificationAsync(
-                db, family.Id, planned, now, cancellationToken);
-
             await CompleteEventAsync(db, entity, SyncEventStatus.Processed, now, cancellationToken);
             if (storableId)
                 knownDuplicates.Add(clientEventId);
+
+            var planned = PlanNotification(validation.Value!, clientEventId, apply.ReferenceId);
+            var notificationPlanned = await TryPersistNotificationAsync(
+                db, family.Id, planned, now, cancellationToken);
 
             return (
                 new SyncEventResult(clientEventId, SyncEventResultStatus.Applied),
                 notificationPlanned);
         }
-        catch (DbUpdateException ex) when (storableId && IsUniqueConstraintConflict(ex))
+        catch (DbUpdateException ex) when (storableId && IsSyncEventDuplicateConflict(ex))
         {
             foreach (var entry in db.ChangeTracker.Entries().ToList())
             {
@@ -285,11 +285,18 @@ public static class SyncEndpoints
         }
     }
 
-    private static bool IsUniqueConstraintConflict(DbUpdateException exception)
+    private static bool IsSyncEventDuplicateConflict(DbUpdateException exception)
     {
         var message = exception.InnerException?.Message ?? exception.Message;
-        return message.Contains("UNIQUE constraint failed", StringComparison.OrdinalIgnoreCase)
-            || message.Contains("SyncEvents", StringComparison.OrdinalIgnoreCase);
+        return message.Contains("UNIQUE constraint failed: SyncEvents.FamilyId, SyncEvents.ClientEventId", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("UX_SyncEvents_Family_ClientEventId", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsNotificationDedupeConflict(DbUpdateException exception)
+    {
+        var message = exception.InnerException?.Message ?? exception.Message;
+        return message.Contains("UNIQUE constraint failed: Notifications.FamilyId, Notifications.DedupeKey", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("UX_Notifications_Family_DedupeKey", StringComparison.OrdinalIgnoreCase);
     }
 
     private static PlannedNotification? PlanNotification(
@@ -311,7 +318,7 @@ public static class SyncEndpoints
             _ => NotificationPlanner.ForAlert(validated, clientEventId),
         };
 
-    private static async Task<bool> PlanNotificationAsync(
+    private static async Task<bool> TryPersistNotificationAsync(
         CloudDbContext db,
         Guid familyId,
         PlannedNotification? planned,
@@ -335,7 +342,7 @@ public static class SyncEndpoints
             return false;
         }
 
-        db.Notifications.Add(new NotificationRecord
+        var record = new NotificationRecord
         {
             Id = Guid.NewGuid(),
             FamilyId = familyId,
@@ -345,8 +352,19 @@ public static class SyncEndpoints
             LocalDate = planned.LocalDate,
             CreatedAtUtc = now,
             Status = NotificationStatus.Pending,
-        });
-        return true;
+        };
+        db.Notifications.Add(record);
+
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+        catch (DbUpdateException ex) when (IsNotificationDedupeConflict(ex))
+        {
+            db.Entry(record).State = EntityState.Detached;
+            return false;
+        }
     }
 
     private static async Task CompleteEventAsync(
