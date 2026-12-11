@@ -31,10 +31,19 @@ public partial class MainWindow : Window
         // student overview is visible; hidden windows stop polling.
         _refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
         _refreshTimer.Tick += OnRefreshTick;
+        SourceInitialized += OnSourceInitialized;
         Loaded += OnLoaded;
         IsVisibleChanged += OnIsVisibleChanged;
         Closed += OnClosed;
     }
+
+    private void OnSourceInitialized(object? sender, EventArgs e) =>
+        WindowViewportSizer.FitToWorkArea(
+            this,
+            desiredWidth: 1120,
+            desiredHeight: 740,
+            preferredMinWidth: 840,
+            preferredMinHeight: 520);
 
     protected override void OnClosing(CancelEventArgs e)
     {
@@ -90,6 +99,7 @@ public partial class MainWindow : Window
 
     private void OnClosed(object? sender, EventArgs e)
     {
+        SourceInitialized -= OnSourceInitialized;
         _refreshTimer.Stop();
         _refreshTimer.Tick -= OnRefreshTick;
     }

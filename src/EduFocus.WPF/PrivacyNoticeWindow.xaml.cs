@@ -9,6 +9,12 @@ public partial class PrivacyNoticeWindow : Window
     {
         InitializeComponent();
         VersionSubtitleText.Text = AppVersionInfo.BuildPrivacyNoticeSubtitle();
+        SourceInitialized += (_, _) => WindowViewportSizer.FitToWorkArea(
+            this,
+            desiredWidth: 860,
+            desiredHeight: 680,
+            preferredMinWidth: 640,
+            preferredMinHeight: 480);
 
         try
         {

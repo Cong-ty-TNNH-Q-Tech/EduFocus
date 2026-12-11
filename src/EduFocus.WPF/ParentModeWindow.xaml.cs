@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Threading;
+using EduFocus.WPF.Services;
 using EduFocus.WPF.ViewModels;
 
 namespace EduFocus.WPF;
@@ -26,12 +27,21 @@ public partial class ParentModeWindow : Window
         _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _timer.Tick += OnTimerTick;
 
+        SourceInitialized += OnSourceInitialized;
         Loaded += OnLoaded;
         Closing += OnClosing;
         Closed += OnClosed;
         PreviewMouseDown += OnPreviewUserInput;
         PreviewKeyDown += OnPreviewUserInput;
     }
+
+    private void OnSourceInitialized(object? sender, EventArgs e) =>
+        WindowViewportSizer.FitToWorkArea(
+            this,
+            desiredWidth: 1080,
+            desiredHeight: 720,
+            preferredMinWidth: 860,
+            preferredMinHeight: 520);
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
@@ -58,6 +68,7 @@ public partial class ParentModeWindow : Window
 
     private void OnClosed(object? sender, EventArgs e)
     {
+        SourceInitialized -= OnSourceInitialized;
         _timer.Stop();
         PreviewMouseDown -= OnPreviewUserInput;
         PreviewKeyDown -= OnPreviewUserInput;

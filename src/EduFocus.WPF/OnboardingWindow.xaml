@@ -2,28 +2,28 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Thiết lập EduFocus"
-        Height="780" Width="1020"
-        MinHeight="680" MinWidth="900"
+        Height="700" Width="980"
+        MinHeight="500" MinWidth="780"
         WindowStartupLocation="CenterScreen"
         Background="{StaticResource AppBackgroundBrush}"
         FontFamily="Segoe UI"
         TextOptions.TextFormattingMode="Display"
         UseLayoutRounding="True">
-    <Grid Margin="18">
+    <Grid Margin="14">
         <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="340" />
+            <ColumnDefinition x:Name="BrandColumn" Width="300" />
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
 
         <!-- Brand / progress panel -->
-        <Border Grid.Column="0" CornerRadius="26" Background="{StaticResource OnboardingGradientBrush}">
+        <Border x:Name="BrandPanel" Grid.Column="0" CornerRadius="24" Background="{StaticResource OnboardingGradientBrush}">
             <Grid>
                 <Ellipse Width="260" Height="260" Fill="#12FFFFFF"
                          HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-90,-90,0" />
                 <Ellipse Width="180" Height="180" Fill="#0FFFFFFF"
                          HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="-70,0,0,-50" />
 
-                <Grid Margin="28,30,28,26">
+                <Grid x:Name="BrandInnerGrid" Margin="22,22,22,20">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
@@ -52,29 +52,29 @@
                                        VerticalAlignment="Center" Margin="12,0,0,0" />
                         </StackPanel>
 
-                        <TextBlock Text="Học tập tập trung bắt đầu từ hôm nay."
-                                   FontSize="25" FontWeight="Bold" Foreground="White"
-                                   TextWrapping="Wrap" Margin="0,28,0,0" LineHeight="33" />
-                        <TextBlock Text="Thiết lập nhanh vài bước để cả gia đình cùng hiểu cách EduFocus đồng hành."
-                                   FontSize="13" Foreground="#E4E0FF" TextWrapping="Wrap"
-                                   Margin="0,10,0,0" LineHeight="20" />
+                        <TextBlock x:Name="BrandHeadlineText" Text="Học tập tập trung bắt đầu từ hôm nay."
+                                   FontSize="23" FontWeight="Bold" Foreground="White"
+                                   TextWrapping="Wrap" Margin="0,18,0,0" LineHeight="30" />
+                        <TextBlock x:Name="BrandTaglineText" Text="Thiết lập nhanh vài bước để cả gia đình cùng hiểu cách EduFocus đồng hành."
+                                   FontSize="12.5" Foreground="#E4E0FF" TextWrapping="Wrap"
+                                   Margin="0,8,0,0" LineHeight="18" />
                     </StackPanel>
 
-                    <StackPanel Grid.Row="1" VerticalAlignment="Center">
-                        <Border Background="#1FFFFFFF" CornerRadius="16" Padding="18">
+                    <StackPanel Grid.Row="1" VerticalAlignment="Center" Margin="0,12">
+                        <Border Background="#1FFFFFFF" CornerRadius="16" Padding="15,14">
                             <StackPanel>
                                 <TextBlock Text="TIẾN ĐỘ THIẾT LẬP" FontSize="10.5" FontWeight="Bold"
                                            Foreground="#CFC9FF" />
                                 <TextBlock Text="{Binding StepLabel}" FontSize="14" FontWeight="SemiBold"
                                            Foreground="White" Margin="0,6,0,0" />
-                                <ProgressBar Height="6" Margin="0,12,0,0" Minimum="0" Maximum="100"
+                                <ProgressBar Height="6" Margin="0,10,0,0" Minimum="0" Maximum="100"
                                              Value="{Binding StepProgress, Mode=OneWay}"
                                              Background="#33FFFFFF"
                                              Foreground="White" />
                             </StackPanel>
                         </Border>
 
-                        <StackPanel Margin="2,24,0,0">
+                        <StackPanel x:Name="BrandChecklistPanel" Margin="2,16,0,0">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="&#xE72E;" Style="{StaticResource IconGlyph}" FontSize="15"
                                            Foreground="#DCD7FF" />
@@ -103,14 +103,14 @@
         </Border>
 
         <!-- Step content -->
-        <Grid Grid.Column="1" Margin="38,26,30,20">
+        <Grid x:Name="StepContentGrid" Grid.Column="1" Margin="26,18,20,12">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,16">
+            <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,12">
                 <TextBlock Text="THIẾT LẬP LẦN ĐẦU" FontSize="10.5" FontWeight="Bold"
                            Foreground="{StaticResource TextMutedBrush}" />
                 <Border Width="4" Height="4" CornerRadius="2" Background="{StaticResource BorderStrongBrush}"
@@ -530,8 +530,8 @@
                 </Grid>
             </ScrollViewer>
 
-            <TextBlock Grid.Row="2" Text="{Binding StatusMessage}" Margin="0,12,0,0"
-                       MinHeight="20" FontSize="12.5" TextWrapping="Wrap">
+            <TextBlock Grid.Row="2" Text="{Binding StatusMessage}" Margin="0,8,0,0"
+                       MinHeight="18" FontSize="12.5" TextWrapping="Wrap">
                 <TextBlock.Style>
                     <Style TargetType="TextBlock">
                         <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
