@@ -437,7 +437,13 @@ public partial class App : Application
         services.AddSingleton<IAppLifecycleUseCase, AppLifecycleService>();
         services.AddSingleton<DatabaseBootstrapper>();
 
-        services.AddSingleton<UpdaterService>();
+        services.AddSingleton(UpdaterTrustOptions.FromAssemblyMetadata());
+        services.AddSingleton<IUpdatePackageVerifier, WindowsAuthenticodePackageVerifier>();
+        services.AddSingleton(provider => new UpdaterService(
+            provider.GetRequiredService<AppExitState>(),
+            provider.GetRequiredService<IAppLogger>(),
+            provider.GetRequiredService<UpdaterTrustOptions>(),
+            provider.GetRequiredService<IUpdatePackageVerifier>()));
         services.AddSingleton<UpdateViewModel>();
         services.AddSingleton<ProtectionStatusViewModel>();
         services.AddSingleton<CameraStatusViewModel>();

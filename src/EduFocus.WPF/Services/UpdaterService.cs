@@ -1,31 +1,25 @@
-using System;
-using System.Collections.Generic;
 using System.Diagnostics;
-using System.Globalization;
 using System.IO;
-using System.Linq;
 using System.Net;
 using System.Net.Http;
-using System.Net.Http.Json;
 using System.Reflection;
-using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Threading;
-using System.Threading.Tasks;
+using EduFocus.Ports.Outbound.Services;
 using EduFocus.SqliteDataAccess.Persistence;
 
 namespace EduFocus.WPF.Services;
 
 /// <summary>
-/// Checks the GitHub Releases API for updates and applies verified MSI packages.
-/// Supports pre-release builds (e.g. v0.2.0-beta).
+/// Checks the GitHub Releases API for updates and applies verified MSI packages (#55, #144, #155).
+/// Enforces HTTPS host allowlisting, mandatory SHA-256 manifest verification, WinVerifyTrust
+/// certificate chain + revocation checking, and publisher/signer pinning before msiexec runs.
 /// </summary>
 public class UpdaterService : IDisposable
 {
-    private const string Owner  = "Cong-ty-TNNH-Q-Tech";
-    private const string Repo   = "EduFocus";
-    // /releases (not /releases/latest) to include pre-releases
+    private const string Owner = "Cong-ty-TNNH-Q-Tech";
+    private const string Repo = "EduFocus";
     private const string ApiUrl = $"https://api.github.com/repos/{Owner}/{Repo}/releases";
     private const long MaxDownloadBytes = 250L * 1024 * 1024;
     private const long MaxChecksumBytes = 1024L * 1024;
@@ -36,19 +30,35 @@ public class UpdaterService : IDisposable
         "github.com",
         "api.github.com",
         "objects.githubusercontent.com",
-        "release-assets.githubusercontent.com"
+        "release-assets.githubusercontent.com",
     };
 
     private readonly HttpClient _http;
     private readonly AppExitState? _exitState;
+    private readonly IAppLogger? _logger;
+    private readonly UpdaterTrustOptions _trustOptions;
+    private readonly IUpdatePackageVerifier _verifier;
+    private readonly Func<string, bool> _installerLauncher;
+    private readonly Action _requestApplicationShutdown;
     private readonly string _stagingRootDirectory;
 
     public UpdaterService(
         AppExitState? exitState = null,
+        IAppLogger? logger = null,
+        UpdaterTrustOptions? trustOptions = null,
+        IUpdatePackageVerifier? verifier = null,
         string? stagingRootDirectory = null,
-        HttpMessageHandler? messageHandler = null)
+        HttpMessageHandler? messageHandler = null,
+        Func<string, bool>? installerLauncher = null,
+        Action? requestApplicationShutdown = null)
     {
         _exitState = exitState;
+        _logger = logger;
+        _trustOptions = trustOptions ?? UpdaterTrustOptions.FromAssemblyMetadata();
+        _verifier = verifier ?? new WindowsAuthenticodePackageVerifier();
+        _installerLauncher = installerLauncher ?? LaunchMsiExec;
+        _requestApplicationShutdown = requestApplicationShutdown
+            ?? (() => System.Windows.Application.Current?.Shutdown());
         _stagingRootDirectory = string.IsNullOrWhiteSpace(stagingRootDirectory)
             ? Path.Combine(EduFocusDatabaseOptions.DefaultDirectory, "updates")
             : Path.GetFullPath(stagingRootDirectory);
@@ -56,7 +66,7 @@ public class UpdaterService : IDisposable
         var handler = messageHandler ?? new SocketsHttpHandler { AllowAutoRedirect = false };
         _http = new HttpClient(handler, disposeHandler: messageHandler is null)
         {
-            Timeout = TimeSpan.FromMinutes(30)
+            Timeout = TimeSpan.FromMinutes(30),
         };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd($"EduFocus/{CurrentVersion}");
     }
@@ -81,10 +91,6 @@ public class UpdaterService : IDisposable
         }
     }
 
-    /// <summary>
-    /// Strips pre-release suffix from a version string so Version.TryParse works.
-    /// "0.2.0-beta" → "0.2.0"
-    /// </summary>
     private static string StripPreRelease(string tag, out string preRelease)
     {
         tag = tag.Trim().TrimStart('v');
@@ -108,8 +114,8 @@ public class UpdaterService : IDisposable
         var candidateNumericText = StripPreRelease(candidateTag, out var candidatePre);
         var currentNumericText = StripPreRelease(currentVersionText, out var currentPre);
 
-        if (!Version.TryParse(candidateNumericText, out var candidate) ||
-            !Version.TryParse(currentNumericText, out var current))
+        if (!Version.TryParse(candidateNumericText, out var candidate)
+            || !Version.TryParse(currentNumericText, out var current))
         {
             return false;
         }
@@ -117,7 +123,6 @@ public class UpdaterService : IDisposable
         var candidateHasPre = candidateIsPreRelease || candidatePre.Length > 0;
         var currentHasPre = currentPre.Length > 0;
 
-        // If current build is stable, ignore pre-release candidates unless explicitly on a pre-release channel
         if (!currentHasPre && candidateHasPre)
             return false;
 
@@ -125,7 +130,6 @@ public class UpdaterService : IDisposable
         if (cmp != 0)
             return cmp > 0;
 
-        // Same numeric version: stable (no pre-release) is newer than pre-release (e.g. 1.0.0 > 1.0.0-rc.1)
         if (currentHasPre && !candidateHasPre)
             return true;
 
@@ -136,31 +140,62 @@ public class UpdaterService : IDisposable
     }
 
     /// <summary>
-    /// Checks GitHub for the most recent release.
-    /// Returns null if already up to date or the check fails.
+    /// Checks GitHub Releases for a newer version. Returns <c>null</c> only when
+    /// the release list was successfully retrieved and no newer version exists;
+    /// network, HTTP or payload failures are logged and thrown so the UI never
+    /// falsely claims the app is up to date (#155).
     /// </summary>
-    public async Task<ReleaseInfo?> CheckForUpdateAsync()
+    public async Task<ReleaseInfo?> CheckForUpdateAsync(CancellationToken cancellationToken = default) =>
+        await CheckForUpdateCoreAsync(CurrentVersion, cancellationToken);
+
+    internal async Task<ReleaseInfo?> CheckForUpdateCoreAsync(
+        string currentVersionText,
+        CancellationToken cancellationToken = default)
     {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        cts.CancelAfter(TimeSpan.FromSeconds(15));
+
         try
         {
-            using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(15));
-            var releases = await _http.GetFromJsonAsync<GitHubRelease[]>(ApiUrl, cts.Token);
-            if (releases == null || releases.Length == 0) return null;
+            using var response = await GetWithValidatedRedirectsAsync(new Uri(ApiUrl), cts.Token);
+            if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
+            {
+                throw new InvalidOperationException(
+                    "GitHub tạm thời giới hạn số lần kiểm tra cập nhật. Vui lòng thử lại sau ít phút.");
+            }
 
-            var currentText = CurrentVersion;
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new InvalidOperationException(
+                    $"Máy chủ phát hành trả về mã lỗi HTTP {(int)response.StatusCode}.");
+            }
+
+            await using var stream = await response.Content.ReadAsStreamAsync(cts.Token);
+            var releases = await JsonSerializer.DeserializeAsync<GitHubRelease[]>(
+                stream,
+                cancellationToken: cts.Token);
+
+            if (releases is null || releases.Length == 0)
+                return null;
+
             var release = releases.FirstOrDefault(r =>
-                !r.Draft && IsNewerVersion(r.TagName, currentText, r.Prerelease));
-            if (release == null) return null;
+                !r.Draft && IsNewerVersion(r.TagName, currentVersionText, r.Prerelease));
+            if (release is null)
+                return null;
 
             var latestDisplay = release.TagName.TrimStart('v');
-
-            // Require signed MSI installers rather than executing extracted scripts.
-            var asset = Array.Find(release.Assets,
+            var asset = Array.Find(
+                release.Assets ?? [],
                 a => a.Name.Contains("win-x64", StringComparison.OrdinalIgnoreCase)
                     && a.Name.EndsWith(".msi", StringComparison.OrdinalIgnoreCase));
-            if (asset == null) return null;
+            if (asset is null)
+            {
+                throw new InvalidOperationException(
+                    $"Bản phát hành v{latestDisplay} chưa có gói cài đặt MSI cho Windows x64.");
+            }
 
-            var checksumAsset = Array.Find(release.Assets,
+            var checksumAsset = Array.Find(
+                release.Assets ?? [],
                 a => a.Name.Equals("SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase));
 
             return new ReleaseInfo(
@@ -171,20 +206,48 @@ public class UpdaterService : IDisposable
                 asset.Size,
                 checksumAsset?.BrowserDownloadUrl);
         }
-        catch
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            return null;  // graceful failure — network down, etc.
+            throw;
+        }
+        catch (OperationCanceledException ex)
+        {
+            _logger?.Warning(LogCategories.App, "Update check timed out after 15 seconds.");
+            throw new InvalidOperationException(
+                "Hết thời gian chờ khi kết nối tới GitHub Releases. Kiểm tra mạng và thử lại.",
+                ex);
+        }
+        catch (HttpRequestException ex)
+        {
+            _logger?.Warning(LogCategories.App, $"Update check network error ({ex.GetType().Name}).");
+            throw new InvalidOperationException(
+                "Không kết nối được GitHub Releases. Kiểm tra kết nối mạng và thử lại.",
+                ex);
+        }
+        catch (JsonException ex)
+        {
+            _logger?.Warning(LogCategories.App, "Update check received malformed JSON from GitHub Releases.");
+            throw new InvalidOperationException(
+                "Phản hồi từ máy chủ cập nhật không đúng định dạng.",
+                ex);
+        }
+        catch (InvalidOperationException ex)
+        {
+            _logger?.Warning(LogCategories.App, $"Update check failed: {ex.Message}");
+            throw;
         }
     }
 
     /// <summary>
-    /// Downloads the verified MSI package, closes protection cleanly, and launches msiexec.
-    /// Progress is reported as 0→100 during download.
+    /// Downloads the verified MSI package, verifies SHA-256 manifest, Authenticode
+    /// revocation status and pinned publisher identity, closes protection cleanly,
+    /// and launches <c>msiexec</c>.
     /// </summary>
-    public async Task DownloadAndApplyAsync(ReleaseInfo release,
-                                            IProgress<int>? progress = null,
-                                            Func<Task>? beforeRestartAsync = null,
-                                            Action? beforeRestart = null)
+    public async Task DownloadAndApplyAsync(
+        ReleaseInfo release,
+        IProgress<int>? progress = null,
+        Func<Task>? beforeRestartAsync = null,
+        Action? beforeRestart = null)
     {
         ArgumentNullException.ThrowIfNull(release);
 
@@ -193,19 +256,24 @@ public class UpdaterService : IDisposable
         if (!assetFileName.EndsWith(".msi", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Chỉ hỗ trợ cài đặt tự động bằng gói MSI đã ký.");
 
+        if (_trustOptions.RequireSha256Manifest && string.IsNullOrWhiteSpace(release.Sha256SumsUrl))
+        {
+            throw new InvalidOperationException(
+                "Bản phát hành thiếu tệp kiểm tra toàn vẹn SHA256SUMS.txt. Đã chặn cài đặt.");
+        }
+
         if (Environment.IsPrivilegedProcess)
             DataDirectorySecurity.EnsureSecure(_stagingRootDirectory);
         else
             Directory.CreateDirectory(_stagingRootDirectory);
 
         var safeVersion = string.Concat(release.Version.Split(Path.GetInvalidFileNameChars()));
-        var workDir  = Path.Combine(_stagingRootDirectory, $"EduFocus-update-{Guid.NewGuid():N}");
+        var workDir = Path.Combine(_stagingRootDirectory, $"EduFocus-update-{Guid.NewGuid():N}");
         Directory.CreateDirectory(workDir);
         var tempFile = Path.Combine(workDir, $"EduFocus-{safeVersion}.msi");
 
         try
         {
-            // ── Download with host/scheme validation and hard byte cap ──
             using (var response = await GetWithValidatedRedirectsAsync(downloadUri, CancellationToken.None))
             {
                 response.EnsureSuccessStatusCode();
@@ -214,56 +282,137 @@ public class UpdaterService : IDisposable
                     throw new InvalidOperationException("Tệp cài đặt vượt quá giới hạn dung lượng cho phép.");
 
                 var total = release.SizeBytes > 0 ? release.SizeBytes : response.Content.Headers.ContentLength;
-                await using (var downloadStream = await response.Content.ReadAsStreamAsync())
-                await using (var fileStream     = File.Create(tempFile))
-                {
-                    var buffer    = new byte[81920];
-                    long received = 0;
-                    int  read;
-                    while ((read = await downloadStream.ReadAsync(buffer)) > 0)
-                    {
-                        received += read;
-                        if (received > MaxDownloadBytes)
-                            throw new InvalidOperationException("Tệp cài đặt vượt quá giới hạn dung lượng cho phép.");
+                await using var downloadStream = await response.Content.ReadAsStreamAsync();
+                await using var fileStream = File.Create(tempFile);
 
-                        await fileStream.WriteAsync(buffer.AsMemory(0, read));
-                        if (total.HasValue && total.Value > 0)
-                            progress?.Report((int)Math.Min(100, received * 100 / total.Value));
-                    }
+                var buffer = new byte[81920];
+                long received = 0;
+                int read;
+                while ((read = await downloadStream.ReadAsync(buffer)) > 0)
+                {
+                    received += read;
+                    if (received > MaxDownloadBytes)
+                        throw new InvalidOperationException("Tệp cài đặt vượt quá giới hạn dung lượng cho phép.");
+
+                    await fileStream.WriteAsync(buffer.AsMemory(0, read));
+                    if (total.HasValue && total.Value > 0)
+                        progress?.Report((int)Math.Min(100, received * 100 / total.Value));
                 }
             }
+
             progress?.Report(100);
 
             if (!string.IsNullOrWhiteSpace(release.Sha256SumsUrl))
                 await VerifySha256FromManifestAsync(tempFile, assetFileName, release.Sha256SumsUrl, CancellationToken.None);
 
-#if !DEBUG
-            if (!VerifyAuthenticodeSignature(tempFile))
-                throw new InvalidOperationException("Chữ ký số của gói cài đặt không hợp lệ hoặc không được tin cậy.");
-#endif
+            if (_trustOptions.EnforceAuthenticode)
+                VerifyAuthenticodeAndPublisher(tempFile);
 
-            // Teardown runs and succeeds BEFORE launching msiexec so an aborted teardown never starts an install.
             await PrepareForRestartAsync(beforeRestartAsync, beforeRestart);
 
-            var msiexecPath = Path.Combine(Environment.SystemDirectory, "msiexec.exe");
-            var startInfo = new ProcessStartInfo(msiexecPath)
-            {
-                UseShellExecute = false
-            };
-            startInfo.ArgumentList.Add("/i");
-            startInfo.ArgumentList.Add(tempFile);
-            startInfo.ArgumentList.Add("/qb");
-            startInfo.ArgumentList.Add("REBOOT=ReallySuppress");
-
-            if (Process.Start(startInfo) is null)
+            if (!_installerLauncher(tempFile))
                 throw new InvalidOperationException("Không thể khởi chạy trình cài đặt MSI.");
 
-            System.Windows.Application.Current?.Shutdown();
+            _requestApplicationShutdown();
         }
-        catch
+        catch (Exception ex)
         {
+            _logger?.Error(LogCategories.App, $"Update package verification or apply failed: {ex.Message}", ex);
             TryDeleteDirectory(workDir);
             throw;
+        }
+    }
+
+    internal void VerifyAuthenticodeAndPublisher(string msiFilePath)
+    {
+        var result = _verifier.VerifyFile(msiFilePath, _trustOptions.AllowCachedRevocationFallback);
+
+        if (result.UsedCachedRevocationFallback)
+        {
+            _logger?.Warning(
+                LogCategories.App,
+                "Online CRL/OCSP endpoint was unreachable (0x80092013); verified MSI revocation against OS revocation cache.");
+        }
+
+        switch (result.Status)
+        {
+            case AuthenticodeTrustStatus.Valid:
+                break;
+
+            case AuthenticodeTrustStatus.Revoked:
+                throw new InvalidOperationException(
+                    "Chứng chỉ ký số của gói cài đặt đã bị thu hồi (revoked). Đã chặn cài đặt để bảo vệ máy tính.");
+
+            case AuthenticodeTrustStatus.Expired:
+                throw new InvalidOperationException(
+                    "Chứng chỉ ký số của gói cài đặt đã hết hạn và không có dấu thời gian hợp lệ.");
+
+            case AuthenticodeTrustStatus.RevocationOffline:
+                throw new InvalidOperationException(
+                    "Không thể xác minh trạng thái thu hồi chứng chỉ ký số (CRL/OCSP không phản hồi). Vui lòng kiểm tra mạng và thử lại.");
+
+            case AuthenticodeTrustStatus.Unsigned:
+                throw new InvalidOperationException(
+                    "Gói cài đặt chưa được ký số Authenticode. Đã chặn cài đặt.");
+
+            default:
+                throw new InvalidOperationException(
+                    "Chữ ký số của gói cài đặt không hợp lệ hoặc không được tin cậy.");
+        }
+
+        if (result.Signer is not { } msiSigner)
+        {
+            throw new InvalidOperationException(
+                "Không đọc được thông tin nhà phát hành từ chữ ký số của gói cài đặt.");
+        }
+
+        var hasExplicitPins = _trustOptions.PinnedThumbprints.Count > 0
+            || _trustOptions.PinnedPublicKeySpkiSha256.Count > 0;
+        var matchesExplicitPin =
+            _trustOptions.PinnedThumbprints.Contains(msiSigner.CertificateThumbprintSha256)
+            || _trustOptions.PinnedThumbprints.Contains(msiSigner.CertificateThumbprintSha1)
+            || _trustOptions.PinnedPublicKeySpkiSha256.Contains(msiSigner.PublicKeySpkiSha256);
+
+        if (hasExplicitPins && !matchesExplicitPin)
+        {
+            throw new InvalidOperationException(
+                "Gói cập nhật không được ký bởi chứng chỉ nhà phát hành EduFocus đã ghim (sai publisher).");
+        }
+
+        AuthenticodeSignerIdentity? installedPublisher = null;
+        if (_trustOptions.RequireSamePublisherAsInstalledBinaries)
+        {
+            var appSigner = !string.IsNullOrWhiteSpace(_trustOptions.InstalledAppExecutablePath)
+                && File.Exists(_trustOptions.InstalledAppExecutablePath)
+                ? _verifier.TryReadSigner(_trustOptions.InstalledAppExecutablePath)
+                : null;
+            var serviceSigner = !string.IsNullOrWhiteSpace(_trustOptions.InstalledServiceExecutablePath)
+                && File.Exists(_trustOptions.InstalledServiceExecutablePath)
+                ? _verifier.TryReadSigner(_trustOptions.InstalledServiceExecutablePath)
+                : null;
+
+            if (appSigner is not null
+                && serviceSigner is not null
+                && !appSigner.MatchesSamePublisher(serviceSigner))
+            {
+                throw new InvalidOperationException(
+                    "Chữ ký số giữa EduFocus.exe và EduFocus.Service.exe trên máy không đồng nhất nhà phát hành.");
+            }
+
+            installedPublisher = serviceSigner ?? appSigner;
+            if (installedPublisher is not null
+                && !msiSigner.MatchesSamePublisher(installedPublisher)
+                && !(hasExplicitPins && matchesExplicitPin))
+            {
+                throw new InvalidOperationException(
+                    "Nhà phát hành ký gói MSI không khớp với nhà phát hành của bản EduFocus đang cài đặt.");
+            }
+        }
+
+        if (!hasExplicitPins && installedPublisher is null)
+        {
+            throw new InvalidOperationException(
+                "Chưa xác định được nhà phát hành tin cậy (publisher pin) cho trình cập nhật tự động. Vui lòng tải bản cài đặt từ trang phát hành chính thức.");
         }
     }
 
@@ -340,7 +489,7 @@ public class UpdaterService : IDisposable
             }
         }
 
-        if (string.IsNullOrEmpty(expectedHash) || expectedHash.Length != 64)
+        if (string.IsNullOrEmpty(expectedHash) || expectedHash.Length != 64 || !expectedHash.All(Uri.IsHexDigit))
             throw new InvalidOperationException("Không tìm thấy mã kiểm tra SHA-256 hợp lệ cho gói cài đặt.");
 
         await using var stream = File.OpenRead(filePath);
@@ -351,39 +500,19 @@ public class UpdaterService : IDisposable
             throw new InvalidOperationException("Mã kiểm tra SHA-256 của gói cài đặt không khớp.");
     }
 
-    private static bool VerifyAuthenticodeSignature(string filePath)
+    private static bool LaunchMsiExec(string msiFilePath)
     {
-        var actionGuid = new Guid("00AAC56B-CD44-11d0-8CC2-00C04FC295EE");
-        var filePathPtr = Marshal.StringToCoTaskMemUni(filePath);
-        var fileInfoPtr = Marshal.AllocCoTaskMem(Marshal.SizeOf<WinTrustFileInfo>());
-
-        try
+        var msiexecPath = Path.Combine(Environment.SystemDirectory, "msiexec.exe");
+        var startInfo = new ProcessStartInfo(msiexecPath)
         {
-            var fileInfo = new WinTrustFileInfo
-            {
-                cbStruct = (uint)Marshal.SizeOf<WinTrustFileInfo>(),
-                pcwszFilePath = filePathPtr
-            };
-            Marshal.StructureToPtr(fileInfo, fileInfoPtr, fDeleteOld: false);
+            UseShellExecute = false,
+        };
+        startInfo.ArgumentList.Add("/i");
+        startInfo.ArgumentList.Add(msiFilePath);
+        startInfo.ArgumentList.Add("/qb");
+        startInfo.ArgumentList.Add("REBOOT=ReallySuppress");
 
-            var data = new WinTrustData
-            {
-                cbStruct = (uint)Marshal.SizeOf<WinTrustData>(),
-                dwUIChoice = 2, // WTD_UI_NONE
-                fdwRevocationChecks = 0, // WTD_REVOKE_NONE
-                dwUnionChoice = 1, // WTD_CHOICE_FILE
-                pFile = fileInfoPtr,
-                dwStateAction = 0, // WTD_STATEACTION_IGNORE
-                dwProvFlags = 0x10 // WTD_REVOCATION_CHECK_NONE
-            };
-
-            return WinVerifyTrust(IntPtr.Zero, ref actionGuid, ref data) == 0;
-        }
-        finally
-        {
-            Marshal.FreeCoTaskMem(fileInfoPtr);
-            Marshal.FreeCoTaskMem(filePathPtr);
-        }
+        return Process.Start(startInfo) is not null;
     }
 
     private static void TryDeleteDirectory(string path)
@@ -398,39 +527,6 @@ public class UpdaterService : IDisposable
         }
     }
 
-    [DllImport("wintrust.dll", ExactSpelling = true, SetLastError = false)]
-    private static extern int WinVerifyTrust(
-        IntPtr hwnd,
-        [MarshalAs(UnmanagedType.LPStruct)] ref Guid pgActionID,
-        ref WinTrustData pWVTData);
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct WinTrustFileInfo
-    {
-        public uint cbStruct;
-        public IntPtr pcwszFilePath;
-        public IntPtr hFile;
-        public IntPtr pgKnownSubject;
-    }
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct WinTrustData
-    {
-        public uint cbStruct;
-        public IntPtr pPolicyCallbackData;
-        public IntPtr pSIPClientData;
-        public uint dwUIChoice;
-        public uint fdwRevocationChecks;
-        public uint dwUnionChoice;
-        public IntPtr pFile;
-        public uint dwStateAction;
-        public IntPtr hWVTStateData;
-        public IntPtr pwszURLReference;
-        public uint dwProvFlags;
-        public uint dwUIContext;
-        public IntPtr pSignatureSettings;
-    }
-
     private async Task PrepareForRestartAsync(Func<Task>? beforeRestartAsync, Action? beforeRestart)
     {
         if (beforeRestartAsync != null)
@@ -439,18 +535,17 @@ public class UpdaterService : IDisposable
         _exitState?.ApproveExit();
     }
 
-    // ── GitHub API models ─────────────────────────────────────────
     private sealed record GitHubRelease(
-        [property: JsonPropertyName("tag_name")]   string TagName,
-        [property: JsonPropertyName("body")]       string? Body,
-        [property: JsonPropertyName("draft")]      bool Draft,
+        [property: JsonPropertyName("tag_name")] string TagName,
+        [property: JsonPropertyName("body")] string? Body,
+        [property: JsonPropertyName("draft")] bool Draft,
         [property: JsonPropertyName("prerelease")] bool Prerelease,
-        [property: JsonPropertyName("assets")]     GitHubAsset[] Assets);
+        [property: JsonPropertyName("assets")] GitHubAsset[]? Assets);
 
     private sealed record GitHubAsset(
-        [property: JsonPropertyName("name")]                  string Name,
+        [property: JsonPropertyName("name")] string Name,
         [property: JsonPropertyName("browser_download_url")] string BrowserDownloadUrl,
-        [property: JsonPropertyName("size")]                  long Size);
+        [property: JsonPropertyName("size")] long Size);
 }
 
 /// <summary>Information about an available update.</summary>
@@ -459,5 +554,5 @@ public record ReleaseInfo(
     string TagName,
     string ReleaseNotes,
     string DownloadUrl,
-    long   SizeBytes,
+    long SizeBytes,
     string? Sha256SumsUrl = null);

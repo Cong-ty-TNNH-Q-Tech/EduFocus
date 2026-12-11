@@ -16,6 +16,7 @@ public partial class UpdateViewModel : ObservableObject
     private readonly IParentAuthorizer? _authorizer;
     private readonly IProtectionUseCase? _protection;
     private readonly AppExitState? _exitState;
+    private readonly IAppLogger? _logger;
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(CheckForUpdateCommand))]
@@ -31,6 +32,7 @@ public partial class UpdateViewModel : ObservableObject
 
     [ObservableProperty] private int  _downloadProgress;
     [ObservableProperty] private string _statusMessage = string.Empty;
+    [ObservableProperty] private bool _hasError;
     [ObservableProperty] private string _latestVersion = string.Empty;
     [ObservableProperty] private string _releaseNotes  = string.Empty;
 
@@ -45,13 +47,15 @@ public partial class UpdateViewModel : ObservableObject
         IAppSettingsRepository settings,
         IParentAuthorizer? authorizer = null,
         IProtectionUseCase? protection = null,
-        AppExitState? exitState = null)
+        AppExitState? exitState = null,
+        IAppLogger? logger = null)
     {
         _updater = updater;
         _settings = settings;
         _authorizer = authorizer;
         _protection = protection;
         _exitState = exitState;
+        _logger = logger;
     }
 
     [RelayCommand(CanExecute = nameof(CanInteract))]
@@ -62,6 +66,7 @@ public partial class UpdateViewModel : ObservableObject
 
         IsChecking      = true;
         IsUpdateAvailable = false;
+        HasError        = false;
         StatusMessage   = "Đang kiểm tra cập nhật...";
         try
         {
@@ -87,7 +92,9 @@ public partial class UpdateViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            StatusMessage = $"Lỗi kiểm tra: {ex.Message}";
+            HasError = true;
+            _logger?.Warning(LogCategories.App, $"Update check surfaced error to UI: {ex.Message}");
+            StatusMessage = $"Không thể kiểm tra cập nhật: {ex.Message}";
         }
         finally
         {
@@ -147,6 +154,8 @@ public partial class UpdateViewModel : ObservableObject
         }
         catch (Exception ex)
         {
+            HasError = true;
+            _logger?.Error(LogCategories.App, $"Update install failed: {ex.Message}", ex);
             StatusMessage = $"Lỗi cài đặt: {ex.Message}";
         }
         finally
