@@ -94,6 +94,31 @@ public sealed class AccessibilityAndVersionTests
         parentModeXaml.Should().Contain("ScheduleStartTimeBox");
         parentModeXaml.Should().Contain("BlockRuleValueBox");
         parentModeXaml.Should().Contain("CloudDesktopNameBox");
+        parentModeXaml.Should().Contain("PrivacyDeletePinBox");
+        parentModeXaml.Should().Contain("PrivacyDeleteConfirmationBox");
+        parentModeXaml.Should().Contain("CloudDeleteConfirmationBox");
+        parentModeXaml.Should().Contain("IssuedRecoveryCodeBox");
+        parentModeXaml.Should().Contain("AcknowledgeRecoveryCodeButton");
+        parentModeXaml.Should().Contain("KeyboardNavigation.TabNavigation=\"Local\"");
+        parentModeXaml.Should().NotContain("TabIndex=\"20\"");
+        parentModeXaml.Should().NotContain("TabIndex=\"21\"");
+        parentModeXaml.Should().NotContain("TabIndex=\"22\"");
+    }
+
+    [Fact]
+    public void TrayIconService_ResolveVisualState_distinguishes_disabled_degraded_and_healthy_states()
+    {
+        var disabled = TrayIconService.ResolveVisualState(isEnabled: false, isDegraded: false);
+        disabled.Icon.Should().BeSameAs(System.Drawing.SystemIcons.Warning);
+        disabled.MenuStatusText.Should().Be("Trạng thái: Chưa bảo vệ");
+
+        var degraded = TrayIconService.ResolveVisualState(isEnabled: true, isDegraded: true);
+        degraded.Icon.Should().BeSameAs(System.Drawing.SystemIcons.Warning);
+        degraded.MenuStatusText.Should().Be("Trạng thái: Bảo vệ gặp sự cố");
+
+        var healthy = TrayIconService.ResolveVisualState(isEnabled: true, isDegraded: false);
+        healthy.Icon.Should().BeSameAs(System.Drawing.SystemIcons.Shield);
+        healthy.MenuStatusText.Should().Be("Trạng thái: Đang bảo vệ");
     }
 
     [Fact]

@@ -25,6 +25,8 @@ public class UpdaterService : IDisposable
     private const long MaxChecksumBytes = 1024L * 1024;
     private const int MaxRedirects = 5;
 
+    public static readonly TimeSpan DefaultStagingRetention = TimeSpan.FromHours(24);
+
     private static readonly HashSet<string> AllowedDownloadHosts = new(StringComparer.OrdinalIgnoreCase)
     {
         "github.com",
@@ -41,6 +43,7 @@ public class UpdaterService : IDisposable
     private readonly Func<string, bool> _installerLauncher;
     private readonly Action _requestApplicationShutdown;
     private readonly string _stagingRootDirectory;
+    private readonly TimeProvider _timeProvider;
 
     public UpdaterService(
         AppExitState? exitState = null,
@@ -50,7 +53,8 @@ public class UpdaterService : IDisposable
         string? stagingRootDirectory = null,
         HttpMessageHandler? messageHandler = null,
         Func<string, bool>? installerLauncher = null,
-        Action? requestApplicationShutdown = null)
+        Action? requestApplicationShutdown = null,
+        TimeProvider? timeProvider = null)
     {
         _exitState = exitState;
         _logger = logger;
@@ -62,6 +66,7 @@ public class UpdaterService : IDisposable
         _stagingRootDirectory = string.IsNullOrWhiteSpace(stagingRootDirectory)
             ? Path.Combine(EduFocusDatabaseOptions.DefaultDirectory, "updates")
             : Path.GetFullPath(stagingRootDirectory);
+        _timeProvider = timeProvider ?? TimeProvider.System;
 
         var handler = messageHandler ?? new SocketsHttpHandler { AllowAutoRedirect = false };
         _http = new HttpClient(handler, disposeHandler: messageHandler is null)
@@ -152,6 +157,8 @@ public class UpdaterService : IDisposable
         string currentVersionText,
         CancellationToken cancellationToken = default)
     {
+        CleanupStaleStagingDirectories();
+
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         cts.CancelAfter(TimeSpan.FromSeconds(15));
 
@@ -513,6 +520,66 @@ public class UpdaterService : IDisposable
         startInfo.ArgumentList.Add("REBOOT=ReallySuppress");
 
         return Process.Start(startInfo) is not null;
+    }
+
+    /// <summary>
+    /// Removes stale <c>EduFocus-update-*</c> staging directories left behind after
+    /// completed MSI upgrades once they are older than <paramref name="maxAge"/> (#166).
+    /// </summary>
+    public int CleanupStaleStagingDirectories(TimeSpan? maxAge = null, DateTimeOffset? nowUtc = null)
+    {
+        var retention = maxAge ?? DefaultStagingRetention;
+        if (retention < TimeSpan.Zero)
+            retention = TimeSpan.Zero;
+
+        var cutoffUtc = (nowUtc ?? _timeProvider.GetUtcNow()).UtcDateTime - retention;
+        var deleted = 0;
+
+        try
+        {
+            if (!Directory.Exists(_stagingRootDirectory))
+                return 0;
+
+            foreach (var dirPath in Directory.EnumerateDirectories(_stagingRootDirectory, "EduFocus-update-*"))
+            {
+                try
+                {
+                    var dirInfo = new DirectoryInfo(dirPath);
+                    if ((dirInfo.Attributes & FileAttributes.ReparsePoint) != 0)
+                        continue;
+
+                    var newestUtc = dirInfo.LastWriteTimeUtc > dirInfo.CreationTimeUtc
+                        ? dirInfo.LastWriteTimeUtc
+                        : dirInfo.CreationTimeUtc;
+
+                    foreach (var file in dirInfo.EnumerateFiles("*", SearchOption.TopDirectoryOnly))
+                    {
+                        if (file.LastWriteTimeUtc > newestUtc)
+                            newestUtc = file.LastWriteTimeUtc;
+                    }
+
+                    if (newestUtc <= cutoffUtc)
+                    {
+                        Directory.Delete(dirPath, recursive: true);
+                        deleted++;
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // Active msiexec lock or concurrent access; next check will retry.
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+
+        if (deleted > 0)
+        {
+            _logger?.Info(LogCategories.App, $"Cleaned up {deleted} stale update staging folder(s).");
+        }
+
+        return deleted;
     }
 
     private static void TryDeleteDirectory(string path)

@@ -158,6 +158,17 @@ public sealed class TrayIconService : IDisposable
             _cameraItem.Text = _camera.TrayStatusText;
     }
 
+    public static (Icon Icon, string MenuStatusText) ResolveVisualState(bool isEnabled, bool isDegraded)
+    {
+        if (!isEnabled)
+            return (SystemIcons.Warning, "Trạng thái: Chưa bảo vệ");
+
+        if (isDegraded)
+            return (SystemIcons.Warning, "Trạng thái: Bảo vệ gặp sự cố");
+
+        return (SystemIcons.Shield, "Trạng thái: Đang bảo vệ");
+    }
+
     private void UpdateIcon()
     {
         var dispatcher = System.Windows.Application.Current?.Dispatcher;
@@ -170,15 +181,12 @@ public sealed class TrayIconService : IDisposable
         if (_icon is null)
             return;
 
-        _icon.Icon = _protection.IsEnabled ? SystemIcons.Shield : SystemIcons.Warning;
+        var (icon, statusText) = ResolveVisualState(_protection.IsEnabled, _protection.IsDegraded);
+        _icon.Icon = icon;
         _icon.Text = _protection.TrayTooltip;
 
         if (_statusItem is not null)
-        {
-            _statusItem.Text = _protection.IsEnabled
-                ? "Trạng thái: Đang bảo vệ"
-                : "Trạng thái: Chưa bảo vệ";
-        }
+            _statusItem.Text = statusText;
     }
 
     private void ShowExitDialog()

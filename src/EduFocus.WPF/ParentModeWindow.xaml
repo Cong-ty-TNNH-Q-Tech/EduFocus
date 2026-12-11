@@ -305,7 +305,7 @@
                     <ListBox x:Name="ParentNav" Style="{StaticResource SidebarNavList}"
                              SelectedIndex="{Binding SelectedSectionIndex, Mode=TwoWay}"
                              IsEnabled="{Binding IsManagementVisible}"
-                             TabIndex="10"
+                             TabIndex="0"
                              AutomationProperties.AutomationId="ParentSidebarNav"
                              AutomationProperties.Name="Điều hướng khu vực phụ huynh"
                              AutomationProperties.HelpText="Dùng phím mũi tên lên xuống để chọn mục quản lý">
@@ -370,21 +370,20 @@
                 </ScrollViewer>
 
                 <!-- Actions -->
-                <StackPanel Grid.Row="3">
+                <StackPanel Grid.Row="3"
+                            KeyboardNavigation.TabNavigation="Local"
+                            KeyboardNavigation.TabIndex="2">
                     <Button Content="Đổi PIN phụ huynh" Style="{StaticResource SecondaryButton}"
                             Margin="0,0,0,8" Command="{Binding OpenChangePinCommand}"
-                            TabIndex="20"
                             AutomationProperties.AutomationId="OpenChangePinButton"
                             AutomationProperties.Name="Đổi mã PIN phụ huynh"
                             Visibility="{Binding IsManagementVisible, Converter={StaticResource BoolToVisibility}}" />
                     <Button Content="Khóa phiên" Style="{StaticResource SoftButton}"
                             Margin="0,0,0,8" Command="{Binding LockSessionCommand}"
-                            TabIndex="21"
                             AutomationProperties.AutomationId="LockParentSessionButton"
                             AutomationProperties.Name="Khóa phiên quản trị phụ huynh"
                             Visibility="{Binding IsManagementVisible, Converter={StaticResource BoolToVisibility}}" />
                     <Button Content="Đóng" Style="{StaticResource SecondaryButton}"
-                            TabIndex="22"
                             AutomationProperties.AutomationId="CloseParentModeButton"
                             AutomationProperties.Name="Đóng cửa sổ Parent Mode"
                             Command="{Binding CloseCommand}" />
@@ -393,7 +392,9 @@
         </Border>
 
         <!-- Content -->
-        <Grid Grid.Column="1">
+        <Grid Grid.Column="1"
+              KeyboardNavigation.TabNavigation="Local"
+              KeyboardNavigation.TabIndex="1">
             <Grid.RowDefinitions>
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
@@ -424,8 +425,11 @@
                                    Margin="0,16,0,0" />
                         <TextBlock Text="Máy này chưa có PIN phụ huynh. Hãy hoàn tất trình thiết lập lần đầu rồi mở lại Parent Mode."
                                    Style="{StaticResource BodyText}" Margin="0,8,0,0" />
-                        <Button Content="Thử lại" Style="{StaticResource SecondaryButton}"
+                        <Button x:Name="RetryNotConfiguredButton"
+                                Content="Thử lại" Style="{StaticResource SecondaryButton}"
                                 HorizontalAlignment="Left" Margin="0,20,0,0"
+                                AutomationProperties.AutomationId="RetryNotConfiguredButton"
+                                AutomationProperties.Name="Thử tải lại Parent Mode"
                                 Command="{Binding LoadCommand}" />
                     </StackPanel>
                 </Border>
@@ -443,8 +447,11 @@
                                    Margin="0,16,0,0" />
                         <TextBlock Text="Dữ liệu cục bộ chưa sẵn sàng. Hãy chạy EduFocus bằng quyền quản trị rồi thử lại."
                                    Style="{StaticResource BodyText}" Margin="0,8,0,0" />
-                        <Button Content="Thử lại" Style="{StaticResource PrimaryButton}"
+                        <Button x:Name="RetryErrorButton"
+                                Content="Thử lại" Style="{StaticResource PrimaryButton}"
                                 HorizontalAlignment="Left" Margin="0,20,0,0"
+                                AutomationProperties.AutomationId="RetryErrorButton"
+                                AutomationProperties.Name="Thử tải lại Parent Mode"
                                 Command="{Binding LoadCommand}" />
                     </StackPanel>
                 </Border>
@@ -466,7 +473,6 @@
 
                         <TextBlock Text="PIN phụ huynh" Style="{StaticResource FieldLabelText}" />
                         <PasswordBox x:Name="LoginPinBox" MaxLength="8"
-                                     TabIndex="1"
                                      AutomationProperties.AutomationId="ParentLoginPinBox"
                                      AutomationProperties.Name="PIN phụ huynh"
                                      AutomationProperties.HelpText="Nhập mã PIN phụ huynh gồm 6 đến 8 chữ số"
@@ -474,12 +480,10 @@
                                      KeyDown="LoginPinBox_OnKeyDown" />
 
                         <Button Content="Đăng nhập" Style="{StaticResource PrimaryButton}"
-                                TabIndex="2"
                                 AutomationProperties.AutomationId="ParentLoginSubmitButton"
                                 AutomationProperties.Name="Đăng nhập Parent Mode"
                                 Margin="0,18,0,0" Command="{Binding LoginCommand}" />
                         <Button Content="Quên PIN? Dùng mã khôi phục" Style="{StaticResource LinkButton}"
-                                TabIndex="3"
                                 AutomationProperties.AutomationId="OpenRecoveryResetButton"
                                 AutomationProperties.Name="Quên PIN, đặt lại bằng mã khôi phục"
                                 Margin="0,14,0,0" Command="{Binding OpenRecoveryResetCommand}" />
@@ -572,7 +576,10 @@
                         <TextBlock Text="Mã chỉ hiển thị một lần. Hãy ghi lại và cất giữ an toàn; mã cũ đã bị vô hiệu hóa."
                                    Style="{StaticResource BodyText}" Margin="0,6,0,0" />
 
-                        <TextBox Text="{Binding IssuedRecoveryCode, Mode=OneWay}" IsReadOnly="True"
+                        <TextBox x:Name="IssuedRecoveryCodeBox"
+                                 Text="{Binding IssuedRecoveryCode, Mode=OneWay}" IsReadOnly="True"
+                                 AutomationProperties.AutomationId="IssuedRecoveryCodeBox"
+                                 AutomationProperties.Name="Mã khôi phục một lần mới được cấp"
                                  FontFamily="Consolas" FontSize="19" FontWeight="SemiBold"
                                  TextAlignment="Center" Margin="0,16,0,0" />
 
@@ -583,7 +590,10 @@
                                        Style="{StaticResource SecondaryText}" />
                         </Border>
 
-                        <Button Content="Tôi đã lưu mã" Style="{StaticResource PrimaryButton}"
+                        <Button x:Name="AcknowledgeRecoveryCodeButton"
+                                Content="Tôi đã lưu mã" Style="{StaticResource PrimaryButton}"
+                                AutomationProperties.AutomationId="AcknowledgeRecoveryCodeButton"
+                                AutomationProperties.Name="Xác nhận đã lưu mã khôi phục mới"
                                 Margin="0,18,0,0" Command="{Binding AcknowledgeRecoveryCodeCommand}" />
                     </StackPanel>
                 </Border>
@@ -1550,11 +1560,15 @@
                                                     <TextBlock Text="Nhập PIN phụ huynh"
                                                                Style="{StaticResource FieldLabelText}" />
                                                     <PasswordBox x:Name="PrivacyDeletePinBox" MaxLength="8"
+                                                                 AutomationProperties.AutomationId="PrivacyDeletePinBox"
+                                                                 AutomationProperties.Name="PIN phụ huynh xác nhận xóa toàn bộ dữ liệu học tập"
                                                                  PasswordChanged="PrivacyDeletePinBox_OnPasswordChanged" />
 
                                                     <TextBlock Text="Gõ XÓA để xác nhận"
                                                                Style="{StaticResource FieldLabelText}" />
                                                     <TextBox Text="{Binding Privacy.DeleteConfirmation, UpdateSourceTrigger=PropertyChanged}"
+                                                             AutomationProperties.AutomationId="PrivacyDeleteConfirmationBox"
+                                                             AutomationProperties.Name="Nhập chữ XÓA để xác nhận xóa toàn bộ dữ liệu học tập"
                                                              MaxLength="8" />
 
                                                     <Button Content="Xóa vĩnh viễn dữ liệu học tập"
@@ -1871,6 +1885,8 @@
                                                                Style="{StaticResource FieldLabelText}"
                                                                Visibility="{Binding CloudLink.DeleteCloudData, Converter={StaticResource BoolToVisibility}}" />
                                                     <TextBox Text="{Binding CloudLink.DeleteConfirmation, UpdateSourceTrigger=PropertyChanged}"
+                                                             AutomationProperties.AutomationId="CloudDeleteConfirmationBox"
+                                                             AutomationProperties.Name="Nhập chữ XÓA để xác nhận xóa toàn bộ dữ liệu trên cloud"
                                                              MaxLength="8"
                                                              IsEnabled="{Binding CloudLink.DeleteCloudData}"
                                                              Visibility="{Binding CloudLink.DeleteCloudData, Converter={StaticResource BoolToVisibility}}" />

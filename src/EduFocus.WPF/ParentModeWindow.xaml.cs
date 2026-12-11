@@ -19,6 +19,7 @@ public partial class ParentModeWindow : Window
         _viewModel = viewModel;
         DataContext = viewModel;
 
+        _viewModel.PropertyChanged += OnViewModelPropertyChanged;
         _viewModel.PasswordBoxesShouldClear += OnPasswordBoxesShouldClear;
         _viewModel.CloseRequested += OnCloseRequested;
         _viewModel.Privacy.DeleteSecretShouldClear += OnPasswordBoxesShouldClear;
@@ -50,9 +51,7 @@ public partial class ParentModeWindow : Window
             _timer.Start();
             _viewModel.HandleWindowOpened();
             await _viewModel.LoadCommand.ExecuteAsync(null);
-
-            if (IsLoaded && _viewModel.IsLoginVisible)
-                LoginPinBox.Focus();
+            ScheduleFocusForCurrentView();
         }
         catch (Exception)
         {
@@ -74,10 +73,51 @@ public partial class ParentModeWindow : Window
         PreviewKeyDown -= OnPreviewUserInput;
         _timer.Tick -= OnTimerTick;
         _viewModel.HandleWindowClosed();
+        _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
         _viewModel.PasswordBoxesShouldClear -= OnPasswordBoxesShouldClear;
         _viewModel.CloseRequested -= OnCloseRequested;
         _viewModel.Privacy.DeleteSecretShouldClear -= OnPasswordBoxesShouldClear;
         _viewModel.CloudLink.PrivacyNoticeRequested -= OnPrivacyNoticeRequested;
+    }
+
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ParentModeViewModel.View))
+            ScheduleFocusForCurrentView();
+    }
+
+    private void ScheduleFocusForCurrentView()
+    {
+        if (!IsLoaded)
+            return;
+
+        _ = Dispatcher.BeginInvoke(
+            DispatcherPriority.Input,
+            new Action(FocusCurrentViewPrimaryControl));
+    }
+
+    internal void FocusCurrentViewPrimaryControl()
+    {
+        if (!IsLoaded)
+            return;
+
+        UIElement? target = _viewModel.View switch
+        {
+            ParentModeView.Login => LoginPinBox,
+            ParentModeView.ChangePin => CurrentPinBox,
+            ParentModeView.RecoveryReset => RecoveryCodeBox,
+            ParentModeView.RecoveryCode => AcknowledgeRecoveryCodeButton,
+            ParentModeView.NotConfigured => RetryNotConfiguredButton,
+            ParentModeView.Error => RetryErrorButton,
+            ParentModeView.Management => ParentNav,
+            _ => null,
+        };
+
+        if (target is { IsVisible: true, IsEnabled: true })
+        {
+            target.Focus();
+            Keyboard.Focus(target);
+        }
     }
 
     private void OnTimerTick(object? sender, EventArgs e) => _viewModel.HandleTick();

@@ -300,6 +300,48 @@ public sealed class UpdaterSecurityTests : IDisposable
         logger.Warnings.Should().NotBeEmpty();
     }
 
+    [Fact]
+    public void CleanupStaleStagingDirectories_deletes_expired_staging_folders_and_preserves_fresh_or_unrelated_ones()
+    {
+        var now = new DateTimeOffset(2026, 12, 11, 12, 0, 0, TimeSpan.Zero);
+        var staleDir = Path.Combine(_tempRoot, "EduFocus-update-stale123");
+        var freshDir = Path.Combine(_tempRoot, "EduFocus-update-fresh456");
+        var otherDir = Path.Combine(_tempRoot, "KeepOtherFolder");
+
+        Directory.CreateDirectory(staleDir);
+        Directory.CreateDirectory(freshDir);
+        Directory.CreateDirectory(otherDir);
+
+        var staleMsi = Path.Combine(staleDir, "EduFocus-2.6.3.msi");
+        var freshMsi = Path.Combine(freshDir, "EduFocus-2.7.0.msi");
+        File.WriteAllText(staleMsi, "stale");
+        File.WriteAllText(freshMsi, "fresh");
+
+        var staleTime = now.AddHours(-30).UtcDateTime;
+        var freshTime = now.AddHours(-2).UtcDateTime;
+        File.SetLastWriteTimeUtc(staleMsi, staleTime);
+        Directory.SetCreationTimeUtc(staleDir, staleTime);
+        Directory.SetLastWriteTimeUtc(staleDir, staleTime);
+
+        File.SetLastWriteTimeUtc(freshMsi, freshTime);
+        Directory.SetCreationTimeUtc(freshDir, freshTime);
+        Directory.SetLastWriteTimeUtc(freshDir, freshTime);
+
+        Directory.SetCreationTimeUtc(otherDir, staleTime);
+        Directory.SetLastWriteTimeUtc(otherDir, staleTime);
+
+        using var updater = new UpdaterService(
+            trustOptions: CreatePinnedTrustOptions(),
+            stagingRootDirectory: _tempRoot);
+
+        var removed = updater.CleanupStaleStagingDirectories(TimeSpan.FromHours(24), now);
+
+        removed.Should().Be(1);
+        Directory.Exists(staleDir).Should().BeFalse();
+        Directory.Exists(freshDir).Should().BeTrue();
+        Directory.Exists(otherDir).Should().BeTrue();
+    }
+
     private UpdaterTrustOptions CreatePinnedTrustOptions() => new()
     {
         PinnedPublicKeySpkiSha256 = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
