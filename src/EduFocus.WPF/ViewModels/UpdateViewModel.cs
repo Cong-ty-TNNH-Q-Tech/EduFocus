@@ -134,6 +134,7 @@ public partial class UpdateViewModel : ObservableObject
             _authorizer.RecordActivity();
         });
 
+        var protectionDisabledForUpdate = false;
         try
         {
             await _updater.DownloadAndApplyAsync(
@@ -147,13 +148,28 @@ public partial class UpdateViewModel : ObservableObject
                     if (latestSettings?.ProtectionEnabled == true && _protection is not null)
                     {
                         await _protection.DisableForExitAsync();
+                        protectionDisabledForUpdate = true;
                     }
-
-                    _exitState?.ApproveExit();
                 });
         }
         catch (Exception ex)
         {
+            _exitState?.RevokeExitApproval();
+            if (protectionDisabledForUpdate && _protection is not null)
+            {
+                try
+                {
+                    await _protection.EnableAsync();
+                }
+                catch (Exception restoreEx)
+                {
+                    _logger?.Error(
+                        LogCategories.App,
+                        $"Failed to restore protection after aborted update shutdown: {restoreEx.Message}",
+                        restoreEx);
+                }
+            }
+
             HasError = true;
             _logger?.Error(LogCategories.App, $"Update install failed: {ex.Message}", ex);
             StatusMessage = $"Lỗi cài đặt: {ex.Message}";

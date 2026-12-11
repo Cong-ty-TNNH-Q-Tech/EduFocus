@@ -76,7 +76,11 @@ public class UpdaterService : IDisposable
         _http.DefaultRequestHeaders.UserAgent.ParseAdd($"EduFocus/{CurrentVersion}");
     }
 
-    public void Dispose() => _http.Dispose();
+    public void Dispose()
+    {
+        _http.Dispose();
+        GC.SuppressFinalize(this);
+    }
 
     /// <summary>Current assembly version (e.g. "0.1.0" or "0.2.0-beta.1").</summary>
     public static string CurrentVersion
@@ -279,6 +283,7 @@ public class UpdaterService : IDisposable
         Directory.CreateDirectory(workDir);
         var tempFile = Path.Combine(workDir, $"EduFocus-{safeVersion}.msi");
 
+        var installerLaunched = false;
         try
         {
             using (var response = await GetWithValidatedRedirectsAsync(downloadUri, CancellationToken.None))
@@ -315,17 +320,23 @@ public class UpdaterService : IDisposable
             if (_trustOptions.EnforceAuthenticode)
                 VerifyAuthenticodeAndPublisher(tempFile);
 
-            await PrepareForRestartAsync(beforeRestartAsync, beforeRestart);
-
+            // Launch msiexec BEFORE disabling protection or approving PIN-free exit (#144).
+            // If Process.Start fails or UAC is cancelled, protection stays ON and exit remains guarded.
             if (!_installerLauncher(tempFile))
                 throw new InvalidOperationException("Không thể khởi chạy trình cài đặt MSI.");
 
+            installerLaunched = true;
+
+            await PrepareForRestartAsync(beforeRestartAsync, beforeRestart);
+            _exitState?.ApproveExit();
             _requestApplicationShutdown();
         }
         catch (Exception ex)
         {
+            _exitState?.RevokeExitApproval();
             _logger?.Error(LogCategories.App, $"Update package verification or apply failed: {ex.Message}", ex);
-            TryDeleteDirectory(workDir);
+            if (!installerLaunched)
+                TryDeleteDirectory(workDir);
             throw;
         }
     }
@@ -519,7 +530,8 @@ public class UpdaterService : IDisposable
         startInfo.ArgumentList.Add("/qb");
         startInfo.ArgumentList.Add("REBOOT=ReallySuppress");
 
-        return Process.Start(startInfo) is not null;
+        using var process = Process.Start(startInfo);
+        return process is not null && (!process.HasExited || process.ExitCode == 0);
     }
 
     /// <summary>
@@ -594,12 +606,11 @@ public class UpdaterService : IDisposable
         }
     }
 
-    private async Task PrepareForRestartAsync(Func<Task>? beforeRestartAsync, Action? beforeRestart)
+    private static async Task PrepareForRestartAsync(Func<Task>? beforeRestartAsync, Action? beforeRestart)
     {
         if (beforeRestartAsync != null)
             await beforeRestartAsync();
         beforeRestart?.Invoke();
-        _exitState?.ApproveExit();
     }
 
     private sealed record GitHubRelease(
