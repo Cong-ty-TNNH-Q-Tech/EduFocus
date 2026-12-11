@@ -46,15 +46,15 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
           persist-credentials: false
 
       - name: Setup .NET 10
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
-          dotnet-version: "10.0.x"
+          global-json-file: global.json
           cache: true
           cache-dependency-path: |
             **/*.csproj
@@ -103,6 +103,43 @@ jobs:
       - name: Build (Release)
         run: dotnet build EduFocus.slnx --no-restore --configuration Release
 
+      - name: Verify Contracts assembly is Release configuration
+        shell: pwsh
+        run: |
+          $contractsPath = "src/EduFocus.WPF/bin/Release/net10.0-windows/EduFocus.Cloud.Contracts.dll"
+          if (-not (Test-Path -LiteralPath $contractsPath -PathType Leaf)) {
+              throw "Missing '$contractsPath' in Release build output."
+          }
+          Add-Type -AssemblyName System.Reflection.Metadata
+          $stream = [System.IO.File]::OpenRead((Resolve-Path $contractsPath).Path)
+          try {
+              $pe = [System.Reflection.PortableExecutable.PEReader]::new($stream)
+              $md = [System.Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($pe)
+              $cfg = $null
+              foreach ($handle in $md.GetAssemblyDefinition().GetCustomAttributes()) {
+                  $attr = $md.GetCustomAttribute($handle)
+                  if ($attr.Constructor.Kind -eq 'MemberReference') {
+                      $mrHandle = [System.Reflection.Metadata.MemberReferenceHandle]::op_Explicit($attr.Constructor)
+                      $mr = $md.GetMemberReference($mrHandle)
+                      if ($mr.Parent.Kind -eq 'TypeReference') {
+                          $trHandle = [System.Reflection.Metadata.TypeReferenceHandle]::op_Explicit($mr.Parent)
+                          $tr = $md.GetTypeReference($trHandle)
+                          if ($md.GetString($tr.Name) -eq 'AssemblyConfigurationAttribute') {
+                              $br = $md.GetBlobReader($attr.Value)
+                              $null = $br.ReadUInt16()
+                              $cfg = $br.ReadSerializedString()
+                          }
+                      }
+                  }
+              }
+              Write-Host "EduFocus.Cloud.Contracts AssemblyConfiguration: '$cfg'"
+              if ($cfg -ne "Release") {
+                  throw "Expected EduFocus.Cloud.Contracts AssemblyConfiguration 'Release', got '$cfg'."
+              }
+          } finally {
+              $stream.Dispose()
+          }
+
       - name: Test
         run: >
           dotnet test EduFocus.slnx
@@ -115,7 +152,7 @@ jobs:
       - name: Upload test results
         if: always()
         continue-on-error: true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: edufocus-release-test-results
           path: artifacts/test-results/
@@ -194,9 +231,8 @@ jobs:
             ForEach-Object { "{0}  {1:N0}" -f $_.Name, $_.Length }
 
       # CODE SIGNING
-      # CODESIGN_PFX_BASE64 / CODESIGN_PFX_PASSWORD are repository secrets.
-      # Set the REQUIRE_CODE_SIGNING repository variable to "true" once the
-      # certificate is provisioned so a release cannot ship unsigned.
+      # Official releases (tag pushes or non-dry-run dispatches) enforce code signing
+      # unconditionally (#161). Dry-run dispatches may run unsigned unless REQUIRE_CODE_SIGNING=true.
       - name: Sign executables
         id: sign_exe
         shell: pwsh
@@ -204,8 +240,11 @@ jobs:
           CODESIGN_PFX_BASE64: ${{ secrets.CODESIGN_PFX_BASE64 }}
           CODESIGN_PFX_PASSWORD: ${{ secrets.CODESIGN_PFX_PASSWORD }}
           REQUIRE_CODE_SIGNING: ${{ vars.REQUIRE_CODE_SIGNING }}
+          REF_TYPE: ${{ github.ref_type }}
+          DRY_RUN: ${{ steps.ver.outputs.dry_run }}
         run: |
-          $required = $env:REQUIRE_CODE_SIGNING -match "^(?i:true|1|yes)$"
+          $isOfficialRelease = ($env:REF_TYPE -eq "tag") -or ($env:DRY_RUN -ne "true")
+          $required = $isOfficialRelease -or ($env:REQUIRE_CODE_SIGNING -match "^(?i:true|1|yes)$")
           $signed = ./installer/Sign-Artifacts.ps1 `
             -Files publish/EduFocus.exe, publish/EduFocus.Service.exe `
             -PfxBase64 $env:CODESIGN_PFX_BASE64 `
@@ -367,7 +406,7 @@ jobs:
           }
 
       - name: Cache release assets
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: release-assets
           key: desktop-release-assets-${{ github.run_id }}-${{ github.run_attempt }}
@@ -392,12 +431,15 @@ jobs:
     needs: build
     if: needs.build.outputs.dry_run != 'true'
     runs-on: ubuntu-latest
+    concurrency:
+      group: github-release-publish-${{ github.ref }}
+      cancel-in-progress: false
     permissions:
       contents: write
 
     steps:
       - name: Restore release assets
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: release-assets
           key: ${{ needs.build.outputs.cache_key }}
@@ -405,7 +447,7 @@ jobs:
           enableCrossOsArchive: true
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: ${{ needs.build.outputs.tag }}
           name: "EduFocus ${{ needs.build.outputs.tag }}"

@@ -15,18 +15,18 @@ concurrency:
 
 jobs:
   build:
-    name: EduFocus — Build & Test
+    name: EduFocus — Build, Audit & Test
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup .NET 10
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
-          dotnet-version: "10.0.x"
+          global-json-file: global.json
           cache: true
           cache-dependency-path: |
             **/*.csproj
@@ -38,17 +38,83 @@ jobs:
       - name: Restore
         run: dotnet restore EduFocus.slnx
 
+      - name: Audit NuGet dependencies for vulnerabilities
+        shell: pwsh
+        run: |
+          $output = dotnet list EduFocus.slnx package --vulnerable --include-transitive | Out-String
+          Write-Host $output
+          if ($output -match "has the following vulnerable packages") {
+              throw "Vulnerable NuGet package detected in EduFocus.slnx."
+          }
+
       - name: Build (Release)
         run: dotnet build EduFocus.slnx --no-restore --configuration Release
 
-      - name: Test (unit + SQLite integration)
+      - name: Verify Contracts assembly is Release configuration
+        shell: pwsh
+        run: |
+          $contractsPath = "src/EduFocus.WPF/bin/Release/net10.0-windows/EduFocus.Cloud.Contracts.dll"
+          if (-not (Test-Path -LiteralPath $contractsPath -PathType Leaf)) {
+              throw "Missing '$contractsPath' in Release build output."
+          }
+          Add-Type -AssemblyName System.Reflection.Metadata
+          $stream = [System.IO.File]::OpenRead((Resolve-Path $contractsPath).Path)
+          try {
+              $pe = [System.Reflection.PortableExecutable.PEReader]::new($stream)
+              $md = [System.Reflection.Metadata.PEReaderExtensions]::GetMetadataReader($pe)
+              $cfg = $null
+              foreach ($handle in $md.GetAssemblyDefinition().GetCustomAttributes()) {
+                  $attr = $md.GetCustomAttribute($handle)
+                  if ($attr.Constructor.Kind -eq 'MemberReference') {
+                      $mrHandle = [System.Reflection.Metadata.MemberReferenceHandle]::op_Explicit($attr.Constructor)
+                      $mr = $md.GetMemberReference($mrHandle)
+                      if ($mr.Parent.Kind -eq 'TypeReference') {
+                          $trHandle = [System.Reflection.Metadata.TypeReferenceHandle]::op_Explicit($mr.Parent)
+                          $tr = $md.GetTypeReference($trHandle)
+                          if ($md.GetString($tr.Name) -eq 'AssemblyConfigurationAttribute') {
+                              $br = $md.GetBlobReader($attr.Value)
+                              $null = $br.ReadUInt16()
+                              $cfg = $br.ReadSerializedString()
+                          }
+                      }
+                  }
+              }
+              Write-Host "EduFocus.Cloud.Contracts AssemblyConfiguration: '$cfg'"
+              if ($cfg -ne "Release") {
+                  throw "Expected EduFocus.Cloud.Contracts AssemblyConfiguration 'Release', got '$cfg'."
+              }
+          } finally {
+              $stream.Dispose()
+          }
+
+      - name: Test (unit + SQLite integration + coverage)
         run: >
           dotnet test EduFocus.slnx
           --no-build
           --configuration Release
           --verbosity minimal
           --logger trx
+          --collect:"XPlat Code Coverage"
           --results-directory "${{ github.workspace }}/artifacts/test-results"
+
+      - name: Verify coverage gate
+        shell: pwsh
+        run: |
+          $reports = Get-ChildItem -Path "${{ github.workspace }}/artifacts/test-results" -Recurse -Filter "coverage.cobertura.xml"
+          if (-not $reports) {
+              throw "No Cobertura coverage reports were generated."
+          }
+          $covered = 0L; $valid = 0L
+          foreach ($report in $reports) {
+              [xml]$xml = Get-Content -LiteralPath $report.FullName
+              $covered += [long]$xml.coverage.'lines-covered'
+              $valid += [long]$xml.coverage.'lines-valid'
+          }
+          $rate = if ($valid -gt 0) { ($covered / [double]$valid) * 100.0 } else { 0.0 }
+          Write-Host ("Aggregated coverage across {0} suites: {1:N2}% ({2}/{3} lines)" -f $reports.Count, $rate, $covered, $valid)
+          if ($rate -lt 55.0) {
+              throw ("Coverage {0:N2}% is below the minimum CI threshold (55%)." -f $rate)
+          }
 
       - name: Publish (framework-dependent)
         run: >
@@ -62,9 +128,9 @@ jobs:
           --configuration Release
           --output "${{ github.workspace }}/artifacts/publish"
 
-      - name: Upload test results
+      - name: Upload test & coverage results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: edufocus-test-results
           path: artifacts/test-results/
@@ -72,7 +138,7 @@ jobs:
           retention-days: 7
 
       - name: Upload publish output
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: edufocus-ci-publish
           path: artifacts/publish/

@@ -18,23 +18,22 @@ permissions:
   contents: read
 
 env:
-  DOTNET_VERSION: "10.0.x"
   DOTNET_NOLOGO: "true"
 
 jobs:
   build-test:
     name: Build APK and run tests
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
-          dotnet-version: ${{ env.DOTNET_VERSION }}
+          global-json-file: global.json
 
       - name: Cache NuGet packages
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.nuget/packages
           key: ${{ runner.os }}-nuget-${{ hashFiles('mobile/**/*.csproj', 'cloud/EduFocus.Cloud.Contracts/*.csproj') }}
@@ -42,6 +41,16 @@ jobs:
 
       - name: Install MAUI Android workload
         run: dotnet workload install maui-android
+
+      - name: Audit NuGet dependencies for vulnerabilities
+        run: |
+          set -euo pipefail
+          output="$(dotnet list mobile/EduFocus.Parent.Tests/EduFocus.Parent.Tests.csproj package --vulnerable --include-transitive)"
+          printf '%s\n' "$output"
+          if printf '%s\n' "$output" | grep -q "has the following vulnerable packages"; then
+            echo "::error::Vulnerable NuGet package detected in mobile projects."
+            exit 1
+          fi
 
       - name: Run unit tests
         run: dotnet test mobile/EduFocus.Parent.Tests/EduFocus.Parent.Tests.csproj --configuration Release
@@ -54,7 +63,7 @@ jobs:
           -p:AndroidPackageFormats=apk
 
       - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: edufocus-parent-debug-apk
           path: mobile/EduFocus.Parent.App/bin/Debug/net10.0-android/**/*.apk
