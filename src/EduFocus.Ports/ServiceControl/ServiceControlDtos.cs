@@ -13,6 +13,14 @@ public sealed record ServiceControlRequest(
     Guid? CommandId = null,
     Guid? RequestedByDeviceId = null);
 
+public enum ServiceHealthState
+{
+    Starting = 0,
+    Healthy = 1,
+    Degraded = 2,
+    ProtectionFailed = 3,
+}
+
 /// <summary>
 /// Non-secret identity of the running protection service, used for the UI
 /// handshake and the <c>--health</c> diagnostic command.
@@ -22,7 +30,9 @@ public sealed record ProtectionServiceInfo(
     int ProcessId,
     DateTimeOffset StartedAtUtc,
     bool ProtectionEnabled,
-    DateTimeOffset? ActiveSessionStartedAtUtc);
+    DateTimeOffset? ActiveSessionStartedAtUtc,
+    ServiceHealthState Health = ServiceHealthState.Healthy,
+    string? DegradedReason = null);
 
 /// <summary>
 /// Command response. A failed command always carries a stable

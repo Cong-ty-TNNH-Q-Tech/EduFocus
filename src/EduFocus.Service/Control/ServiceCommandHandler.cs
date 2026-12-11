@@ -181,14 +181,37 @@ public sealed class ServiceCommandHandler : IServiceControlHandler
         var status = await _protection.GetStatusAsync(cancellationToken).ConfigureAwait(false);
         var startedAtUtc = _runtimeStatus.StartedAtUtc ?? _timeProvider.GetUtcNow();
 
+        var health = _runtimeStatus.Health;
+        var reason = _runtimeStatus.DegradedReason;
+        if (status.IsDegraded)
+        {
+            if (status.IsEnabled && status.ActiveSessionStartedAtUtc is null)
+                health = ServiceHealthState.ProtectionFailed;
+            else if (health == ServiceHealthState.Healthy)
+                health = ServiceHealthState.Degraded;
+
+            reason = status.DegradedReason ?? reason;
+        }
+        else if (health == ServiceHealthState.Starting)
+        {
+            health = ServiceHealthState.Healthy;
+            reason = null;
+        }
+
         return new ProtectionServiceInfo(
             _version,
             Environment.ProcessId,
             startedAtUtc,
             status.IsEnabled,
-            status.ActiveSessionStartedAtUtc is { } started ? new DateTimeOffset(started, TimeSpan.Zero) : null);
+            status.ActiveSessionStartedAtUtc is { } started ? new DateTimeOffset(started, TimeSpan.Zero) : null,
+            health,
+            health == ServiceHealthState.Healthy ? null : reason);
     }
 
-    private static ServiceControlResponse Success(ProtectionOperationResult operation) =>
-        ServiceControlResponse.Success(operation: operation);
+    private ServiceControlResponse Success(ProtectionOperationResult operation)
+    {
+        var (health, reason) = ServiceRuntimeStatus.EvaluateOperation(operation);
+        _runtimeStatus.UpdateHealth(health, reason);
+        return ServiceControlResponse.Success(operation: operation);
+    }
 }

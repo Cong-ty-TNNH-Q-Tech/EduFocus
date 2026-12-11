@@ -18,6 +18,7 @@ public sealed partial class ProtectionStatusViewModel : ObservableObject
     private readonly TimeProvider _timeProvider;
 
     [ObservableProperty] private bool _isEnabled;
+    [ObservableProperty] private bool _isDegraded;
     [ObservableProperty] private DateTime? _activeSessionStartedAtUtc;
     [ObservableProperty] private bool _monitoringEnabled;
     [ObservableProperty] private string _statusText = "Đang đọc trạng thái bảo vệ...";
@@ -27,9 +28,32 @@ public sealed partial class ProtectionStatusViewModel : ObservableObject
     [ObservableProperty] private bool _hasRemoteNotice;
     [ObservableProperty] private bool _isBusy;
 
+    public bool IsHealthyEnabled => IsEnabled && !IsDegraded;
+
+    public bool ShowWarningState => !IsEnabled || IsDegraded;
+
+    public string HeadlineText =>
+        !IsEnabled
+            ? "Bảo vệ đang tắt"
+            : IsDegraded
+                ? "Bảo vệ đang gặp sự cố"
+                : "Bảo vệ đang bật";
+
+    public string HeroBadgeText =>
+        !IsEnabled
+            ? "CHƯA BẬT BẢO VỆ · CHẾ ĐỘ TỰ DO"
+            : IsDegraded
+                ? "CẢNH BÁO · BẢO VỆ CHƯA ÁP DỤNG ĐẦY ĐỦ"
+                : "ĐANG BẢO VỆ · KHÔNG GIAN TẬP TRUNG";
+
     public string ToggleButtonText => IsEnabled ? "Tắt bảo vệ" : "Bật bảo vệ";
 
-    public string TrayTooltip => IsEnabled ? "EduFocus — Đang bảo vệ" : "EduFocus — Chưa bảo vệ";
+    public string TrayTooltip =>
+        !IsEnabled
+            ? "EduFocus — Chưa bảo vệ"
+            : IsDegraded
+                ? "EduFocus — Bảo vệ gặp sự cố"
+                : "EduFocus — Đang bảo vệ";
 
     public bool IsNotBusy => !IsBusy;
 
@@ -45,8 +69,16 @@ public sealed partial class ProtectionStatusViewModel : ObservableObject
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
     }
 
-    partial void OnIsEnabledChanged(bool value)
+    partial void OnIsEnabledChanged(bool value) => NotifyVisualStateChanged();
+
+    partial void OnIsDegradedChanged(bool value) => NotifyVisualStateChanged();
+
+    private void NotifyVisualStateChanged()
     {
+        OnPropertyChanged(nameof(IsHealthyEnabled));
+        OnPropertyChanged(nameof(ShowWarningState));
+        OnPropertyChanged(nameof(HeadlineText));
+        OnPropertyChanged(nameof(HeroBadgeText));
         OnPropertyChanged(nameof(ToggleButtonText));
         OnPropertyChanged(nameof(TrayTooltip));
         TrayStateChanged?.Invoke(this, EventArgs.Empty);
@@ -75,14 +107,28 @@ public sealed partial class ProtectionStatusViewModel : ObservableObject
     public void Apply(ProtectionStatus status, IReadOnlyList<string> warnings)
     {
         IsEnabled = status.IsEnabled;
+        IsDegraded = status.IsDegraded;
         ActiveSessionStartedAtUtc = status.ActiveSessionStartedAtUtc;
         MonitoringEnabled = status.MonitoringEnabled;
         StatusText = BuildStatusText(status);
-        SetWarnings(warnings);
+
+        if (warnings.Count > 0)
+        {
+            SetWarnings(warnings);
+        }
+        else if (status.IsDegraded && !string.IsNullOrWhiteSpace(status.DegradedReason))
+        {
+            SetWarnings([status.DegradedReason]);
+        }
+        else
+        {
+            SetWarnings([]);
+        }
     }
 
     public void ReportFailure(string message)
     {
+        IsDegraded = true;
         StatusText = "Trạng thái bảo vệ chưa được đồng bộ.";
         SetWarnings([message]);
     }
@@ -127,6 +173,22 @@ public sealed partial class ProtectionStatusViewModel : ObservableObject
         }
     }
 
+    public async Task<ProtectionOperationResult> RepairAsync(CancellationToken cancellationToken = default)
+    {
+        IsBusy = true;
+
+        try
+        {
+            var result = await _protection.EnableAsync(cancellationToken);
+            Apply(result);
+            return result;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
     private void SetWarnings(IReadOnlyList<string> warnings)
     {
         HasWarning = warnings.Count > 0;
@@ -138,10 +200,15 @@ public sealed partial class ProtectionStatusViewModel : ObservableObject
         if (!status.IsEnabled)
             return "Bảo vệ đang tắt. Trang web và ứng dụng trong danh sách chặn chưa bị giới hạn.";
 
+        if (status.IsDegraded && status.ActiveSessionStartedAtUtc is null)
+            return "Bảo vệ chưa thể áp dụng do sự cố hệ thống — hãy mở Parent Mode để kiểm tra hoặc thử lại.";
+
         if (status.ActiveSessionStartedAtUtc is not { } startedAtUtc)
             return "Bảo vệ đang bật nhưng chưa có phiên học nào đang hoạt động.";
 
         var localStart = TimeZoneInfo.ConvertTimeFromUtc(startedAtUtc, _timeProvider.LocalTimeZone);
-        return $"Bảo vệ đang bật — phiên học bắt đầu lúc {localStart:HH:mm}.";
+        return status.IsDegraded
+            ? $"Bảo vệ đang bật với cảnh báo hệ thống — phiên học bắt đầu lúc {localStart:HH:mm}."
+            : $"Bảo vệ đang bật — phiên học bắt đầu lúc {localStart:HH:mm}.";
     }
 }

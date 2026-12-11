@@ -2,9 +2,11 @@ using System.Reflection;
 using EduFocus.Domain.Entities;
 using EduFocus.Domain.Enums;
 using EduFocus.Infrastructure.ServiceControl;
+using EduFocus.Ports.DTOs;
 using EduFocus.Ports.Inbound;
 using EduFocus.Ports.Outbound.Persistence;
 using EduFocus.Ports.Outbound.Services;
+using EduFocus.Ports.ServiceControl;
 using EduFocus.SqliteDataAccess.Persistence;
 
 namespace EduFocus.Service.Runtime;
@@ -42,6 +44,7 @@ public sealed class ServiceRuntime : IAsyncDisposable
     private IDisposable? _correlationScope;
     private Task? _scheduleLoop;
     private Task? _retentionLoop;
+    private Task? _reconcileRetryLoop;
     private string _lastScheduleWarnings = string.Empty;
     private bool _started;
     private bool _stopped;
@@ -107,6 +110,12 @@ public sealed class ServiceRuntime : IAsyncDisposable
 
     public bool IsRunning => _started && !_stopped;
 
+    public ServiceHealthState Health => _status.Health;
+
+    public string? DegradedReason => _status.DegradedReason;
+
+    public bool IsHealthy => IsRunning && _status.Health == ServiceHealthState.Healthy;
+
     public async Task StartAsync(CancellationToken cancellationToken = default)
     {
         await _lifecycle.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -151,11 +160,25 @@ public sealed class ServiceRuntime : IAsyncDisposable
                     _logger.Error(LogCategories.Protection, "Built-in block rule seeding failed.", ex);
                 }
 
-                await _protection.ReconcileAsync(cancellationToken).ConfigureAwait(false);
+                var reconcileResult = await _protection.ReconcileAsync(cancellationToken).ConfigureAwait(false);
+                var (initialHealth, degradedReason) = ServiceRuntimeStatus.EvaluateOperation(reconcileResult);
+
+                if (initialHealth != ServiceHealthState.Healthy)
+                {
+                    _logger.Warning(
+                        LogCategories.Protection,
+                        $"Initial protection reconcile reported {initialHealth}: {degradedReason}");
+                }
 
                 try
                 {
-                    await _schedule.EvaluateAsync(cancellationToken).ConfigureAwait(false);
+                    var scheduleResult = await _schedule.EvaluateAsync(cancellationToken).ConfigureAwait(false);
+                    if (scheduleResult.ProtectionChanged)
+                    {
+                        var refreshedStatus = await _protection.GetStatusAsync(cancellationToken).ConfigureAwait(false);
+                        (initialHealth, degradedReason) = ServiceRuntimeStatus.EvaluateOperation(
+                            new ProtectionOperationResult(refreshedStatus, scheduleResult.ProtectionChanged, scheduleResult.Warnings));
+                    }
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
@@ -170,15 +193,29 @@ public sealed class ServiceRuntime : IAsyncDisposable
                 await _controlServer.StartAsync(cancellationToken).ConfigureAwait(false);
 
                 var startedAt = _timeProvider.GetUtcNow();
-                _status.MarkStarted(startedAt);
+                _status.MarkStarted(startedAt, initialHealth, degradedReason);
                 _started = true;
 
                 await WriteAuditAsync(
                     AuditEventType.ProtectionServiceStarted,
-                    FormattableString.Invariant(
-                        $"Protection service started (version {version}, process {Environment.ProcessId})."),
+                    initialHealth == ServiceHealthState.Healthy
+                        ? FormattableString.Invariant(
+                            $"Protection service started (version {version}, process {Environment.ProcessId}).")
+                        : FormattableString.Invariant(
+                            $"Protection service started in {initialHealth} state (version {version}, process {Environment.ProcessId})."),
                     startedAt.UtcDateTime,
                     cancellationToken).ConfigureAwait(false);
+
+                if (initialHealth != ServiceHealthState.Healthy)
+                {
+                    await WriteAuditAsync(
+                        AuditEventType.ProtectionDegraded,
+                        $"Protection service health is {initialHealth}: {degradedReason}",
+                        startedAt.UtcDateTime,
+                        cancellationToken).ConfigureAwait(false);
+
+                    _reconcileRetryLoop = Task.Run(() => ReconcileRetryLoopAsync(_stop.Token), CancellationToken.None);
+                }
 
                 _scheduleLoop = Task.Run(() => ScheduleLoopAsync(_stop.Token), CancellationToken.None);
                 _retentionLoop = Task.Run(() => RetentionLoopAsync(_stop.Token), CancellationToken.None);
@@ -427,13 +464,73 @@ public sealed class ServiceRuntime : IAsyncDisposable
         }
     }
 
+    private async Task ReconcileRetryLoopAsync(CancellationToken cancellationToken)
+    {
+        var backoffs = _options.ReconcileRetryBackoffs.Count > 0
+            ? _options.ReconcileRetryBackoffs
+            : [TimeSpan.FromSeconds(5)];
+        var attempt = 0;
+
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested
+                   && _status.Health is ServiceHealthState.ProtectionFailed or ServiceHealthState.Degraded)
+            {
+                var delay = backoffs[Math.Min(attempt, backoffs.Count - 1)];
+                attempt++;
+
+                await Task.Delay(delay, _timeProvider, cancellationToken).ConfigureAwait(false);
+                if (cancellationToken.IsCancellationRequested)
+                    break;
+
+                if (_status.Health == ServiceHealthState.Healthy)
+                    break;
+
+                try
+                {
+                    var result = await _protection.ReconcileAsync(cancellationToken).ConfigureAwait(false);
+                    var (health, reason) = ServiceRuntimeStatus.EvaluateOperation(result);
+                    _status.UpdateHealth(health, reason);
+
+                    if (health == ServiceHealthState.Healthy)
+                    {
+                        _logger.Info(
+                            LogCategories.Protection,
+                            "Protection engine reconcile retry succeeded; service health is now Healthy.");
+                        break;
+                    }
+
+                    _logger.Warning(
+                        LogCategories.Protection,
+                        $"Protection engine reconcile retry #{attempt} remains {health}: {reason}");
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    _logger.Error(
+                        LogCategories.Protection,
+                        $"Protection engine reconcile retry #{attempt} threw unexpectedly.",
+                        ex);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
     private async Task WaitForLoopsAsync(CancellationToken cancellationToken)
     {
-        var tasks = new List<Task>(2);
+        var tasks = new List<Task>(3);
         if (_scheduleLoop is not null)
             tasks.Add(WaitForLoopAsync(_scheduleLoop, cancellationToken));
         if (_retentionLoop is not null)
             tasks.Add(WaitForLoopAsync(_retentionLoop, cancellationToken));
+        if (_reconcileRetryLoop is not null)
+            tasks.Add(WaitForLoopAsync(_reconcileRetryLoop, cancellationToken));
 
         if (tasks.Count > 0)
             await Task.WhenAll(tasks).ConfigureAwait(false);

@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using EduFocus.Infrastructure.ServiceControl;
 using EduFocus.Ports.ServiceControl;
 
 namespace EduFocus.Service.Hosting;
@@ -23,6 +24,11 @@ public static class ServiceHealthProbe
     private const uint ServicePausePending = 0x00000006;
     private const uint ServicePaused = 0x00000007;
 
+    public const int ExitHealthy = 0;
+    public const int ExitNotRunning = 1;
+    public const int ExitQueryFailed = 2;
+    public const int ExitDegraded = 3;
+
     public static int Run()
     {
         IntPtr manager = IntPtr.Zero;
@@ -35,7 +41,7 @@ public static class ServiceHealthProbe
             {
                 Console.Error.WriteLine(
                     $"Could not open the service manager (Win32 {Marshal.GetLastWin32Error()}). Run --health from an elevated prompt.");
-                return 2;
+                return ExitQueryFailed;
             }
 
             service = OpenServiceW(manager, ServiceIdentity.WindowsServiceName, ServiceQueryStatus);
@@ -46,18 +52,25 @@ public static class ServiceHealthProbe
                     error == 1060
                         ? $"{ServiceIdentity.WindowsServiceName}: not installed."
                         : $"{ServiceIdentity.WindowsServiceName}: unavailable (Win32 {error}).");
-                return 1;
+                return ExitNotRunning;
             }
 
             if (!QueryServiceStatus(service, out var status))
             {
                 Console.Error.WriteLine(
                     $"Could not query {ServiceIdentity.WindowsServiceName} (Win32 {Marshal.GetLastWin32Error()}).");
-                return 2;
+                return ExitQueryFailed;
             }
 
-            Console.WriteLine($"{ServiceIdentity.WindowsServiceName}: {Describe(status.CurrentState)}.");
-            return status.CurrentState == ServiceRunning ? 0 : 1;
+            ProtectionServiceInfo? info = null;
+            if (status.CurrentState == ServiceRunning)
+            {
+                info = TryQueryPipeServiceInfo();
+            }
+
+            var (exitCode, summary) = EvaluateHealth(status.CurrentState, info);
+            Console.WriteLine($"{ServiceIdentity.WindowsServiceName}: {summary}.");
+            return exitCode;
         }
         finally
         {
@@ -65,6 +78,40 @@ public static class ServiceHealthProbe
                 CloseServiceHandle(service);
             if (manager != IntPtr.Zero)
                 CloseServiceHandle(manager);
+        }
+    }
+
+    public static (int ExitCode, string Summary) EvaluateHealth(
+        uint scmState,
+        ProtectionServiceInfo? serviceInfo)
+    {
+        if (scmState != ServiceRunning)
+            return (ExitNotRunning, Describe(scmState));
+
+        if (serviceInfo is null || serviceInfo.Health == ServiceHealthState.Healthy)
+            return (ExitHealthy, "running");
+
+        var label = serviceInfo.Health == ServiceHealthState.ProtectionFailed
+            ? "running (protection failed)"
+            : "running (degraded)";
+        return (ExitDegraded, label);
+    }
+
+    private static ProtectionServiceInfo? TryQueryPipeServiceInfo()
+    {
+        try
+        {
+            var client = new ServiceControlClient(new ServiceControlClientOptions
+            {
+                RequireParentAuthorization = false,
+                ConnectTimeout = TimeSpan.FromSeconds(1),
+                RequestTimeout = TimeSpan.FromSeconds(2),
+            });
+            return client.GetServiceInfoAsync().GetAwaiter().GetResult();
+        }
+        catch
+        {
+            return null;
         }
     }
 

@@ -17,4 +17,17 @@ public sealed record ServiceRuntimeOptions
 
     /// <summary>Bound for a clean stop; the SCM gives roughly 30 seconds.</summary>
     public TimeSpan StopTimeout { get; init; } = TimeSpan.FromSeconds(20);
+
+    /// <summary>
+    /// Backoff cadence used to retry <c>ReconcileAsync</c> when startup or a
+    /// transition leaves the protection engine degraded or failed (#151).
+    /// </summary>
+    public IReadOnlyList<TimeSpan> ReconcileRetryBackoffs { get; init; } =
+    [
+        TimeSpan.FromSeconds(2),
+        TimeSpan.FromSeconds(5),
+        TimeSpan.FromSeconds(15),
+        TimeSpan.FromSeconds(30),
+        TimeSpan.FromSeconds(60),
+    ];
 }
