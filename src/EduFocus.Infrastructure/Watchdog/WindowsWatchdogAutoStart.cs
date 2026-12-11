@@ -137,6 +137,38 @@ public sealed class WindowsWatchdogAutoStart : IWatchdogAutoStartPort
         }
     }
 
+    public async Task<WatchdogTaskStatus> GetStatusAsync(CancellationToken cancellationToken = default)
+    {
+        if (!OperatingSystem.IsWindows())
+            return new WatchdogTaskStatus(false, false, false);
+
+        var logonRegistered = await QueryTaskExistsAsync(WatchdogNames.LogonTaskName, cancellationToken)
+            .ConfigureAwait(false);
+        var healthRegistered = await QueryTaskExistsAsync(WatchdogNames.HealthTaskName, cancellationToken)
+            .ConfigureAwait(false);
+
+        return new WatchdogTaskStatus(logonRegistered, healthRegistered, _elevation.IsElevated);
+    }
+
+    private async Task<bool> QueryTaskExistsAsync(string taskName, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var result = await _runner
+                .RunAsync(Schtasks, ["/Query", "/TN", taskName], cancellationToken)
+                .ConfigureAwait(false);
+            return result.ExitCode == 0;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     /// <summary>The task action needs the quoted executable followed by its arguments.</summary>
     internal static string BuildTaskAction(string executable, string arguments) =>
         $"\"{executable}\" {arguments}";

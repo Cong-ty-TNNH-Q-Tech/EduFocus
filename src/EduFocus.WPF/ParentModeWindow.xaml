@@ -930,6 +930,22 @@
                                                    Style="{StaticResource CaptionText}" Margin="0,4,0,0" />
                                         <TextBlock Text="{Binding Protection.StatusText}"
                                                    Style="{StaticResource BodyText}" Margin="0,14,0,0" />
+                                        <Border Style="{StaticResource SoftCardBorder}" Padding="10,8" Margin="0,10,0,0">
+                                            <TextBlock Text="{Binding Protection.SupervisionStatusText}"
+                                                       FontSize="12" TextWrapping="Wrap">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Protection.IsSupervisionWarning}" Value="True">
+                                                                <Setter Property="Foreground" Value="{StaticResource DangerBrush}" />
+                                                                <Setter Property="FontWeight" Value="SemiBold" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </Border>
                                         <TextBlock Text="{Binding Protection.WarningText}"
                                                    Style="{StaticResource ErrorText}" Margin="0,8,0,0"
                                                    Visibility="{Binding Protection.HasWarning, Converter={StaticResource BoolToVisibility}}" />

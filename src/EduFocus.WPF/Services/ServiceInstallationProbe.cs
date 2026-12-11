@@ -7,30 +7,62 @@ namespace EduFocus.WPF.Services;
 
 /// <summary>
 /// Reads the installer marker that puts protection under the Windows service.
-/// The marker is the only signal: when it is present the UI must talk to the
-/// service and never start a second, local protection owner.
+/// When the registry marker is present, when the service control pipe is live,
+/// or when reading the HKLM marker fails with an ACL/IO error (fail-safe), the
+/// UI treats protection as service-managed so a second local protection owner
+/// can never start alongside <c>EduFocus.Service</c>.
 /// </summary>
 public static class ServiceInstallationProbe
 {
-    public static bool IsServiceManaged()
+    public static bool IsServiceManaged() =>
+        Evaluate(ReadRegistryServiceMode, IsServiceControlPipePresent);
+
+    public static bool Evaluate(
+        Func<int?> readRegistryServiceMode,
+        Func<bool> isServiceControlPipePresent)
     {
+        ArgumentNullException.ThrowIfNull(readRegistryServiceMode);
+        ArgumentNullException.ThrowIfNull(isServiceControlPipePresent);
+
+        int? marker;
         try
         {
-            using var baseKey = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
-            using var key = baseKey.OpenSubKey(ServiceIdentity.InstallRegistryPath);
-            var value = key?.GetValue(ServiceIdentity.ServiceModeValueName);
-
-            return value switch
-            {
-                int number => number == ServiceIdentity.ServiceModeEnabled,
-                string text => int.TryParse(text, out var parsed)
-                    && parsed == ServiceIdentity.ServiceModeEnabled,
-                _ => false
-            };
+            marker = readRegistryServiceMode();
         }
         catch (Exception ex) when (ex is SecurityException or UnauthorizedAccessException or IOException)
         {
-            return false;
+            // Fail-safe: if HKLM cannot be read due to ACL or transient registry IO error,
+            // assume service-managed rather than spawning a duplicate local protection owner.
+            return true;
+        }
+
+        if (marker == ServiceIdentity.ServiceModeEnabled)
+            return true;
+
+        try
+        {
+            return isServiceControlPipePresent();
+        }
+        catch (Exception ex) when (ex is SecurityException or UnauthorizedAccessException or IOException)
+        {
+            return true;
         }
     }
+
+    private static int? ReadRegistryServiceMode()
+    {
+        using var baseKey = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+        using var key = baseKey.OpenSubKey(ServiceIdentity.InstallRegistryPath);
+        var value = key?.GetValue(ServiceIdentity.ServiceModeValueName);
+
+        return value switch
+        {
+            int number => number,
+            string text when int.TryParse(text, out var parsed) => parsed,
+            _ => null
+        };
+    }
+
+    private static bool IsServiceControlPipePresent() =>
+        File.Exists(@"\\.\pipe\" + ServiceControlProtocol.PipeName);
 }

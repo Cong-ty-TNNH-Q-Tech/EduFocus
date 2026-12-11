@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.Input;
 using EduFocus.Ports.DTOs;
 using EduFocus.Ports.Inbound;
 using EduFocus.Ports.Outbound.Services;
+using EduFocus.UseCases.Protection;
 
 namespace EduFocus.WPF.ViewModels;
 
@@ -16,12 +17,17 @@ public sealed partial class ProtectionStatusViewModel : ObservableObject
     private readonly IProtectionUseCase _protection;
     private readonly IAppLogger _logger;
     private readonly TimeProvider _timeProvider;
+    private readonly ProtectionHostModeOptions _hostMode;
+    private readonly IWatchdogRuntimePort? _watchdogRuntime;
+    private readonly IWatchdogAutoStartPort? _watchdogAutoStart;
 
     [ObservableProperty] private bool _isEnabled;
     [ObservableProperty] private bool _isDegraded;
     [ObservableProperty] private DateTime? _activeSessionStartedAtUtc;
     [ObservableProperty] private bool _monitoringEnabled;
     [ObservableProperty] private string _statusText = "Đang đọc trạng thái bảo vệ...";
+    [ObservableProperty] private string _supervisionStatusText = "Giám sát nền: Đang kiểm tra...";
+    [ObservableProperty] private bool _isSupervisionWarning;
     [ObservableProperty] private string _warningText = string.Empty;
     [ObservableProperty] private bool _hasWarning;
     [ObservableProperty] private string _remoteNoticeText = string.Empty;
@@ -62,11 +68,18 @@ public sealed partial class ProtectionStatusViewModel : ObservableObject
     public ProtectionStatusViewModel(
         IProtectionUseCase protection,
         IAppLogger logger,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        ProtectionHostModeOptions? hostMode = null,
+        IWatchdogRuntimePort? watchdogRuntime = null,
+        IWatchdogAutoStartPort? watchdogAutoStart = null)
     {
         _protection = protection ?? throw new ArgumentNullException(nameof(protection));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
+        _hostMode = hostMode ?? new ProtectionHostModeOptions();
+        _watchdogRuntime = watchdogRuntime;
+        _watchdogAutoStart = watchdogAutoStart;
+        UpdateSupervisionStatusCore(taskStatus: null);
     }
 
     partial void OnIsEnabledChanged(bool value) => NotifyVisualStateChanged();
@@ -124,6 +137,8 @@ public sealed partial class ProtectionStatusViewModel : ObservableObject
         {
             SetWarnings([]);
         }
+
+        UpdateSupervisionStatusCore(taskStatus: null);
     }
 
     public void ReportFailure(string message)
@@ -138,6 +153,7 @@ public sealed partial class ProtectionStatusViewModel : ObservableObject
         try
         {
             Apply(await _protection.GetStatusAsync(cancellationToken), []);
+            await RefreshSupervisionStatusAsync(cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -146,6 +162,7 @@ public sealed partial class ProtectionStatusViewModel : ObservableObject
         {
             _logger.Error(LogCategories.Protection, "Could not read the protection status.", ex);
             ReportFailure("Không thể đọc trạng thái bảo vệ. Hãy mở Parent Mode để kiểm tra.");
+            UpdateSupervisionStatusCore(taskStatus: null);
         }
     }
 
@@ -165,6 +182,7 @@ public sealed partial class ProtectionStatusViewModel : ObservableObject
                 : await _protection.EnableAsync(cancellationToken);
 
             Apply(result);
+            await RefreshSupervisionStatusAsync(cancellationToken);
             return result;
         }
         finally
@@ -181,12 +199,77 @@ public sealed partial class ProtectionStatusViewModel : ObservableObject
         {
             var result = await _protection.EnableAsync(cancellationToken);
             Apply(result);
+            await RefreshSupervisionStatusAsync(cancellationToken);
             return result;
         }
         finally
         {
             IsBusy = false;
         }
+    }
+
+    public async Task RefreshSupervisionStatusAsync(CancellationToken cancellationToken = default)
+    {
+        WatchdogTaskStatus? taskStatus = null;
+        if (!_hostMode.ServiceManaged && _watchdogAutoStart is not null)
+        {
+            try
+            {
+                taskStatus = await _watchdogAutoStart.GetStatusAsync(cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch
+            {
+            }
+        }
+
+        UpdateSupervisionStatusCore(taskStatus);
+    }
+
+    private void UpdateSupervisionStatusCore(WatchdogTaskStatus? taskStatus)
+    {
+        if (_hostMode.ServiceManaged)
+        {
+            IsSupervisionWarning = IsDegraded;
+            SupervisionStatusText = IsDegraded
+                ? "Giám sát nền: Dịch vụ Windows (EduFocusProtection) đang gặp cảnh báo."
+                : "Giám sát nền: Dịch vụ Windows (EduFocusProtection) đang hoạt động.";
+            return;
+        }
+
+        var watchdogRunning = _watchdogRuntime?.IsRunning == true;
+        if (IsEnabled)
+        {
+            if (watchdogRunning && taskStatus?.HealthTaskRegistered == true)
+            {
+                IsSupervisionWarning = false;
+                SupervisionStatusText =
+                    "Giám sát nền: Watchdog đang hoạt động · Tác vụ Task Scheduler định kỳ đã đăng ký.";
+                return;
+            }
+
+            if (watchdogRunning)
+            {
+                IsSupervisionWarning = false;
+                SupervisionStatusText = taskStatus is { CanManageTasks: false, HealthTaskRegistered: false }
+                    ? "Giám sát nền: Watchdog đang chạy (chưa đăng ký Task Scheduler — cần quyền Administrator)."
+                    : "Giám sát nền: Watchdog đang hoạt động.";
+                return;
+            }
+
+            IsSupervisionWarning = true;
+            SupervisionStatusText =
+                "Giám sát nền: Watchdog chưa chạy khi bảo vệ đang bật.";
+            return;
+        }
+
+        IsSupervisionWarning = false;
+        SupervisionStatusText = taskStatus?.LogonTaskRegistered == true
+            ? "Giám sát nền: Tạm nghỉ khi tắt bảo vệ · Tác vụ khởi động cùng Windows đã đăng ký."
+            : "Giám sát nền: Tạm nghỉ khi tắt bảo vệ (tự kích hoạt khi bật bảo vệ).";
     }
 
     private void SetWarnings(IReadOnlyList<string> warnings)

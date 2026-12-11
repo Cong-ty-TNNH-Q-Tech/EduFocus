@@ -12,4 +12,7 @@ public interface IWatchdogAutoStartPort
     Task SynchronizeAsync(
         WatchdogRegistrationMode mode,
         CancellationToken cancellationToken = default);
+
+    Task<WatchdogTaskStatus> GetStatusAsync(CancellationToken cancellationToken = default) =>
+        Task.FromResult(new WatchdogTaskStatus(false, false, false));
 }

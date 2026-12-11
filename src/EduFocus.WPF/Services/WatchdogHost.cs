@@ -54,23 +54,13 @@ public sealed class WatchdogHost
 
         try
         {
-            try
-            {
-                mutex = new Mutex(
-                    initiallyOwned: true,
-                    WatchdogNames.WatchdogMutexForCurrentProcess,
-                    out var createdNew);
-                ownsMutex = createdNew;
-            }
-            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
-            {
-                _logger.Error(LogCategories.Watchdog, "The watchdog mutex could not be created.", ex);
-                return;
-            }
+            ownsMutex = TryAcquireWatchdogMutex(
+                WatchdogNames.WatchdogMutexForCurrentProcess,
+                _logger,
+                out mutex);
 
             if (!ownsMutex)
             {
-                _logger.Info(LogCategories.Watchdog, "Another watchdog instance is already running.");
                 return;
             }
 
@@ -97,6 +87,51 @@ public sealed class WatchdogHost
             }
 
             mutex?.Dispose();
+        }
+    }
+
+    public static bool TryAcquireWatchdogMutex(
+        string mutexName,
+        IAppLogger logger,
+        out Mutex? mutex)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(mutexName);
+        ArgumentNullException.ThrowIfNull(logger);
+
+        mutex = null;
+        try
+        {
+            var candidate = new Mutex(initiallyOwned: false, mutexName);
+            bool acquired;
+            try
+            {
+                acquired = candidate.WaitOne(0, exitContext: false);
+            }
+            catch (AbandonedMutexException)
+            {
+                // A previous supervisor crashed while holding the mutex; WaitOne transferred ownership to us.
+                acquired = true;
+                logger.Warning(
+                    LogCategories.Watchdog,
+                    "Recovered an abandoned watchdog mutex from a terminated supervisor process.");
+            }
+
+            if (!acquired)
+            {
+                candidate.Dispose();
+                logger.Info(LogCategories.Watchdog, "Another watchdog instance is already running.");
+                return false;
+            }
+
+            mutex = candidate;
+            return true;
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            logger.Error(LogCategories.Watchdog, "The watchdog mutex could not be acquired.", ex);
+            mutex?.Dispose();
+            mutex = null;
+            return false;
         }
     }
 

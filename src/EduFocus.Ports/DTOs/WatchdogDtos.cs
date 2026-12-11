@@ -30,6 +30,11 @@ public enum WatchdogRegistrationMode
     LogonAndHealth
 }
 
+public sealed record WatchdogTaskStatus(
+    bool LogonTaskRegistered,
+    bool HealthTaskRegistered,
+    bool CanManageTasks);
+
 /// <summary>
 /// Written by the running app every few seconds. The PID plus process start
 /// time identify one instance so a recycled PID is never mistaken for the app.
