@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.Versioning;
@@ -8,7 +9,8 @@ public sealed record ProcessSnapshot(
     int ProcessId,
     string ProcessName,
     bool HasMainWindow,
-    DateTime? StartTimeUtc = null);
+    DateTime? StartTimeUtc = null,
+    string? OriginalFileName = null);
 
 /// <summary>
 /// Thin seam over process enumeration and termination so the watcher can be
@@ -45,6 +47,9 @@ public sealed class WindowsProcessController : IProcessController
 {
     private static readonly bool IsServiceSession = DetectServiceSession();
     private static readonly TimeSpan StartTimeTolerance = TimeSpan.FromSeconds(2);
+    private const int MaxCachedExecutableIdentities = 512;
+    private static readonly ConcurrentDictionary<string, (long LastWriteTicks, string? OriginalFileName)> ExecutableIdentityCache =
+        new(StringComparer.OrdinalIgnoreCase);
 
     public IReadOnlyList<ProcessSnapshot> GetProcesses()
     {
@@ -75,11 +80,16 @@ public sealed class WindowsProcessController : IProcessController
                     var hasMainWindow = process.MainWindowHandle != IntPtr.Zero ||
                         (IsServiceSession && IsInteractiveUserSession(process));
 
+                    var originalFileName = hasMainWindow
+                        ? TryResolveOriginalFileName(process)
+                        : null;
+
                     snapshots.Add(new ProcessSnapshot(
                         process.Id,
                         name,
                         hasMainWindow,
-                        startTimeUtc));
+                        startTimeUtc,
+                        originalFileName));
                 }
                 catch (InvalidOperationException) { }
                 catch (Win32Exception) { }
@@ -87,6 +97,47 @@ public sealed class WindowsProcessController : IProcessController
         }
 
         return snapshots;
+    }
+
+    private static string? TryResolveOriginalFileName(Process process)
+    {
+        string? exePath;
+        try
+        {
+            exePath = process.MainModule?.FileName;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException)
+        {
+            return null;
+        }
+
+        if (string.IsNullOrWhiteSpace(exePath))
+            return null;
+
+        try
+        {
+            var lastWriteTicks = File.GetLastWriteTimeUtc(exePath).Ticks;
+            if (ExecutableIdentityCache.TryGetValue(exePath, out var cached)
+                && cached.LastWriteTicks == lastWriteTicks)
+            {
+                return cached.OriginalFileName;
+            }
+
+            if (ExecutableIdentityCache.Count >= MaxCachedExecutableIdentities)
+                ExecutableIdentityCache.Clear();
+
+            var info = FileVersionInfo.GetVersionInfo(exePath);
+            var original = !string.IsNullOrWhiteSpace(info.OriginalFilename)
+                ? info.OriginalFilename
+                : info.InternalName;
+
+            ExecutableIdentityCache[exePath] = (lastWriteTicks, original);
+            return original;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
+        {
+            return null;
+        }
     }
 
     private static bool DetectServiceSession()

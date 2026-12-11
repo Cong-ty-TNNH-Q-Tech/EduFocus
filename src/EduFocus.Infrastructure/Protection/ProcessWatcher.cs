@@ -233,14 +233,28 @@ public sealed class ProcessWatcher : IProcessWatcher, IAsyncDisposable
                 continue;
 
             var name = NormalizeName(process.ProcessName);
-            if (name is null || !blocked.Contains(name) || allowed.Contains(name))
+            if (name is null || ProtectedProcessNames.Contains(name))
                 continue;
-            if (ProtectedProcessNames.Contains(name))
+
+            var originalName = NormalizeName(process.OriginalFileName);
+            if (originalName is not null && ProtectedProcessNames.Contains(originalName))
+                continue;
+
+            if (allowed.Contains(name) || (originalName is not null && allowed.Contains(originalName)))
+                continue;
+
+            string? matchedBlockedName = null;
+            if (blocked.Contains(name))
+                matchedBlockedName = name;
+            else if (originalName is not null && blocked.Contains(originalName))
+                matchedBlockedName = originalName;
+
+            if (matchedBlockedName is null)
                 continue;
 
             var ticks = _clock.GetTickCount();
             PruneStaleAttempts(ticks);
-            var attemptKey = (name, process.ProcessId);
+            var attemptKey = (matchedBlockedName, process.ProcessId);
             if (_lastAttempt.TryGetValue(attemptKey, out var last) && ticks - last < _options.Debounce)
                 continue;
 
@@ -251,7 +265,7 @@ public sealed class ProcessWatcher : IProcessWatcher, IAsyncDisposable
 
             Raise(new ProcessBlockedObservation(
                 DateTimeOffset.UtcNow,
-                name,
+                matchedBlockedName,
                 process.ProcessId,
                 outcome,
                 BuildWarning(outcome)));

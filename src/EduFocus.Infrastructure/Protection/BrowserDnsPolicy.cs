@@ -60,6 +60,10 @@ public sealed class BrowserDnsPolicy : IBrowserDnsPolicyPort
                 throw new ArgumentException("Browser policy target names must be simple identifiers.", nameof(options));
             if (string.IsNullOrWhiteSpace(target.PolicyKeyPath))
                 throw new ArgumentException("Browser policy target keys are required.", nameof(options));
+            if (string.IsNullOrWhiteSpace(target.ValueName))
+                throw new ArgumentException("Browser policy target value names are required.", nameof(options));
+            if (target.ValueKind is not (RegistryValueKind.String or RegistryValueKind.ExpandString or RegistryValueKind.DWord))
+                throw new ArgumentException($"Unsupported browser policy value kind '{target.ValueKind}'.", nameof(options));
             if (!names.Add(target.Name))
                 throw new ArgumentException($"Duplicate browser policy target '{target.Name}'.", nameof(options));
         }
@@ -179,9 +183,9 @@ public sealed class BrowserDnsPolicy : IBrowserDnsPolicyPort
             ?? throw new InvalidOperationException(
                 $"Cannot create the browser policy key '{target.PolicyKeyPath}'.");
         policy.SetValue(
-            BrowserDnsPolicyOptions.PolicyValueName,
-            BrowserDnsPolicyOptions.DisabledValue,
-            RegistryValueKind.String);
+            target.ValueName,
+            target.DisabledValue,
+            target.ValueKind);
     }
 
     private void LogFailure(
@@ -208,22 +212,22 @@ public sealed class BrowserDnsPolicy : IBrowserDnsPolicyPort
         }
 
         var exists = false;
-        var kind = RegistryValueKind.String;
-        string? previous = null;
+        var kind = target.ValueKind;
+        object? previous = null;
 
         using (var policy = root.OpenSubKey(target.PolicyKeyPath, writable: false))
         {
             if (policy is not null)
             {
                 var value = policy.GetValue(
-                    BrowserDnsPolicyOptions.PolicyValueName,
+                    target.ValueName,
                     defaultValue: null,
                     RegistryValueOptions.DoNotExpandEnvironmentNames);
 
                 if (value is not null)
                 {
-                    kind = policy.GetValueKind(BrowserDnsPolicyOptions.PolicyValueName);
-                    if (kind is not (RegistryValueKind.String or RegistryValueKind.ExpandString))
+                    kind = policy.GetValueKind(target.ValueName);
+                    if (!IsCompatibleValueKind(target.ValueKind, kind))
                     {
                         // A value we cannot reproduce exactly is left untouched
                         // so restore never destroys an administrator's policy.
@@ -231,7 +235,9 @@ public sealed class BrowserDnsPolicy : IBrowserDnsPolicyPort
                             $"The existing Secure DNS policy for {target.Name} has type {kind}.");
                     }
 
-                    previous = (string)value;
+                    previous = kind == RegistryValueKind.DWord
+                        ? Convert.ToInt32(value, CultureInfo.InvariantCulture)
+                        : (string)value;
                     exists = true;
                 }
             }
@@ -239,7 +245,7 @@ public sealed class BrowserDnsPolicy : IBrowserDnsPolicyPort
 
         if (view == RegistryView.Registry32
             && exists
-            && string.Equals(previous, BrowserDnsPolicyOptions.DisabledValue, StringComparison.Ordinal)
+            && MatchesDisabledValue(target, previous)
             && TryReadBackupFromView(RegistryView.Registry64, target, out var existed64, out var kind64, out var previous64))
         {
             exists = existed64;
@@ -253,7 +259,10 @@ public sealed class BrowserDnsPolicy : IBrowserDnsPolicyPort
         if (exists)
         {
             backup.SetValue(BackupKindValue, (int)kind, RegistryValueKind.DWord);
-            backup.SetValue(BackupDataValue, previous!, RegistryValueKind.String);
+            backup.SetValue(
+                BackupDataValue,
+                previous!,
+                kind == RegistryValueKind.DWord ? RegistryValueKind.DWord : RegistryValueKind.String);
         }
 
         // Write Existed last as the commit marker so partial backups are re-created.
@@ -267,8 +276,8 @@ public sealed class BrowserDnsPolicy : IBrowserDnsPolicyPort
         var backupPath = GetBackupPath(target, view);
 
         bool existed;
-        RegistryValueKind kind = RegistryValueKind.String;
-        string? previous = null;
+        RegistryValueKind kind = target.ValueKind;
+        object? previous = null;
 
         using (var backup = root.OpenSubKey(backupPath, writable: false))
         {
@@ -284,15 +293,26 @@ public sealed class BrowserDnsPolicy : IBrowserDnsPolicyPort
             if (existed)
             {
                 kind = (RegistryValueKind)Convert.ToInt32(
-                    backup.GetValue(BackupKindValue, (int)RegistryValueKind.String),
+                    backup.GetValue(BackupKindValue, (int)target.ValueKind),
                     CultureInfo.InvariantCulture);
-                if (kind is not (RegistryValueKind.String or RegistryValueKind.ExpandString))
+                if (!IsCompatibleValueKind(target.ValueKind, kind))
                     throw new InvalidOperationException(
                         $"The browser Secure DNS policy backup has unsupported kind {kind}.");
 
-                previous = backup.GetValue(BackupDataValue) as string
-                    ?? throw new InvalidOperationException(
-                        "The browser Secure DNS policy backup has no value.");
+                var rawData = backup.GetValue(BackupDataValue);
+                if (kind == RegistryValueKind.DWord)
+                {
+                    if (rawData is null)
+                        throw new InvalidOperationException(
+                            "The browser Secure DNS policy backup has no value.");
+                    previous = Convert.ToInt32(rawData, CultureInfo.InvariantCulture);
+                }
+                else
+                {
+                    previous = rawData as string
+                        ?? throw new InvalidOperationException(
+                            "The browser Secure DNS policy backup has no value.");
+                }
             }
         }
 
@@ -301,12 +321,12 @@ public sealed class BrowserDnsPolicy : IBrowserDnsPolicyPort
             using var policy = root.CreateSubKey(target.PolicyKeyPath, writable: true)
                 ?? throw new InvalidOperationException(
                     $"Cannot create the browser policy key '{target.PolicyKeyPath}'.");
-            policy.SetValue(BrowserDnsPolicyOptions.PolicyValueName, previous!, kind);
+            policy.SetValue(target.ValueName, previous!, kind);
         }
         else
         {
             using var policy = root.OpenSubKey(target.PolicyKeyPath, writable: true);
-            policy?.DeleteValue(BrowserDnsPolicyOptions.PolicyValueName, throwOnMissingValue: false);
+            policy?.DeleteValue(target.ValueName, throwOnMissingValue: false);
         }
 
         root.DeleteSubKeyTree(backupPath, throwOnMissingSubKey: false);
@@ -318,10 +338,10 @@ public sealed class BrowserDnsPolicy : IBrowserDnsPolicyPort
         BrowserDnsPolicyTarget target,
         out bool existed,
         out RegistryValueKind kind,
-        out string? previous)
+        out object? previous)
     {
         existed = false;
-        kind = RegistryValueKind.String;
+        kind = target.ValueKind;
         previous = null;
 
         using var root = RegistryKey.OpenBaseKey(_options.Hive, view);
@@ -337,11 +357,29 @@ public sealed class BrowserDnsPolicy : IBrowserDnsPolicyPort
             return true;
 
         kind = (RegistryValueKind)Convert.ToInt32(
-            backup.GetValue(BackupKindValue, (int)RegistryValueKind.String),
+            backup.GetValue(BackupKindValue, (int)target.ValueKind),
             CultureInfo.InvariantCulture);
-        previous = backup.GetValue(BackupDataValue) as string;
+        var rawData = backup.GetValue(BackupDataValue);
+        if (rawData is null)
+            return false;
+
+        previous = kind == RegistryValueKind.DWord
+            ? Convert.ToInt32(rawData, CultureInfo.InvariantCulture)
+            : rawData as string;
         return previous is not null;
     }
+
+    private static bool IsCompatibleValueKind(RegistryValueKind expected, RegistryValueKind actual) =>
+        expected == RegistryValueKind.DWord
+            ? actual == RegistryValueKind.DWord
+            : actual is RegistryValueKind.String or RegistryValueKind.ExpandString;
+
+    private static bool MatchesDisabledValue(BrowserDnsPolicyTarget target, object? value) =>
+        target.ValueKind == RegistryValueKind.DWord
+            ? value is int intValue
+              && intValue == Convert.ToInt32(target.DisabledValue, CultureInfo.InvariantCulture)
+            : value is string strValue
+              && string.Equals(strValue, target.DisabledValue as string, StringComparison.Ordinal);
 
     private string GetBackupPath(BrowserDnsPolicyTarget target, RegistryView view) =>
         $@"{_options.BackupRootPath}\{target.Name}-{ViewSuffix(view)}";

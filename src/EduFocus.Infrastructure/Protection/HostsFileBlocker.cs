@@ -65,10 +65,18 @@ public sealed class HostsFileBlocker : IHostsFileBlocker
         {
             var originalBytes = await ReadHostsAsync("apply", cancellationToken).ConfigureAwait(false);
             var originalText = FileEncoding.GetString(originalBytes);
+            if (!HasBalancedMarkers(originalText))
+            {
+                _logger.Warning(
+                    LogCategories.Protection,
+                    "Malformed EduFocus markers were detected in the hosts file; repairing section while preserving existing entries.");
+            }
+
             var backupPath = await EnsureBackupAsync(originalBytes, "apply", cancellationToken)
                 .ConfigureAwait(false);
 
-            var builder = new StringBuilder(RemoveBlockSection(originalText));
+            var strippedText = RemoveBlockSection(originalText);
+            var builder = new StringBuilder(strippedText);
             var newline = DetectNewline(originalText);
             if (builder.Length > 0 && builder[^1] != '\n')
                 builder.Append(newline);
@@ -82,7 +90,9 @@ public sealed class HostsFileBlocker : IHostsFileBlocker
 
             builder.Append(EndMarker).Append(newline);
 
-            var updatedBytes = FileEncoding.GetBytes(builder.ToString());
+            var updatedText = builder.ToString();
+            EnsureIntegrityBeforeWrite(strippedText, updatedText, expectBlockSection: true, normalized.Count, "apply");
+            var updatedBytes = FileEncoding.GetBytes(updatedText);
             var changed = !originalBytes.AsSpan().SequenceEqual(updatedBytes);
             if (changed)
             {
@@ -137,8 +147,10 @@ public sealed class HostsFileBlocker : IHostsFileBlocker
             if (!ContainsBlockSection(currentText))
                 return new HostsRecoveryResult(Performed: false, FromJournal: false);
 
+            var strippedSelfHeal = RemoveBlockSection(currentText);
+            EnsureIntegrityBeforeWrite(strippedSelfHeal, strippedSelfHeal, expectBlockSection: false, expectedDomains: 0, "self-heal");
             await WriteHostsAsync(
-                    FileEncoding.GetBytes(RemoveBlockSection(currentText)),
+                    FileEncoding.GetBytes(strippedSelfHeal),
                     "self-heal",
                     cancellationToken)
                 .ConfigureAwait(false);
@@ -173,7 +185,15 @@ public sealed class HostsFileBlocker : IHostsFileBlocker
             return new HostsRestoreResult(BlockRemoved: false, RestoredExact: true);
         }
 
+        if (!HasBalancedMarkers(currentText))
+        {
+            _logger.Warning(
+                LogCategories.Protection,
+                "Malformed EduFocus markers were detected during hosts restore; preserving all non-EduFocus entries.");
+        }
+
         var stripped = RemoveBlockSection(currentText);
+        EnsureIntegrityBeforeWrite(stripped, stripped, expectBlockSection: false, expectedDomains: 0, operation);
         var journal = await LoadJournalAsync().ConfigureAwait(false);
         var exact = false;
         var targetBytes = FileEncoding.GetBytes(stripped);
@@ -619,6 +639,86 @@ public sealed class HostsFileBlocker : IHostsFileBlocker
         return false;
     }
 
+    private void EnsureIntegrityBeforeWrite(
+        string expectedNonBlockText,
+        string candidateText,
+        bool expectBlockSection,
+        int expectedDomains,
+        string operation)
+    {
+        if (!HasBalancedMarkers(candidateText, expectSingleSection: expectBlockSection, expectedDomains))
+        {
+            throw new HostsFileException(
+                operation,
+                HostsFileFailureReason.WriteFailed,
+                "Hosts file marker integrity check failed; aborting write.");
+        }
+
+        var candidateStripped = RemoveBlockSection(candidateText);
+        if (!string.Equals(
+                TrimTrailingNewlines(expectedNonBlockText),
+                TrimTrailingNewlines(candidateStripped),
+                StringComparison.Ordinal))
+        {
+            throw new HostsFileException(
+                operation,
+                HostsFileFailureReason.WriteFailed,
+                "Hosts file non-EduFocus section integrity check failed; aborting write.");
+        }
+    }
+
+    private static bool HasBalancedMarkers(
+        string text,
+        bool? expectSingleSection = null,
+        int? expectedDomains = null)
+    {
+        var (lines, _, _) = SplitLines(text);
+        var inSection = false;
+        var sectionCount = 0;
+        var sectionEntryLines = 0;
+
+        foreach (var line in lines)
+        {
+            var trimmed = line.AsSpan().Trim(" \t");
+            if (trimmed.SequenceEqual(StartMarker.AsSpan()))
+            {
+                if (inSection)
+                    return false;
+
+                inSection = true;
+                sectionCount++;
+                continue;
+            }
+
+            if (trimmed.SequenceEqual(EndMarker.AsSpan()))
+            {
+                if (!inSection)
+                    return false;
+
+                inSection = false;
+                continue;
+            }
+
+            if (inSection && !IsEduFocusDomainEntryOrBlankLine(line))
+                return false;
+
+            if (inSection && IsEduFocusManagedLoopbackLine(line))
+                sectionEntryLines++;
+        }
+
+        if (inSection)
+            return false;
+
+        if (expectSingleSection == true && sectionCount != 1)
+            return false;
+        if (expectSingleSection == false && sectionCount != 0)
+            return false;
+        if (expectedDomains is { } domains && sectionEntryLines != domains * 2)
+            return false;
+
+        return true;
+    }
+
     private static string RemoveBlockSection(string text)
     {
         var (lines, newline, endsWithNewline) = SplitLines(text);
@@ -645,11 +745,20 @@ public sealed class HostsFileBlocker : IHostsFileBlocker
                 var endIndex = -1;
                 for (var j = i + 1; j < lines.Count; j++)
                 {
-                    if (lines[j].AsSpan().Trim(" \t").SequenceEqual(EndMarker.AsSpan()))
+                    var candidate = lines[j].AsSpan().Trim(" \t");
+                    if (candidate.SequenceEqual(StartMarker.AsSpan()))
+                        break;
+
+                    if (candidate.SequenceEqual(EndMarker.AsSpan()))
                     {
                         endIndex = j;
                         break;
                     }
+
+                    // Never swallow unrelated user hosts entries if an opening marker was left unclosed
+                    // before another stray closing marker later in the file.
+                    if (!IsEduFocusDomainEntryOrBlankLine(lines[j]))
+                        break;
                 }
 
                 if (endIndex >= 0)
@@ -658,10 +767,27 @@ public sealed class HostsFileBlocker : IHostsFileBlocker
                     continue;
                 }
 
-                // Unmatched StartMarker: skip contiguous EduFocus loopback entries
-                // without deleting unrelated user lines down to EOF.
-                while (i + 1 < lines.Count && IsEduFocusEntryLine(lines[i + 1]))
-                    i++;
+                // Unmatched StartMarker: excise only contiguous EduFocus domain loopback lines
+                // (and blank lines strictly between EduFocus domain lines) so user entries are preserved.
+                while (i + 1 < lines.Count)
+                {
+                    if (IsEduFocusManagedLoopbackLine(lines[i + 1]))
+                    {
+                        i++;
+                        continue;
+                    }
+
+                    if (lines[i + 1].AsSpan().Trim(" \t").IsEmpty
+                        && i + 2 < lines.Count
+                        && IsEduFocusManagedLoopbackLine(lines[i + 2]))
+                    {
+                        i++;
+                        continue;
+                    }
+
+                    break;
+                }
+
                 continue;
             }
 
@@ -678,14 +804,24 @@ public sealed class HostsFileBlocker : IHostsFileBlocker
         return endsWithNewline ? result + newline : result;
     }
 
-    private static bool IsEduFocusEntryLine(string line)
+    private static bool IsEduFocusDomainEntryOrBlankLine(string line) =>
+        line.AsSpan().Trim(" \t").IsEmpty || IsEduFocusManagedLoopbackLine(line);
+
+    private static bool IsEduFocusManagedLoopbackLine(string line)
     {
         var trimmed = line.AsSpan().Trim(" \t");
-        if (trimmed.IsEmpty)
-            return true;
+        ReadOnlySpan<char> hostSpan;
+        if (trimmed.StartsWith("127.0.0.1 ".AsSpan(), StringComparison.Ordinal))
+            hostSpan = trimmed["127.0.0.1 ".Length..].Trim(" \t");
+        else if (trimmed.StartsWith("::1 ".AsSpan(), StringComparison.Ordinal))
+            hostSpan = trimmed["::1 ".Length..].Trim(" \t");
+        else
+            return false;
 
-        return trimmed.StartsWith("127.0.0.1 ".AsSpan(), StringComparison.Ordinal)
-            || trimmed.StartsWith("::1 ".AsSpan(), StringComparison.Ordinal);
+        if (hostSpan.IsEmpty || hostSpan.IndexOfAny(' ', '\t', '#') >= 0)
+            return false;
+
+        return DomainName.TryParse(hostSpan.ToString(), out _);
     }
 
     private static (List<string> Lines, string Newline, bool EndsWithNewline) SplitLines(string text)
