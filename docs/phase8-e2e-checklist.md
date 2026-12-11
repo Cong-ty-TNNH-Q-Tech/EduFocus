@@ -45,10 +45,10 @@ Chạy lại toàn bộ sau mỗi thay đổi backend/desktop/mobile ảnh hư�
 - [ ] Desktop bản test đã cấu hình trỏ tới backend staging; cloud mặc định **tắt** trước khi bắt đầu.
 - [ ] APK release (hoặc debug có chữ ký test) cài trên thiết bị sạch; package
       `com.qtech.edufocus.parent` đúng.
-- [ ] Thiết bị đã cài một UnifiedPush distributor (ví dụ ntfy), đã chọn distributor và bật thông báo
-      cho app. Không cần Google Play Services.
-- [ ] Backend bật `PUSH_ENABLED=true`, VAPID public/private key và subject hợp lệ; allowlist chứa host
-      endpoint ntfy; `GET /v1/push/config` trả `enabled=true`.
+- [ ] Backend bật `PUSH_WEBSOCKET_ENABLED=true` (mặc định): `GET /v1/push/config` trả `webSocketEnabled=true`;
+      thiết bị Android đã cấp quyền thông báo cho app (không cần Google Play Services và không cần cài thêm ứng dụng phân phối khi dùng WSS).
+- [ ] *(Tùy chọn — khi kiểm thử nhánh fallback Web Push/UnifiedPush)*: thiết bị cài một UnifiedPush distributor (ví dụ ntfy),
+      backend bật `PUSH_ENABLED=true` kèm khóa VAPID và allowlist host endpoint hợp lệ (`GET /v1/push/config` trả `enabled=true`).
 - [ ] Có tài khoản/thiết bị **family thứ hai** để test cô lập dữ liệu.
 - [ ] Công cụ: Fiddler/Charles hoặc proxy TLS trên desktop, `sqlite3` read-only tới file DB staging
       (qua container), `apksigner`/`aapt2`, `adb` (tùy chọn), công cụ chỉnh giờ/quiet hours.
@@ -295,8 +295,9 @@ Chuẩn bị: một điện thoại đã ghép nối; với test nhiều thiết
 
 ## 7. Giới hạn đã biết (ghi trong README và privacy notice)
 
-- Push phụ thuộc distributor UnifiedPush (ví dụ ntfy); thiết bị chưa cài/chọn distributor hoặc bị tắt
-  thông báo sẽ không nhận.
+- Kênh đẩy mặc định WSS (`wss://<cloud>/v1/push/stream`) cần foreground service còn chạy trên Android;
+  nếu chính sách tiết kiệm pin của OEM dừng tiến trình, app kết nối lại khi mở lại. Nhánh dự phòng
+  UnifiedPush/Web Push (ví dụ ntfy) chỉ hoạt động khi máy chủ bật `Push__Enabled` và thiết bị đã cài/chọn distributor.
 - Độ trễ push do mạng và chính sách pin Android; cảnh báo có thể đến muộn vài phút.
 - App mobile chỉ có dữ liệu desktop đã đồng bộ; mất mạng thì xem cache. Báo cáo hoạt động phiên chỉ
   có tên app/website + số giây (không URL/title), chỉ khi chia sẻ hoạt động đang bật (mặc định sau khi ghép nối) và còn trong 30 ngày.

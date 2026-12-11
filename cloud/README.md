@@ -14,7 +14,11 @@ không chứa dữ liệu học tập.
 - .NET 10 SDK (10.0.200+) để build/test.
 - Docker + Docker Compose để chạy API. Backend dùng **SQLite** một file, không cần PostgreSQL.
 
-## Chạy local bằng Docker Compose
+## Chạy local / development (HTTP) và production (Caddy TLS)
+
+### 1. Local / Development (HTTP loopback `127.0.0.1:8080`)
+
+Chỉ dùng để phát triển và kiểm thử cục bộ (bản Debug của desktop/mobile cho phép HTTP tới `localhost`/LAN; **bản Release từ chối HTTP không mã hóa** ngoài loopback):
 
 ```bash
 cd cloud
@@ -27,15 +31,16 @@ curl http://localhost:8080/healthz
 `"unhealthy"` khi database không sẵn sàng. Database nằm trong volume `edufocus-data` tại
 `/data/edufocus.db`; migration tự chạy khi `EDUFOCUS_CLOUD_AUTO_MIGRATE=true` (mặc định).
 
-Để bật TLS bằng Caddy (tự xin chứng chỉ khi có domain công khai):
+### 2. Production (HTTPS + WSS qua reverse proxy Caddy)
+
+Trong môi trường production, container `api` vẫn chỉ lắng nghe HTTP nội bộ trên mạng Docker (`api:8080`, giữ `API_BIND=127.0.0.1` để không mở cổng HTTP ra Internet), còn **Caddy** đảm nhiệm chấm dứt TLS (HTTPS + nâng cấp WebSocket `WSS /v1/push/stream`) ở cổng `80/443`:
 
 ```bash
 EDUFOCUS_DOMAIN=cloud.example.com docker compose --profile tls up -d
 ```
 
-Caddy lắng nghe 80/443 và reverse proxy tới `api:8080`. Với `localhost`, Caddy dùng chứng chỉ nội
-bộ; đặt `EDUFOCUS_CLOUD_PUBLIC_URL` đúng scheme/domain mà desktop và mobile sẽ gọi. Khi dùng Caddy,
-giữ `API_BIND=127.0.0.1` và `CLOUD_TRUST_FORWARDED_HEADERS=true`.
+Caddy tự xin chứng chỉ TLS công khai và reverse proxy tới `api:8080` (với `localhost`, Caddy dùng chứng chỉ nội
+bộ). Đặt `EDUFOCUS_CLOUD_PUBLIC_URL=https://cloud.example.com` đúng scheme HTTPS/domain mà desktop và mobile bản Release sẽ gọi, đồng thời giữ `API_BIND=127.0.0.1` và `CLOUD_TRUST_FORWARDED_HEADERS=true`.
 
 ## Chạy API trực tiếp
 
@@ -92,10 +97,10 @@ docker compose run --rm api --migrate
 | `EduFocus.Cloud.Tests` | xUnit: serialization contract, test tích hợp schema/pairing/rate limit |
 
 Đã có: pairing (`/v1/pairing`), xác thực token thiết bị (`efd_`/`efm_`), `/v1/link/status`,
-`/v1/devices`, `/v1/devices/token/rotate`, ingest `/v1/sync/events` (batch ≤50, ≤64 KB, idempotent,
-latest-wins), push WSS (`GET /v1/push/stream`) + Web Push/UnifiedPush fallback + preferences (#83),
-`GET /v1/push/config` và các API đọc cho mobile (#84: báo cáo ngày, notifications có cursor, xóa
-thiết bị/gia đình). App phụ huynh không cần cài ntfy khi cloud bật `Push__WebSocketEnabled`.
+`/v1/devices`, `/v1/devices/token/rotate`, ingest 8 loại sự kiện `/v1/sync/events` (batch ≤50, ≤64 KB, idempotent,
+latest-wins), push WSS trực tiếp (`GET /v1/push/stream`) + Web Push/UnifiedPush fallback + preferences (#83),
+`GET /v1/push/config`, các API đọc/xóa cho mobile (#84, ADR-21: báo cáo ngày, báo cáo hoạt động phiên, notifications có cursor, xóa
+thiết bị/gia đình) và điều khiển bảo vệ từ xa (`/v1/commands`, `/v1/protection/state`, TTL 5 phút, ADR-22). App phụ huynh không cần cài ntfy khi cloud bật `Push__WebSocketEnabled` (mặc định).
 
 ## Biến môi trường
 
@@ -124,8 +129,7 @@ thiết bị/gia đình). App phụ huynh không cần cài ntfy khi cloud bật
   `Push__AllowedEndpointHosts__1`, v.v.
 - SQLite chỉ nằm trong volume Docker; API không publish port ra ngoài khi dùng Caddy (`API_BIND` mặc
   định `127.0.0.1`). Volume cần được backup và bảo vệ.
-- API chỉ chấp nhận HTTPS khi chạy sau Caddy/reverse proxy; health check nội bộ dùng HTTP trong mạng
-  Docker.
+- **Phân biệt giao thức Dev vs Production:** bản thân tiến trình `EduFocus.Cloud.Api` lắng nghe HTTP khi chạy local/dev (`http://localhost:8080`) và cho healthcheck nội bộ trong mạng Docker (`http://localhost:8080/healthz`). Ở production, toàn bộ lưu lượng bên ngoài (HTTPS REST và `WSS /v1/push/stream`) **phải** đi qua Caddy/reverse proxy bật TLS + HSTS (`--profile tls`, `API_BIND=127.0.0.1`, `Cloud__TrustForwardedHeaders=true`); bản Release của desktop và Android từ chối gọi HTTP trần ra mạng ngoài.
 - Token thiết bị đục 32 byte (`efd_`/`efm_`), server chỉ lưu SHA-256 hex, so sánh constant-time,
   không log token. Pairing code chỉ lưu hash và dùng một lần.
 - Rate limit fixed-window theo IP/token: tạo phiên 10/giờ, claim 20/giờ, chung 120/phút; trả 429 kèm

@@ -21,7 +21,7 @@ Tham chiếu: [system_architecture.md](./system_architecture.md) §14,
 | Thư mục cài | `%ProgramFiles%\EduFocus` |
 | Thư mục dữ liệu | `%ProgramData%\EduFocus` (ACL Administrators/SYSTEM) |
 | Bảo vệ nền | Windows Service `EduFocusProtection` (`EduFocus.Service.exe`, LocalSystem, auto-start, restart khi crash) |
-| Quyền chạy app | **Administrator** trong bản này (xem §8) |
+| Quyền chạy app | **Bắt buộc quyền Administrator** cho cả cài đặt MSI lẫn mỗi lần mở giao diện `EduFocus.exe` bản Release (`requireAdministrator` trong `app.manifest`, Windows sẽ hiển thị hộp thoại UAC; xem §8) |
 
 Windows 8/8.1, MSIX/Microsoft Store và cloud auto-update nằm ngoài phạm vi.
 
@@ -110,7 +110,7 @@ Trình tự MSI thực hiện:
    hiện sau lần bật bảo vệ đầu tiên.
 6. Tạo shortcut, registry entry và marker `ServiceMode`.
 
-Sau khi cài, người dùng mở EduFocus từ shortcut. Lần chạy đầu:
+Sau khi cài, người dùng mở EduFocus từ shortcut. **Lưu ý quan trọng:** bản phát hành của `EduFocus.exe` khai báo `requireAdministrator` trong manifest nên Windows sẽ hiển thị hộp thoại nâng quyền **UAC** mỗi lần mở giao diện (dù service nền `EduFocusProtection` đã chạy LocalSystem, giao diện UI vẫn cần quyền Administrator để đọc/ghi trực tiếp cơ sở dữ liệu SQLCipher được bảo vệ bởi ACL `Administrators`/`SYSTEM` trong `%ProgramData%\EduFocus` — xem §8). Lần chạy đầu:
 
 - Onboarding (consent quyền riêng tư, PIN, recovery code) chạy trước dashboard; nút
   **Xem thông báo quyền riêng tư đầy đủ** mở bản render từ Markdown nhúng, và bản cài kèm nằm ở

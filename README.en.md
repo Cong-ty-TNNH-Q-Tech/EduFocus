@@ -58,7 +58,7 @@ EduFocus is designed **not to be spyware**:
   types leave the device over HTTPS (plus short-lived 5-minute remote protection toggle commands, with local Android biometric/screen-lock authentication required to disable protection and zero PIN transmission); app/website names are shared by default after pairing and parents
   can turn **session activity sharing** off at any time. No full URLs, window titles, page content, raw samples, PINs or
   camera data are uploaded. Blocked-website alerts include only the local date, never the site or
-  window. If update checks are enabled, only version/OS is sent and the server can still see the IP.
+  window. Push notifications are delivered directly from the Cloud Relay over a built-in **WebSocket (`WSS /v1/push/stream`)** connection (no Google Play Services and no third-party app required by default), with RFC8291-encrypted **Web Push / UnifiedPush (e.g., ntfy)** available as an optional fallback. If update checks are enabled, only version/OS is sent and the server can still see the IP.
 - **Data is encrypted at rest:** DB, WAL and backups use SQLCipher; the 32-byte key is protected with
   DPAPI `LocalMachine` in `%ProgramData%\EduFocus\edufocus.key`, bound to the device and never logged.
   The key is not the PIN; if you back up the DB yourself, back up `edufocus.key` too and restore only
@@ -121,7 +121,7 @@ Protection turns off with PIN, remotely from the paired parent phone, or when th
 - 🔜 macOS — not supported
 - 🌐 Chrome/Edge/Firefox for domain blocking via hosts; block page over HTTP and HTTPS (Firefox warns about the certificate)
 - 🎥 Built-in or external webcam (optional, for attention)
-- 📱 Android 8.0+ (API 26) for the optional **EduFocus Parent** app (Phase 8); push requires a UnifiedPush distributor such as ntfy, not Google Play Services
+- 📱 Android 8.0+ (API 26) for the optional **EduFocus Parent** app (Phase 8); push uses built-in native WebSocket (`WSS /v1/push/stream`) with no Google Play Services or third-party app required (UnifiedPush/ntfy supported as an optional fallback)
 
 ---
 
@@ -138,7 +138,7 @@ Protection turns off with PIN, remotely from the paired parent phone, or when th
 | **Background protection** | Windows Service `EduFocusProtection` (LocalSystem) + named-pipe IPC with ACL and process-image verification |
 | **Security** | PBKDF2-SHA256; no other secrets stored |
 | **Installer** | WiX Toolset v4 (MSI, installs the Windows Service) |
-| **Cloud relay (Phase 8)** | ASP.NET Core .NET 10 Web API + SQLite, Docker; Web Push + UnifiedPush/ntfy |
+| **Cloud relay (Phase 8)** | ASP.NET Core .NET 10 Web API + SQLite, Docker; native WSS push (`/v1/push/stream`) + optional Web Push/UnifiedPush fallback |
 | **Mobile (Phase 8)** | .NET MAUI `net10.0-android` (`com.qtech.edufocus.parent`) |
 | **CI/CD** | GitHub Actions |
 
@@ -150,7 +150,7 @@ Protection turns off with PIN, remotely from the paired parent phone, or when th
 
 > EduFocus is being migrated from the predecessor project **Don't Be Lazy**. The MVP release is planned after Phase 7; features described here are not released yet.
 
-Once released, download from [Releases](https://github.com/Cong-ty-TNNH-Q-Tech/EduFocus/releases). Each release ships an MSI, a portable ZIP, an install guide and `SHA256SUMS.txt`; verify SHA-256 (and the code signature when present) before installing. Requirements: Windows 10 22H2/Windows 11 x64; the MVP requires Administrator. See [docs/installer.md](./docs/installer.md) and [docs/release-process.md](./docs/release-process.md) for details. For the Android parent app, see [mobile/README.md](./mobile/README.md) (signed APK, version rules and install steps).
+Once released, download from [Releases](https://github.com/Cong-ty-TNNH-Q-Tech/EduFocus/releases). Each release ships an MSI, a portable ZIP, an install guide and `SHA256SUMS.txt`; verify SHA-256 (and the code signature when present) before installing. Requirements: Windows 10 22H2/Windows 11 x64; the release UI (`EduFocus.exe`) requires **Administrator** (`requireAdministrator` manifest, triggering UAC so the UI can access the `Administrators`/`SYSTEM` ACL-protected SQLCipher database in `%ProgramData%\EduFocus`). See [docs/installer.md](./docs/installer.md) and [docs/release-process.md](./docs/release-process.md) for details. For the Android parent app, see [mobile/README.md](./mobile/README.md) (signed APK, version rules and install steps).
 
 ### Run from source
 
@@ -241,7 +241,7 @@ dotnet test EduFocus.slnx --configuration Release
 - The process watcher relies on process name/path; renamed or portable apps may evade detection.
 - The app cannot resist a user with SYSTEM/admin privileges; Windows shutdown/logoff remains a bypass.
 - Installed builds run a Windows Service: it runs as LocalSystem, keeps protection active while the UI is closed and is restarted by the SCM after a crash (~60 seconds; up to 3 times per day). An admin/SYSTEM user can still stop/disable/remove the service. The UI still requires admin in this build because it reads/writes the ACL-protected database. Portable/source builds use the resident watchdog instead: the app is restarted within ≤ 30 seconds, and a killed watchdog is restored by a scheduled task within about 60 seconds. Uninstall PIN is best-effort.
-- Cloud push depends on a UnifiedPush distributor such as ntfy and Web Push connectivity, not Google Play Services; delivery is delayed by network and Android battery policy. The mobile app shows aggregate data, protection state, remote protection enable/disable (5-minute TTL, biometric/device lock required to disable) and — when session activity sharing is on (default after pairing) — app/website names per session (no URLs/titles, 30-day retention); it cannot edit the blocklist or view the screen remotely.
+- Cloud push uses a direct **WebSocket (`WSS /v1/push/stream`)** foreground service to the Cloud Relay by default (no Google Play Services or third-party distributor required; UnifiedPush/ntfy Web Push is an optional fallback); delivery latency still depends on network connectivity and OEM Android battery policies. The mobile app shows 7/31-day aggregate data, protection state, remote protection enable/disable (5-minute TTL, biometric/device lock required to disable) and — when session activity sharing is on (default after pairing) — app/website names per session (no URLs/titles, 30-day retention); it cannot edit the blocklist or view the screen remotely.
 - Uninstalling the mobile app does not delete cloud data; use "Xóa dữ liệu trên cloud" in the app first.
 
 EduFocus aims to **support study habits**, not to enable covert surveillance or exam cheating.

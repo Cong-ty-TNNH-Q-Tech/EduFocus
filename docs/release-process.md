@@ -134,13 +134,10 @@ gh secret set CODESIGN_PFX_BASE64 --repo Cong-ty-TNNH-Q-Tech/EduFocus
 gh secret set CODESIGN_PFX_PASSWORD --repo Cong-ty-TNNH-Q-Tech/EduFocus
 ```
 
-Sau khi secret đã có, đặt repository variable `REQUIRE_CODE_SIGNING = true`
-(Settings → Secrets and variables → Actions → Variables). Khi đó release fail nếu
-không có chứng chỉ, thay vì âm thầm phát hành bản unsigned.
-
-> **Trạng thái hiện tại:** repo chưa mua/cấu hình chứng chỉ, nên các bản phát hành trước
-> khi hoàn tất §4.1 sẽ là unsigned và chỉ có SHA-256. Bật `REQUIRE_CODE_SIGNING` ngay khi
-> chứng chỉ sẵn sàng để không thể phát hành unsigned ngoài ý muốn.
+Khi phát hành chính thức (push tag `v*` hoặc chạy `workflow_dispatch` với `dry_run = false`),
+`release.yml` **bắt buộc ký số** (job fail ngay nếu thiếu hoặc sai secret `CODESIGN_PFX_BASE64` /
+`CODESIGN_PFX_PASSWORD`). Riêng chế độ `dry_run = true` trên nhánh thử nghiệm cho phép chạy không chứng
+chỉ trừ khi đặt repository variable `REQUIRE_CODE_SIGNING = true`.
 
 ### 4.2. Cách workflow ký
 
@@ -257,6 +254,11 @@ Hash khớp chưa đủ nếu bản phát hành được ký: kiểm tra thêm c
       (`PerformanceBudgetTests`, `BlockPagePerformanceTests`) và soak 8 giờ cho
       Idle/Protection/Attention theo [performance-report.md](./performance-report.md);
       mọi ngưỡng PASS hoặc finding đã được ghi thành issue P1/P2.
+- [ ] Đã rà soát đồng bộ tài liệu trước phát hành (`README.md`, `README.en.md`, `mobile/README.md`,
+      `cloud/README.md`, `docs/privacy-notice.md`, `docs/dpia.md`, `docs/database_schema.md`,
+      `docs/installer.md`): mô tả đúng kênh đẩy WSS trực tiếp + UnifiedPush dự phòng, phạm vi bảng/sự kiện
+      Cloud Relay, tính năng ứng dụng phụ huynh (gồm điều khiển bảo vệ từ xa), yêu cầu quyền Administrator
+      của giao diện Release và sự khác biệt giữa dev HTTP với production Caddy TLS.
 - [ ] [release-checklist.md](./release-checklist.md) đã điền đủ, ký duyệt và được lưu
       cùng artifact `edufocus-release-<version>` (kèm TRX, số đo hiệu năng, soak và bằng
       chứng đã khử dữ liệu nhạy cảm).

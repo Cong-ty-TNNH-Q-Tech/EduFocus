@@ -55,7 +55,7 @@ EduFocus được thiết kế để **không trở thành phần mềm do thám
 
 - **Không lưu ảnh, video hoặc âm thanh.** Frame webcam chỉ được xử lý trong bộ nhớ để suy ra trạng thái.
 - **Không lưu nội dung trang web, tin nhắn hay clipboard.**
-- **Không gửi dữ liệu học tập lên cloud khi chưa được phụ huynh bật.** Mọi dữ liệu nằm trong SQLite **mã hóa SQLCipher** trên máy; kiểm tra cập nhật mặc định tắt, khi phụ huynh bật chỉ gửi số phiên bản tới GitHub và GitHub vẫn có thể thấy IP. Từ Phase 8, cloud relay **mặc định tắt**: khi phụ huynh chủ động ghép nối điện thoại, tám loại sự kiện tổng hợp có thể được gửi (tóm tắt ngày, cảnh báo xao nhãng/vắng mặt, bảo vệ bị tắt, cảnh báo đổi giờ, truy cập web bị chặn, cảnh báo hoạt động, báo cáo hoạt động phiên và trạng thái bảo vệ hiện tại), đồng thời phụ huynh có thể gửi lệnh bật/tắt bảo vệ từ xa có TTL 5 phút (yêu cầu sinh trắc học/khóa màn hình cục bộ trên Android khi tắt; không gửi hay lưu PIN lên cloud). Tên ứng dụng/website được chia sẻ mặc định sau khi ghép nối; phụ huynh có thể tắt **Chia sẻ hoạt động theo phiên** bất kỳ lúc nào; không có URL đầy đủ, tiêu đề cửa sổ, nội dung trang, dữ liệu camera hay PIN.
+- **Không gửi dữ liệu học tập lên cloud khi chưa được phụ huynh bật.** Mọi dữ liệu nằm trong SQLite **mã hóa SQLCipher** trên máy; kiểm tra cập nhật mặc định tắt, khi phụ huynh bật chỉ gửi số phiên bản tới GitHub và GitHub vẫn có thể thấy IP. Từ Phase 8, cloud relay **mặc định tắt**: khi phụ huynh chủ động ghép nối điện thoại, tám loại sự kiện tổng hợp có thể được gửi (tóm tắt ngày, cảnh báo xao nhãng/vắng mặt, bảo vệ bị tắt, cảnh báo đổi giờ, truy cập web bị chặn, cảnh báo hoạt động, báo cáo hoạt động phiên và trạng thái bảo vệ hiện tại), đồng thời phụ huynh có thể gửi lệnh bật/tắt bảo vệ từ xa có TTL 5 phút (yêu cầu sinh trắc học/khóa màn hình cục bộ trên Android khi tắt; không gửi hay lưu PIN lên cloud). Tên ứng dụng/website được chia sẻ mặc định sau khi ghép nối; phụ huynh có thể tắt **Chia sẻ hoạt động theo phiên** bất kỳ lúc nào; không có URL đầy đủ, tiêu đề cửa sổ, nội dung trang, dữ liệu camera hay PIN. Thông báo đẩy đi trực tiếp từ backend tới ứng dụng qua kết nối **WebSocket bảo mật (`WSS /v1/push/stream`)** tích hợp sẵn (không cần Google Play Services hay ứng dụng bên thứ ba); **Web Push / UnifiedPush (ví dụ ntfy)** với payload mã hóa chỉ dùng làm kênh dự phòng tùy chọn.
 - **Cloud có thể thu hồi và xóa:** ngắt kết nối trên desktop hoặc xóa gia đình bằng `XÓA` trên app mobile; backend xóa cascade và thu hồi token. Chi tiết: [docs/cloud-backend.md](./docs/cloud-backend.md).
 - **Dữ liệu được mã hóa khi lưu:** DB, WAL và backup dùng SQLCipher; khóa 32 byte lưu bằng DPAPI
   `LocalMachine` trong `%ProgramData%\EduFocus\edufocus.key`, gắn với máy và không nằm trong log.
@@ -119,7 +119,7 @@ Tắt Protection bằng PIN, từ xa từ điện thoại phụ huynh hoặc h�
 - 🔜 macOS — chưa hỗ trợ
 - 🌐 Chrome/Edge/Firefox chặn domain qua hosts; block page cho cả HTTP và HTTPS (Firefox cảnh báo chứng chỉ)
 - 🎥 Webcam tích hợp hoặc webcam ngoài (tùy chọn, cho tính năng attention)
-- 📱 Android 8.0+ (API 26) cho app phụ huynh `EduFocus Parent` (Phase 8, tùy chọn); cần một UnifiedPush distributor (ví dụ ntfy), không cần Google Play Services
+- 📱 Android 8.0+ (API 26) cho app phụ huynh `EduFocus Phụ huynh` (Phase 8, tùy chọn); nhận thông báo đẩy trực tiếp qua kết nối WSS tích hợp sẵn (không cần Google Play Services hay cài thêm ứng dụng phân phối; hỗ trợ UnifiedPush/ntfy làm kênh dự phòng tùy chọn)
 
 ---
 
@@ -135,7 +135,7 @@ Tắt Protection bằng PIN, từ xa từ điện thoại phụ huynh hoặc h�
 | **Attention** | OpenCvSharp4 + ONNX Runtime (MediaPipe Face/Iris) |
 | **Background protection** | Windows Service `EduFocusProtection` (LocalSystem) + named-pipe IPC có ACL/xác thực ảnh tiến trình |
 | **Security** | PBKDF2-SHA256; không lưu secret khác |
-| **Cloud relay (Phase 8)** | ASP.NET Core Web API .NET 10 + SQLite, Docker; desktop outbox SQLite; Web Push + UnifiedPush/ntfy |
+| **Cloud relay (Phase 8)** | ASP.NET Core Web API .NET 10 + SQLite, Docker; desktop outbox + command worker; push WSS trực tiếp (`/v1/push/stream`) + Web Push/UnifiedPush fallback |
 | **Mobile (Phase 8)** | .NET MAUI `net10.0-android`, CommunityToolkit.Mvvm, package `com.qtech.edufocus.parent` |
 | **Installer** | WiX Toolset v4 (MSI, cài Windows Service) |
 | **CI/CD** | GitHub Actions |
@@ -148,7 +148,7 @@ Tắt Protection bằng PIN, từ xa từ điện thoại phụ huynh hoặc h�
 
 > EduFocus đang trong quá trình chuyển đổi từ dự án tiền nhiệm **Don't Be Lazy**. Bản phát hành MVP dự kiến sau Phase 7; các tính năng trong README chưa phải bản đã phát hành.
 
-Khi có bản phát hành, tải tại [Releases](https://github.com/Cong-ty-TNNH-Q-Tech/EduFocus/releases). Mỗi release đính kèm MSI, bản portable ZIP, hướng dẫn cài và `SHA256SUMS.txt`; hãy kiểm tra SHA-256 (và chữ ký số nếu có) trước khi cài. Yêu cầu: Windows 10 22H2/Windows 11 x64; bản MVP cần quyền Administrator. Chi tiết ở [docs/installer.md](./docs/installer.md) và [docs/release-process.md](./docs/release-process.md).
+Khi có bản phát hành, tải tại [Releases](https://github.com/Cong-ty-TNNH-Q-Tech/EduFocus/releases). Mỗi release đính kèm MSI, bản portable ZIP, hướng dẫn cài và `SHA256SUMS.txt`; hãy kiểm tra SHA-256 (và chữ ký số nếu có) trước khi cài. Yêu cầu: Windows 10 22H2/Windows 11 x64; bản phát hành yêu cầu quyền **Administrator** khi cài đặt MSI và khi mở giao diện `EduFocus.exe` (`requireAdministrator`, để đọc/ghi cơ sở dữ liệu SQLCipher trong `%ProgramData%\EduFocus` được bảo vệ bởi ACL `Administrators`/`SYSTEM`). Chi tiết ở [docs/installer.md](./docs/installer.md) và [docs/release-process.md](./docs/release-process.md).
 
 ### Chạy từ source
 
@@ -238,8 +238,8 @@ dotnet test EduFocus.slnx --configuration Release
 - Không thể phát hiện mọi chatbot mới hoặc chatbot chạy trong ứng dụng khác.
 - Process watcher dựa trên tên/đường dẫn process; app đổi tên hoặc chạy portable có thể không bị phát hiện.
 - Ứng dụng không chống được người dùng có quyền SYSTEM/admin; Windows shutdown/logoff vẫn là đường bypass.
-- Cloud relay phụ thuộc mạng và UnifiedPush/ntfy: máy tính mất mạng thì sự kiện nằm trong outbox tới khi gửi được; điện thoại chưa cài/chọn distributor hoặc distributor mất kết nối sẽ không nhận thông báo; độ trễ push do Android có thể vài phút. App mobile xem tổng hợp ngày, trạng thái bảo vệ, bật/tắt bảo vệ từ xa (TTL 5 phút, yêu cầu sinh trắc học/khóa màn hình khi tắt) và — khi chia sẻ hoạt động đang bật — tên app/website theo phiên (không URL/title), không có timeline chi tiết, không xem màn hình và không sửa blocklist từ xa.
-- Khi cloud bật, dữ liệu tổng hợp và UnifiedPush endpoint/khóa Web Push nằm trên backend (hoặc hạ tầng tự host); phụ huynh cần cân nhắc trước khi bật và có thể tắt/xóa bất kỳ lúc nào.
+- Cloud relay phụ thuộc kết nối mạng: máy tính mất mạng thì sự kiện nằm trong outbox tới khi gửi được và lệnh điều khiển từ xa quá 5 phút sẽ tự hết hạn; thông báo đẩy mặc định dùng kết nối WSS trực tiếp thông qua foreground service trên Android (chính sách tiết kiệm pin của một số hãng máy có thể tạm dừng service cho tới khi mở lại ứng dụng; nếu cấu hình kênh dự phòng UnifiedPush/ntfy thì phụ thuộc thêm distributor đã chọn). App mobile xem tổng hợp ngày (7/31 ngày), trạng thái bảo vệ, bật/tắt bảo vệ từ xa (TTL 5 phút, yêu cầu sinh trắc học/khóa màn hình khi tắt) và — khi chia sẻ hoạt động đang bật — tên app/website theo phiên (không URL/title), không có timeline chi tiết, không xem màn hình và không sửa blocklist từ xa.
+- Khi cloud bật, dữ liệu tổng hợp (và nếu dùng kênh dự phòng Web Push thì thêm UnifiedPush endpoint/khóa công khai Web Push) nằm trên backend (hoặc hạ tầng tự host); phụ huynh cần cân nhắc trước khi bật và có thể tắt/xóa bất kỳ lúc nào.
 - Bản cài dùng Windows Service: service chạy LocalSystem, tiếp tục bảo vệ khi UI đóng và được SCM
   restart sau crash (khoảng 60 giây; tối đa 3 lần/ngày). Admin/SYSTEM vẫn stop/disable/gỡ được service.
   UI vẫn cần quyền admin trong bản này vì đọc/ghi DB được ACL bảo vệ. Bản portable/source dùng watchdog

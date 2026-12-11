@@ -141,7 +141,12 @@ Tham chiếu: [release-process.md](./release-process.md),
       khớp gói đang phân phối.
 - [ ] [database_schema.md](./database_schema.md) §18, privacy notice và DPIA mô tả đúng mã hóa
       SQLCipher, khóa DPAPI gắn máy và quy trình mất khóa; SECURITY.md không còn câu "mã hóa post-MVP".
-- [ ] Tài liệu người dùng nêu rõ giới hạn hosts/HTTPS và block page chỉ áp dụng HTTP.
+- [ ] Tài liệu người dùng nêu rõ giới hạn hosts/HTTPS và block page chỉ áp dụng HTTP/HTTPS CA cục bộ.
+- [ ] Đồng bộ kiến trúc & quyền riêng tư trên toàn bộ tài liệu (`README.md`, `README.en.md`,
+      `mobile/README.md`, `cloud/README.md`, `docs/privacy-notice.md`, `docs/dpia.md`,
+      `docs/database_schema.md`, `docs/installer.md`): không còn mô tả UnifiedPush là kênh duy nhất hay
+      mobile chỉ đọc (read-only); nêu rõ WSS trực tiếp là kênh chính, bảng/phạm vi đồng bộ Cloud Relay,
+      yêu cầu quyền Administrator của UI Release và phân biệt dev HTTP với production Caddy TLS.
 
 ### 2.8. Khả năng tiếp cận (Accessibility — Desktop & Mobile)
 
