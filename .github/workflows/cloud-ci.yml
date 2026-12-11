@@ -136,16 +136,20 @@ jobs:
             sleep 1
           done
           curl -fsS http://127.0.0.1:8081/healthz | grep -q "healthy"
-          curl --compressed -fsS http://127.0.0.1:8081/ | grep -q "https://cloud.example.test/assets/og-card.png"
-          curl --compressed -fsS http://127.0.0.1:8081/ | grep -q "Đào Duy Hưng"
-          curl --compressed -fsS http://127.0.0.1:8081/ | grep -q "Nguyễn Trường Giang"
-          if curl --compressed -fsS http://127.0.0.1:8081/ | grep -iq "thanhtrung"; then
+          home_html="$(curl --compressed -fsS http://127.0.0.1:8081/)"
+          printf '%s\n' "$home_html" | grep -q "https://cloud.example.test/assets/og-card.png"
+          printf '%s\n' "$home_html" | grep -q "Đào Duy Hưng"
+          printf '%s\n' "$home_html" | grep -q "Nguyễn Trường Giang"
+          if printf '%s\n' "$home_html" | grep -iq "thanhtrung"; then
             echo "::error::Landing page must not contain legacy Thanhtrungdev branding"
             exit 1
           fi
-          curl --compressed -fsS http://127.0.0.1:8081/en/ | grep -q "https://cloud.example.test/en/"
-          curl --compressed -fsS http://127.0.0.1:8081/sitemap.xml | grep -q "https://cloud.example.test/en/"
-          curl -fsS http://127.0.0.1:8081/robots.txt | grep -q "Sitemap: https://cloud.example.test/sitemap.xml"
+          en_html="$(curl --compressed -fsS http://127.0.0.1:8081/en/)"
+          printf '%s\n' "$en_html" | grep -q "https://cloud.example.test/en/"
+          sitemap_xml="$(curl --compressed -fsS http://127.0.0.1:8081/sitemap.xml)"
+          printf '%s\n' "$sitemap_xml" | grep -q "https://cloud.example.test/en/"
+          robots_txt="$(curl -fsS http://127.0.0.1:8081/robots.txt)"
+          printf '%s\n' "$robots_txt" | grep -q "Sitemap: https://cloud.example.test/sitemap.xml"
 
           en_headers="$(curl -sSI http://127.0.0.1:8081/en | tr -d '\r')"
           printf '%s\n' "$en_headers" | grep -Eq '^HTTP/.* 301'
