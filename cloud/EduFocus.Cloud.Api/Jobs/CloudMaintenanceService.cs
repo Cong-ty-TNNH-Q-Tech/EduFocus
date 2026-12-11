@@ -195,6 +195,8 @@ public sealed class CloudMaintenanceService(
                 && !db.Devices.Any(d => d.FamilyId == f.Id && d.Kind == DeviceKind.Mobile)
                 && !db.SyncEvents.Any(e => e.FamilyId == f.Id)
                 && !db.DailySummaries.Any(s => s.FamilyId == f.Id)
+                && !db.SessionReports.Any(r => r.FamilyId == f.Id)
+                && !db.Notifications.Any(n => n.FamilyId == f.Id)
                 && !db.Commands.Any(c => c.FamilyId == f.Id)
                 && !db.DeviceProtectionStates.Any(s => s.FamilyId == f.Id)
                 && db.PairingSessions.Any(s => s.FamilyId == f.Id && s.ClaimedAtUtc == null && s.ExpiresAtUtc < pairingCutoff)
