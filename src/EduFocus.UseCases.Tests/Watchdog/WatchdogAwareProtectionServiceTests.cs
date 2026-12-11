@@ -66,4 +66,23 @@ public sealed class WatchdogAwareProtectionServiceTests
 
         coordinator.SynchronizeCount.Should().Be(0);
     }
+
+    [Fact]
+    public async Task DisableForExit_succeeds_even_when_watchdog_synchronization_throws()
+    {
+        var inner = new FakeProtectionUseCase();
+        var logger = new RecordingLogger();
+        var service = new WatchdogAwareProtectionService(inner, new ThrowingWatchdogCoordinator(), logger);
+
+        var result = await service.DisableForExitAsync();
+
+        result.Changed.Should().BeTrue();
+        logger.Errors.Should().ContainSingle();
+    }
+
+    private sealed class ThrowingWatchdogCoordinator : EduFocus.Ports.Inbound.IWatchdogCoordinator
+    {
+        public Task SynchronizeAsync(CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("schtasks failed during clean exit");
+    }
 }

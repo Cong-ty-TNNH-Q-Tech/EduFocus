@@ -225,6 +225,29 @@ public sealed class WatchdogServiceTests
     }
 
     [Fact]
+    public async Task Tick_does_not_restart_after_clean_exit_even_when_heartbeat_was_deleted_and_reenabling_clears_marker()
+    {
+        var harness = new Harness();
+        var settings = Settings(protectionOn: true);
+        settings.RecordCleanShutdown(Now);
+        harness.Settings.Stored = settings;
+        harness.Heartbeats.Heartbeat = null; // Publisher deleted app-heartbeat.json on clean DisposeAsync
+
+        var cleanResult = await harness.Service.TickAsync(loginStart: false);
+        cleanResult.Action.Should().Be(WatchdogTickAction.Stop);
+        harness.Processes.StartCount.Should().Be(0);
+
+        // Once protection is enabled again, LastCleanShutdownAtUtc is cleared so a crash without heartbeat triggers recovery.
+        settings.EnableProtection(Now.AddMinutes(1));
+        settings.LastCleanShutdownAtUtc.Should().BeNull();
+        harness.Advance(TimeSpan.FromMinutes(1));
+
+        var crashResult = await harness.Service.TickAsync(loginStart: false);
+        crashResult.Action.Should().Be(WatchdogTickAction.StartedApp);
+        harness.Processes.StartCount.Should().Be(1);
+    }
+
+    [Fact]
     public async Task Tick_never_starts_a_duplicate_when_the_app_mutex_is_held()
     {
         var harness = new Harness();
