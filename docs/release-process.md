@@ -17,8 +17,9 @@ sự thật duy nhất** cho version của bản phát hành:
 | Hạng mục | Giá trị | Ví dụ |
 |---|---|---|
 | Tag | `v<major>.<minor>.<patch>[-prerelease]` | `v2.0.0`, `v2.0.0-rc.1` |
-| Assembly/ProductVersion | full SemVer từ tag | `2.0.0-rc.1` |
-| FileVersion (Win32) | phần số `major.minor.patch` | `2.0.0` |
+| `ProductVersion` / `InformationalVersion` | full SemVer từ tag | `2.0.0-rc.1` |
+| `AssemblyVersion` (CLR) | phần số 4 thành phần `major.minor.patch.0` | `2.0.0.0` |
+| `FileVersion` (Win32) | phần số `major.minor.patch` | `2.0.0` |
 | MSI `ProductVersion` | phần số `major.minor.patch` | `2.0.0` |
 | GitHub Release | prerelease khi version có dấu `-` | `v2.0.0-rc.1` → prerelease |
 

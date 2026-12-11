@@ -168,17 +168,49 @@ jobs:
               throw ("Coverage {0:N2}% is below the minimum CI threshold (55%)." -f $rate)
           }
 
-      - name: Publish WPF app (framework-dependent)
+      - name: Publish WPF app with prerelease SemVer (framework-dependent)
         run: >
           dotnet publish src/EduFocus.WPF/EduFocus.WPF.csproj
           --configuration Release
+          -p:Version=2.7.0-rc.1
+          -p:IncludeSourceRevisionInInformationalVersion=false
           --output "${{ github.workspace }}/artifacts/publish/wpf"
 
-      - name: Publish Windows service (framework-dependent)
+      - name: Publish Windows service with prerelease SemVer (framework-dependent)
         run: >
           dotnet publish src/EduFocus.Service/EduFocus.Service.csproj
           --configuration Release
+          -p:Version=2.7.0-rc.1
+          -p:IncludeSourceRevisionInInformationalVersion=false
           --output "${{ github.workspace }}/artifacts/publish/service"
+
+      - name: Verify prerelease executable and CLR assembly version metadata
+        shell: pwsh
+        run: |
+          $targets = @(
+              @{ Exe = "artifacts/publish/wpf/EduFocus.exe"; Dll = "artifacts/publish/wpf/EduFocus.dll" },
+              @{ Exe = "artifacts/publish/service/EduFocus.Service.exe"; Dll = "artifacts/publish/service/EduFocus.Service.dll" }
+          )
+          foreach ($t in $targets) {
+              if (-not (Test-Path -LiteralPath $t.Exe -PathType Leaf)) {
+                  throw "Missing published executable '$($t.Exe)'."
+              }
+              if (-not (Test-Path -LiteralPath $t.Dll -PathType Leaf)) {
+                  throw "Missing published assembly '$($t.Dll)'."
+              }
+              $fvi = (Get-Item -LiteralPath $t.Exe).VersionInfo
+              if ($fvi.ProductVersion -ne "2.7.0-rc.1") {
+                  throw "$($t.Exe) ProductVersion '$($fvi.ProductVersion)' did not match '2.7.0-rc.1'."
+              }
+              if ($fvi.FileMajorPart -ne 2 -or $fvi.FileMinorPart -ne 7 -or $fvi.FileBuildPart -ne 0) {
+                  throw "$($t.Exe) FileVersion '$($fvi.FileVersion)' did not match numeric '2.7.0'."
+              }
+              $asmVer = [System.Reflection.AssemblyName]::GetAssemblyName((Resolve-Path -LiteralPath $t.Dll).Path).Version
+              if ($asmVer.ToString() -ne "2.7.0.0") {
+                  throw "$($t.Dll) CLR AssemblyVersion '$asmVer' did not match '2.7.0.0'."
+              }
+              Write-Host "$($t.Exe) verified: Product=$($fvi.ProductVersion), File=$($fvi.FileVersion), Assembly=$asmVer"
+          }
 
       - name: Upload test & coverage results
         if: always()
