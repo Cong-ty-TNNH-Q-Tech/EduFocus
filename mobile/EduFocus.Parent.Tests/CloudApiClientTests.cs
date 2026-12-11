@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Reflection;
 using System.Text;
 using EduFocus.Cloud.Contracts.Common;
 using EduFocus.Cloud.Contracts.Pairing;
@@ -172,6 +173,16 @@ public sealed class CloudApiClientTests
         await Assert.ThrowsAsync<TaskCanceledException>(
             () => client.GetAsync<HealthResponse>("/v1/health"));
     }
+
+#if !DEBUG
+    [Fact]
+    public void Release_build_uses_Release_EduFocus_Cloud_Contracts_assembly()
+    {
+        var config = typeof(HealthResponse).Assembly
+            .GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration;
+        Assert.Equal("Release", config);
+    }
+#endif
 
     private static CloudApiClient CreateClient(
         StubHttpMessageHandler handler,

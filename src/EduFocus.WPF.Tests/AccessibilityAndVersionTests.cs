@@ -1,6 +1,8 @@
 using System.IO;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using System.Windows;
 using System.Windows.Controls;
 using EduFocus.WPF.Services;
@@ -106,6 +108,42 @@ public sealed class AccessibilityAndVersionTests
         AppVersionInfo.BuildOnboardingFooter(builder).Should().Be("EduFocus 2.5.3-rc.2 · Windows 10/11");
         AppVersionInfo.BuildPrivacyNoticeSubtitle(builder).Should().StartWith("EduFocus 2.5.3-rc.2 ·");
     }
+
+#if !DEBUG
+    [Fact]
+    public void Release_build_uses_Release_EduFocus_Cloud_Contracts_assembly()
+    {
+        var contractsAssembly = typeof(EduFocus.Cloud.Contracts.Common.HealthResponse).Assembly;
+        var config = contractsAssembly
+            .GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration;
+        config.Should().Be("Release");
+
+        using var stream = File.OpenRead(contractsAssembly.Location);
+        using var pe = new PEReader(stream);
+        var md = pe.GetMetadataReader();
+        string? metadataConfig = null;
+        foreach (var handle in md.GetAssemblyDefinition().GetCustomAttributes())
+        {
+            var attr = md.GetCustomAttribute(handle);
+            if (attr.Constructor.Kind == HandleKind.MemberReference)
+            {
+                var mr = md.GetMemberReference((MemberReferenceHandle)attr.Constructor);
+                if (mr.Parent.Kind == HandleKind.TypeReference)
+                {
+                    var tr = md.GetTypeReference((TypeReferenceHandle)mr.Parent);
+                    if (md.GetString(tr.Name) == nameof(AssemblyConfigurationAttribute))
+                    {
+                        var br = md.GetBlobReader(attr.Value);
+                        _ = br.ReadUInt16();
+                        metadataConfig = br.ReadSerializedString();
+                    }
+                }
+            }
+        }
+
+        metadataConfig.Should().Be("Release");
+    }
+#endif
 
     private static string ResolveWpfProjectDirectory()
     {

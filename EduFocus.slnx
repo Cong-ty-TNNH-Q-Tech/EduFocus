@@ -1,4 +1,7 @@
 <Solution>
+  <Folder Name="/cloud/">
+    <Project Path="cloud/EduFocus.Cloud.Contracts/EduFocus.Cloud.Contracts.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/EduFocus.Domain.Tests/EduFocus.Domain.Tests.csproj" />
     <Project Path="src/EduFocus.Domain/EduFocus.Domain.csproj" />
