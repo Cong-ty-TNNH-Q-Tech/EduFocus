@@ -174,7 +174,12 @@ public sealed class PushFlowTests
                 .SingleAsync();
         }
 
-        var revoke = await desktop.DeleteAsync($"/v1/devices/{mobileDeviceId:D}");
+        var forbiddenDesktopRevoke = await desktop.DeleteAsync($"/v1/devices/{mobileDeviceId:D}");
+        Assert.Equal(HttpStatusCode.Forbidden, forbiddenDesktopRevoke.StatusCode);
+        Assert.Equal(1, registry.Count);
+
+        using var mobile = CreateClient(factory, paired.MobileToken);
+        var revoke = await mobile.DeleteAsync($"/v1/devices/{mobileDeviceId:D}");
         Assert.Equal(HttpStatusCode.OK, revoke.StatusCode);
         await WaitUntilAsync(() => registry.Count == 0, TimeSpan.FromSeconds(3));
     }

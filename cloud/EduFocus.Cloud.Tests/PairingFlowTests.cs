@@ -124,7 +124,13 @@ public sealed class PairingFlowTests
         using var rotatedMobile = CreateAuthenticatedClient(factory, rotated.Token);
         Assert.Equal(HttpStatusCode.OK, (await rotatedMobile.GetAsync("/v1/link/status")).StatusCode);
 
-        var revokeResponse = await desktop.DeleteAsync($"/v1/devices/{claim.DeviceId}");
+        // Desktop cannot revoke a parent mobile phone (#173).
+        var desktopRevokeMobile = await desktop.DeleteAsync($"/v1/devices/{claim.DeviceId}");
+        Assert.Equal(HttpStatusCode.Forbidden, desktopRevokeMobile.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await rotatedMobile.GetAsync("/v1/link/status")).StatusCode);
+
+        // Parent mobile can revoke devices in the family (including self-revoke).
+        var revokeResponse = await rotatedMobile.DeleteAsync($"/v1/devices/{claim.DeviceId}");
         Assert.Equal(HttpStatusCode.OK, revokeResponse.StatusCode);
         Assert.Equal(
             HttpStatusCode.Unauthorized,
