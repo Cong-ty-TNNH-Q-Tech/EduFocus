@@ -24,7 +24,10 @@ namespace EduFocus.Infrastructure.Protection;
 /// </summary>
 public sealed class ProtectionEngine : IProtectionEnginePort, IAsyncDisposable
 {
-    private const int MaxDomains = 10_000;
+    private const int MaxDomains = BlockRuleLimits.MaxEffectiveBlockedDomains;
+
+    public const string DomainLimitExceededWarning =
+        "Số lượng tên miền bị chặn vượt giới hạn 10.000 mục của tệp hosts; chỉ 10.000 mục đầu tiên được áp dụng ở tầng hệ thống.";
 
     public const string WatcherStopWarning =
         "Không thể dừng process watcher; các rule đã được gỡ để không tiếp tục đóng ứng dụng.";
@@ -188,9 +191,20 @@ public sealed class ProtectionEngine : IProtectionEnginePort, IAsyncDisposable
         var nowUtc = _timeProvider.GetUtcNow().UtcDateTime;
         var effective = await LoadRulesAsync(nowUtc, cancellationToken).ConfigureAwait(false);
         var warnings = new List<string>();
+        if (effective.IsDomainListTruncated)
+        {
+            warnings.Add(DomainLimitExceededWarning);
+            _logger.Warning(
+                LogCategories.Protection,
+                $"Blocked domain count ({effective.TotalDomainCount}) exceeds the hosts limit ({MaxDomains}); truncated to {MaxDomains}.");
+        }
 
         try
         {
+            _blockPage.ConfigureDomainRules(
+                effective.BlockedSuffixDomains,
+                effective.AllowedExactDomains,
+                effective.AllowedSuffixDomains);
             _blockPage.UpdateDomains(effective.Domains);
         }
         catch (Exception ex)
@@ -276,6 +290,13 @@ public sealed class ProtectionEngine : IProtectionEnginePort, IAsyncDisposable
         _lastRecorded.Clear();
 
         var warnings = new List<string>();
+        if (effective.IsDomainListTruncated)
+        {
+            warnings.Add(DomainLimitExceededWarning);
+            _logger.Warning(
+                LogCategories.Protection,
+                $"Blocked domain count ({effective.TotalDomainCount}) exceeds the hosts limit ({MaxDomains}); truncated to {MaxDomains}.");
+        }
 
         try
         {
@@ -306,6 +327,10 @@ public sealed class ProtectionEngine : IProtectionEnginePort, IAsyncDisposable
         BlockPageStartResult page;
         try
         {
+            _blockPage.ConfigureDomainRules(
+                effective.BlockedSuffixDomains,
+                effective.AllowedExactDomains,
+                effective.AllowedSuffixDomains);
             page = await _blockPage
                 .StartAsync(effective.Domains, cancellationToken)
                 .ConfigureAwait(false);
@@ -370,7 +395,11 @@ public sealed class ProtectionEngine : IProtectionEnginePort, IAsyncDisposable
         await TryAsync(() => _watcher.UpdateRules([], []), "clear watcher rules").ConfigureAwait(false);
         await TryAsync(() => _watcher.StopAsync(CancellationToken.None), "stop the process watcher")
             .ConfigureAwait(false);
-        await TryAsync(() => _blockPage.UpdateDomains([]), "clear block page domains").ConfigureAwait(false);
+        await TryAsync(() =>
+        {
+            _blockPage.ConfigureDomainRules([], [], []);
+            _blockPage.UpdateDomains([]);
+        }, "clear block page domains").ConfigureAwait(false);
         await TryAsync(() => _blockPage.StopAsync(CancellationToken.None), "stop the block page listener")
             .ConfigureAwait(false);
         await TryAsync(() => _hosts.RestoreAsync(CancellationToken.None), "restore the hosts file")
@@ -413,6 +442,7 @@ public sealed class ProtectionEngine : IProtectionEnginePort, IAsyncDisposable
 
             try
             {
+                _blockPage.ConfigureDomainRules([], [], []);
                 _blockPage.UpdateDomains([]);
             }
             catch (Exception ex)
@@ -502,58 +532,38 @@ public sealed class ProtectionEngine : IProtectionEnginePort, IAsyncDisposable
         CancellationToken cancellationToken)
     {
         var all = await _rules.ListAsync(cancellationToken).ConfigureAwait(false);
+        var domainHosts = BlockRuleLimits.ResolveEffectiveDomainHosts(all, nowUtc);
 
-        var effective = all
-            .Where(rule => (rule.MatchType == RuleMatchType.Exact
-                || (rule.RuleType == RuleType.Domain && rule.MatchType == RuleMatchType.Suffix))
+        var effectiveApps = all
+            .Where(rule => rule.RuleType == RuleType.App
+                && rule.MatchType == RuleMatchType.Exact
                 && rule.IsEffective(nowUtc))
             .ToList();
 
-        var allowedDomains = effective
-            .Where(rule => rule.RuleType == RuleType.Domain && rule.Effect == BlockRuleEffect.Allow)
-            .Select(rule => rule.NormalizedValue)
-            .ToHashSet(StringComparer.Ordinal);
-
-        var domains = effective
-            .Where(rule => rule.RuleType == RuleType.Domain
-                && rule.Effect == BlockRuleEffect.Block)
-            .SelectMany(ExpandBlockedDomainHosts)
-            .Where(host => !allowedDomains.Contains(host)
-                && !ProtectedDomains.IsProtected(DomainName.Parse(host)))
-            .Distinct(StringComparer.Ordinal)
-            .OrderBy(value => value, StringComparer.Ordinal)
-            .Take(MaxDomains)
-            .ToArray();
-
-        var allowedApps = effective
-            .Where(rule => rule.RuleType == RuleType.App && rule.Effect == BlockRuleEffect.Allow)
+        var allowedApps = effectiveApps
+            .Where(rule => rule.Effect == BlockRuleEffect.Allow)
             .Select(rule => rule.NormalizedValue)
             .Distinct(StringComparer.Ordinal)
             .ToArray();
 
         var allowedAppSet = allowedApps.ToHashSet(StringComparer.Ordinal);
 
-        var blockedApps = effective
-            .Where(rule => rule.RuleType == RuleType.App
-                && rule.Effect == BlockRuleEffect.Block
+        var blockedApps = effectiveApps
+            .Where(rule => rule.Effect == BlockRuleEffect.Block
                 && !allowedAppSet.Contains(rule.NormalizedValue))
             .Select(rule => rule.NormalizedValue)
             .Distinct(StringComparer.Ordinal)
             .ToArray();
 
-        return new EffectiveRules(domains, blockedApps, allowedApps);
-    }
-
-    private static IEnumerable<string> ExpandBlockedDomainHosts(BlockRule rule)
-    {
-        yield return rule.NormalizedValue;
-
-        if (rule.MatchType == RuleMatchType.Suffix
-            && !rule.NormalizedValue.StartsWith("www.", StringComparison.Ordinal)
-            && DomainName.TryParse("www." + rule.NormalizedValue, out _))
-        {
-            yield return "www." + rule.NormalizedValue;
-        }
+        return new EffectiveRules(
+            domainHosts.BoundedHosts,
+            domainHosts.TotalHostCount,
+            domainHosts.IsTruncated,
+            domainHosts.BlockedSuffixes,
+            domainHosts.AllowedExactDomains,
+            domainHosts.AllowedSuffixes,
+            blockedApps,
+            allowedApps);
     }
 
     private void OnBlockPageHit(BlockPageHit hit)
@@ -799,6 +809,11 @@ public sealed class ProtectionEngine : IProtectionEnginePort, IAsyncDisposable
 
     private sealed record EffectiveRules(
         IReadOnlyCollection<string> Domains,
+        int TotalDomainCount,
+        bool IsDomainListTruncated,
+        IReadOnlyCollection<string> BlockedSuffixDomains,
+        IReadOnlyCollection<string> AllowedExactDomains,
+        IReadOnlyCollection<string> AllowedSuffixDomains,
         IReadOnlyCollection<string> BlockedApps,
         IReadOnlyCollection<string> AllowedApps);
 

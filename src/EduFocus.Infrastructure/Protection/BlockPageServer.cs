@@ -7,6 +7,8 @@ using System.Net.Sockets;
 using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using EduFocus.Domain.Privacy;
+using EduFocus.Domain.Protection;
 using EduFocus.Domain.ValueObjects;
 using EduFocus.Infrastructure.Protection.Certificates;
 using EduFocus.Ports.Outbound.Services;
@@ -36,6 +38,9 @@ public sealed class BlockPageServer : IBlockPageServer, IAsyncDisposable
     private readonly ConcurrentDictionary<long, Task> _connections = new();
 
     private FrozenSet<string> _blockedDomains = FrozenSet<string>.Empty;
+    private DomainName[] _blockedSuffixDomains = [];
+    private FrozenSet<string> _allowedExactDomains = FrozenSet<string>.Empty;
+    private DomainName[] _allowedSuffixDomains = [];
     private TcpListener? _listener;
     private TcpListener? _ipv6Listener;
     private TcpListener? _httpsListener;
@@ -140,6 +145,24 @@ public sealed class BlockPageServer : IBlockPageServer, IAsyncDisposable
 
     public void UpdateDomains(IReadOnlyCollection<string> blockedDomains) =>
         Volatile.Write(ref _blockedDomains, NormalizeDomains(blockedDomains));
+
+    public void ConfigureDomainRules(
+        IReadOnlyCollection<string> blockedSuffixDomains,
+        IReadOnlyCollection<string> allowedExactDomains,
+        IReadOnlyCollection<string> allowedSuffixDomains)
+    {
+        ArgumentNullException.ThrowIfNull(blockedSuffixDomains);
+        ArgumentNullException.ThrowIfNull(allowedExactDomains);
+        ArgumentNullException.ThrowIfNull(allowedSuffixDomains);
+
+        var blockedSuffixes = NormalizeDomainObjects(blockedSuffixDomains);
+        var allowedExact = NormalizeDomains(allowedExactDomains);
+        var allowedSuffixes = NormalizeDomainObjects(allowedSuffixDomains);
+
+        Volatile.Write(ref _allowedExactDomains, allowedExact);
+        Volatile.Write(ref _allowedSuffixDomains, allowedSuffixes);
+        Volatile.Write(ref _blockedSuffixDomains, blockedSuffixes);
+    }
 
     public async Task StopAsync(CancellationToken cancellationToken = default)
     {
@@ -478,8 +501,8 @@ public sealed class BlockPageServer : IBlockPageServer, IAsyncDisposable
 
     private X509Certificate2 SelectServerCertificate(string? hostName)
     {
-        var domain = string.IsNullOrWhiteSpace(hostName) ? null : ParseHost(hostName);
-        if (domain is null || !Volatile.Read(ref _blockedDomains).Contains(domain.Value))
+        var domain = string.IsNullOrWhiteSpace(hostName) ? null : ParseHost(hostName, allowPort: false);
+        if (domain is null || !IsDomainBlocked(domain))
             throw new AuthenticationException("No block page certificate for the requested host.");
 
         return _certificateAuthority?.GetServerCertificate(domain.Value)
@@ -502,9 +525,9 @@ public sealed class BlockPageServer : IBlockPageServer, IAsyncDisposable
         }
 
         var includeBody = !isHead;
-        var domain = ParseHost(request.Host);
+        var domain = ParseHost(request.Host, allowPort: true);
 
-        if (domain is null || !Volatile.Read(ref _blockedDomains).Contains(domain.Value))
+        if (domain is null || !IsDomainBlocked(domain))
         {
             await WriteResponseAsync(
                 stream, 404, "Not Found", BuildNotFoundPage(), includeBody, cancellationToken)
@@ -615,7 +638,33 @@ public sealed class BlockPageServer : IBlockPageServer, IAsyncDisposable
             : new ParsedRequest(requestLine[0], host);
     }
 
-    private static DomainName? ParseHost(string hostHeader)
+    private bool IsDomainBlocked(DomainName domain)
+    {
+        if (ProtectedDomains.IsProtected(domain))
+            return false;
+
+        if (Volatile.Read(ref _allowedExactDomains).Contains(domain.Value))
+            return false;
+
+        foreach (var allowedSuffix in Volatile.Read(ref _allowedSuffixDomains))
+        {
+            if (domain.IsSameOrSubdomainOf(allowedSuffix))
+                return false;
+        }
+
+        if (Volatile.Read(ref _blockedDomains).Contains(domain.Value))
+            return true;
+
+        foreach (var blockedSuffix in Volatile.Read(ref _blockedSuffixDomains))
+        {
+            if (domain.IsSameOrSubdomainOf(blockedSuffix))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static DomainName? ParseHost(string hostHeader, bool allowPort = true)
     {
         var value = hostHeader.Trim();
         if (value.Length is 0 or > 260)
@@ -623,7 +672,42 @@ public sealed class BlockPageServer : IBlockPageServer, IAsyncDisposable
         if (value.IndexOfAny(ForbiddenHostCharacters) >= 0)
             return null;
 
+        var colon = value.IndexOf(':');
+        if (colon >= 0)
+        {
+            if (!allowPort || colon == 0)
+                return null;
+
+            var portPart = value[(colon + 1)..];
+            if (portPart.Length is 0 or > 5
+                || !int.TryParse(portPart, NumberStyles.None, CultureInfo.InvariantCulture, out var port)
+                || port is < 1 or > 65535)
+            {
+                return null;
+            }
+
+            value = value[..colon];
+        }
+
         return DomainName.TryParse(value, out var domain) ? domain : null;
+    }
+
+    private static DomainName[] NormalizeDomainObjects(IReadOnlyCollection<string> domains)
+    {
+        var list = new List<DomainName>(domains.Count);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var raw in domains)
+        {
+            if (!DomainName.TryParse(raw, out var domain))
+                throw new ArgumentException(
+                    "Domain rule list contains an invalid domain name.",
+                    nameof(domains));
+
+            if (seen.Add(domain!.Value))
+                list.Add(domain);
+        }
+
+        return list.ToArray();
     }
 
     private static FrozenSet<string> NormalizeDomains(IReadOnlyCollection<string> blockedDomains)

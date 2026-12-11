@@ -308,7 +308,8 @@ public sealed class ProtectionService : IProtectionUseCase
             return new ProtectionOperationResult(CreateStatus(settings, active), Changed: false, []);
         }
 
-        if (!settings.ProtectionEnabled && active is null)
+        var engineNeedsCleanup = _engine.IsActive == true || _isEngineDegraded;
+        if (!settings.ProtectionEnabled && active is null && !engineNeedsCleanup)
         {
             if (!overrideToClear)
                 return new ProtectionOperationResult(CreateStatus(settings, null), Changed: false, []);
@@ -336,7 +337,9 @@ public sealed class ProtectionService : IProtectionUseCase
             await _heartbeat.StopAsync(CancellationToken.None);
             active = await _sessions.GetActiveAsync(cancellationToken) ?? active;
 
-            warnings = await RemoveEngineAsync(cancellationToken);
+            warnings = wasEnabled
+                ? await RemoveEngineAsync(cancellationToken)
+                : await ReconcileInactiveEngineAsync(cancellationToken);
             active = await _sessions.GetActiveAsync(cancellationToken) ?? active;
 
             var endedAt = UtcNow();
@@ -405,9 +408,13 @@ public sealed class ProtectionService : IProtectionUseCase
             if (wasEnabled)
                 await TryReapplyEngineAsync();
 
-            await TryRestartActivityAsync();
-            await TryRestartHeartbeatAsync();
-            await TryRestartAttentionAsync();
+            if (wasEnabled || active is not null)
+            {
+                await TryRestartActivityAsync();
+                await TryRestartHeartbeatAsync();
+                await TryRestartAttentionAsync();
+            }
+
             throw;
         }
 
@@ -691,6 +698,22 @@ public sealed class ProtectionService : IProtectionUseCase
         catch (Exception ex)
         {
             throw new ProtectionEngineException("remove", "Could not remove protection.", ex);
+        }
+    }
+
+    private async Task<IReadOnlyList<string>> ReconcileInactiveEngineAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _engine.ReconcileAsync(shouldBeActive: false, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            throw new ProtectionEngineException("reconcile", "Could not clean up residual protection.", ex);
         }
     }
 

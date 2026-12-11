@@ -1,5 +1,6 @@
 using EduFocus.Domain.Entities;
 using EduFocus.Domain.Enums;
+using EduFocus.Domain.Protection;
 using EduFocus.Domain.ValueObjects;
 using EduFocus.Ports.DTOs;
 using EduFocus.Ports.Inbound;
@@ -71,6 +72,12 @@ public sealed class BlockRuleService : IBlockRuleUseCase
             return new BlockRuleOperationResult(Changed: false, ToInfo(rule));
 
         var now = _timeProvider.GetUtcNow().UtcDateTime;
+        if (isEnabled && rule.RuleType == RuleType.Domain && rule.Effect == BlockRuleEffect.Block)
+        {
+            var existingRules = await _rules.ListAsync(cancellationToken);
+            EnsureWithinDomainLimit(existingRules, candidateToAdd: null, ruleToEnableId: rule.Id, now);
+        }
+
         var effectiveNow = now < rule.UpdatedAtUtc ? rule.UpdatedAtUtc : now;
         rule.SetEnabled(isEnabled, effectiveNow);
         await _rules.UpdateAsync(rule, cancellationToken);
@@ -115,6 +122,9 @@ public sealed class BlockRuleService : IBlockRuleUseCase
 
         if (duplicate is not null)
             throw new InvalidOperationException("Rule này đã tồn tại trong danh sách.");
+
+        if (candidate.RuleType == RuleType.Domain && candidate.Effect == BlockRuleEffect.Block)
+            EnsureWithinDomainLimit(existingRules, candidateToAdd: candidate, ruleToEnableId: null, now);
 
         await _rules.AddAsync(candidate, cancellationToken);
 
@@ -217,6 +227,46 @@ public sealed class BlockRuleService : IBlockRuleUseCase
         catch (Exception ex)
         {
             _logger.Error(LogCategories.Protection, "Could not audit a blocklist change.", ex);
+        }
+    }
+
+    private static void EnsureWithinDomainLimit(
+        IReadOnlyList<BlockRule> existingRules,
+        BlockRule? candidateToAdd,
+        BlockRuleId? ruleToEnableId,
+        DateTime nowUtc)
+    {
+        var projected = new List<BlockRule>(existingRules.Count + 1);
+        foreach (var item in existingRules)
+        {
+            if (ruleToEnableId is { } targetId && item.Id == targetId && !item.IsEnabled)
+            {
+                var copy = BlockRule.Create(
+                    item.RuleType,
+                    item.MatchType,
+                    item.NormalizedValue,
+                    item.Category,
+                    item.Effect,
+                    nowUtc,
+                    isEnabled: true,
+                    isBuiltIn: item.IsBuiltIn,
+                    expiresAtUtc: item.ExpiresAtUtc > nowUtc ? item.ExpiresAtUtc : null,
+                    note: item.Note);
+                projected.Add(copy);
+                continue;
+            }
+
+            projected.Add(item);
+        }
+
+        if (candidateToAdd is not null)
+            projected.Add(candidateToAdd);
+
+        var resolved = BlockRuleLimits.ResolveEffectiveDomainHosts(projected, nowUtc);
+        if (resolved.IsTruncated)
+        {
+            throw new InvalidOperationException(
+                $"Số lượng tên miền chặn hiệu lực vượt giới hạn tối đa {BlockRuleLimits.MaxEffectiveBlockedDomains:N0} mục. Hãy tắt hoặc xóa bớt rule trước khi thêm mới.");
         }
     }
 

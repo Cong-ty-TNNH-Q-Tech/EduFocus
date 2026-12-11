@@ -33,6 +33,17 @@ public interface IBlockPageServer
 
     void UpdateDomains(IReadOnlyCollection<string> blockedDomains);
 
+    /// <summary>
+    /// Supplies suffix block rules and domain allow rules so subdomain navigations
+    /// and TLS SNI handshakes matching a suffix rule are also served cleanly.
+    /// </summary>
+    void ConfigureDomainRules(
+        IReadOnlyCollection<string> blockedSuffixDomains,
+        IReadOnlyCollection<string> allowedExactDomains,
+        IReadOnlyCollection<string> allowedSuffixDomains)
+    {
+    }
+
     Task StopAsync(CancellationToken cancellationToken = default);
 
     event Action<BlockPageHit>? BlockedRequestObserved;
