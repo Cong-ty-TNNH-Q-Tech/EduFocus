@@ -68,6 +68,18 @@ public static class PushRules
         category == NotificationCategory.SecurityAlert
         && (preferences?.SecurityAlertBypassQuietHours ?? true);
 
+    /// <summary>
+    /// High-value state and summary notifications are deferred until quiet hours end
+    /// rather than dropped, whereas transient real-time alerts (attention, blocked
+    /// attempt, activity) are suppressed from push to avoid morning alert floods
+    /// while remaining visible in the in-app notification feed.
+    /// </summary>
+    public static bool DefersDuringQuietHours(NotificationCategory category) =>
+        category is NotificationCategory.DailySummary
+            or NotificationCategory.SessionActivityReport
+            or NotificationCategory.ProtectionOff
+            or NotificationCategory.SecurityAlert;
+
     public static IReadOnlyDictionary<string, string> BuildPushData(NotificationRecord notification) =>
         new Dictionary<string, string>
         {

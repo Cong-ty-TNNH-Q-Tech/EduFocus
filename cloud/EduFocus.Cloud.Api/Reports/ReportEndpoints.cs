@@ -17,6 +17,8 @@ namespace EduFocus.Cloud.Api.Reports;
 public static class ReportEndpoints
 {
     public const int MaxRangeDays = 31;
+    public const int DefaultSessionPageSize = 100;
+    public const int MaxSessionPageSize = 200;
 
     public static IEndpointRouteBuilder MapReportEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -86,6 +88,8 @@ public static class ReportEndpoints
     private static async Task<IResult> ListSessionsAsync(
         DateOnly? from,
         DateOnly? to,
+        int? limit,
+        int? offset,
         CloudDbContext db,
         HttpContext httpContext,
         CancellationToken cancellationToken)
@@ -101,13 +105,38 @@ public static class ReportEndpoints
                 $"Khoảng ngày phải hợp lệ và tối đa {MaxRangeDays} ngày.");
         }
 
+        if (limit is <= 0 or > MaxSessionPageSize)
+        {
+            return ApiResults.Error(
+                StatusCodes.Status400BadRequest,
+                "invalid_limit",
+                $"Tham số limit phải nằm trong khoảng 1..{MaxSessionPageSize}.");
+        }
+
+        if (offset is < 0)
+        {
+            return ApiResults.Error(
+                StatusCodes.Status400BadRequest,
+                "invalid_offset",
+                "Tham số offset không được âm.");
+        }
+
+        var effectiveLimit = limit ?? DefaultSessionPageSize;
+        var effectiveOffset = offset ?? 0;
+
         var familyId = httpContext.User.FamilyId();
-        var reports = await db.SessionReports
+        var baseQuery = db.SessionReports
             .AsNoTracking()
             .Where(r => r.FamilyId == familyId
                 && r.LocalDate >= from.Value
-                && r.LocalDate <= to.Value)
+                && r.LocalDate <= to.Value);
+
+        var totalCount = await baseQuery.CountAsync(cancellationToken);
+        var reports = await baseQuery
             .OrderByDescending(r => r.StartedAtUtc)
+            .ThenByDescending(r => r.Id)
+            .Skip(effectiveOffset)
+            .Take(effectiveLimit)
             .Select(r => new
             {
                 Report = r,
@@ -118,13 +147,18 @@ public static class ReportEndpoints
             })
             .ToListAsync(cancellationToken);
 
+        httpContext.Response.Headers["X-Total-Count"] = totalCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        httpContext.Response.Headers["X-Has-More"] = (effectiveOffset + reports.Count < totalCount) ? "true" : "false";
+
+        if (reports.Count == 0)
+        {
+            return Results.Ok(new List<SessionReportSummaryDto>());
+        }
+
+        var pageReportIds = reports.Select(item => item.Report.Id).ToList();
         var activities = await db.SessionReportActivities
             .AsNoTracking()
-            .Where(a => db.SessionReports.Any(r =>
-                r.Id == a.SessionReportId
-                && r.FamilyId == familyId
-                && r.LocalDate >= from.Value
-                && r.LocalDate <= to.Value))
+            .Where(a => pageReportIds.Contains(a.SessionReportId))
             .OrderBy(a => a.SessionReportId)
             .ThenBy(a => a.Kind)
             .ThenBy(a => a.Ordinal)

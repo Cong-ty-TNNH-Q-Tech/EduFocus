@@ -25,6 +25,7 @@ public sealed class PushDispatchService(
         var cutoff5 = now - PushRules.RetryBackoff(5);
 
         var noTransportExpiryCutoff = now.AddHours(-24);
+        var quietDeferRecheckCutoff = now.AddMinutes(-1);
 
         var candidates = await db.Notifications
             .Where(n => n.Status == NotificationStatus.Pending
@@ -33,7 +34,9 @@ public sealed class PushDispatchService(
                     || n.CreatedAtUtc <= noTransportExpiryCutoff)
                 && (n.LastAttemptAtUtc == null
                     || (n.FailureCode == "no_transport" && n.CreatedAtUtc <= noTransportExpiryCutoff)
+                    || (n.FailureCode == "quiet_hours_deferred" && n.LastAttemptAtUtc <= quietDeferRecheckCutoff)
                     || (n.FailureCode != "no_transport"
+                        && n.FailureCode != "quiet_hours_deferred"
                         && ((n.AttemptCount <= 1 && n.LastAttemptAtUtc <= cutoff1)
                             || (n.AttemptCount == 2 && n.LastAttemptAtUtc <= cutoff2)
                             || (n.AttemptCount == 3 && n.LastAttemptAtUtc <= cutoff3)
@@ -48,6 +51,7 @@ public sealed class PushDispatchService(
         {
             if (notification.LastAttemptAtUtc is { } lastAttempt
                 && !(notification.FailureCode == "no_transport" && notification.CreatedAtUtc <= noTransportExpiryCutoff)
+                && !(notification.FailureCode == "quiet_hours_deferred" && lastAttempt <= quietDeferRecheckCutoff)
                 && now < lastAttempt + PushRules.RetryBackoff(notification.AttemptCount))
             {
                 continue;
@@ -95,7 +99,23 @@ public sealed class PushDispatchService(
         if (!PushRules.BypassesQuietHours(preferences, notification.Category)
             && PushRules.IsQuietHours(now, timeZoneId, quietStart, quietEnd))
         {
-            Suppress(notification, "quiet_hours");
+            if (PushRules.DefersDuringQuietHours(notification.Category))
+            {
+                if (notification.CreatedAtUtc <= now.AddHours(-24))
+                {
+                    Suppress(notification, "quiet_hours_expired");
+                }
+                else
+                {
+                    notification.FailureCode = "quiet_hours_deferred";
+                    notification.LastAttemptAtUtc = now;
+                }
+            }
+            else
+            {
+                Suppress(notification, "quiet_hours");
+            }
+
             await db.SaveChangesAsync(cancellationToken);
             return;
         }

@@ -99,6 +99,25 @@ public static class SyncEndpoints
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         try
         {
+            var candidateIds = batch.Events
+                .Where(e => e is not null)
+                .Select(e => e!.ClientEventId?.Trim())
+                .Where(id => !string.IsNullOrWhiteSpace(id)
+                    && id.Length <= SyncPayloadValidator.MaxClientEventIdLength
+                    && !id.Any(char.IsControl))
+                .Select(id => id!)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+
+            var knownDuplicates = candidateIds.Count == 0
+                ? new HashSet<string>(StringComparer.Ordinal)
+                : (await db.SyncEvents
+                    .AsNoTracking()
+                    .Where(e => e.FamilyId == family.Id && candidateIds.Contains(e.ClientEventId))
+                    .Select(e => e.ClientEventId)
+                    .ToListAsync(cancellationToken))
+                    .ToHashSet(StringComparer.Ordinal);
+
             foreach (var rawEvent in batch.Events)
             {
                 if (rawEvent is null)
@@ -129,7 +148,7 @@ public static class SyncEndpoints
                     rawEvent.OccurredAtUtc,
                     rawEvent.Payload);
                 var (result, notificationPlanned) = await ProcessEventAsync(
-                    db, family, deviceId, dto, now, options, cancellationToken);
+                    db, family, deviceId, dto, now, options, knownDuplicates, cancellationToken);
                 if (notificationPlanned)
                 {
                     notificationsPlanned++;
@@ -159,13 +178,14 @@ public static class SyncEndpoints
         return Results.Ok(new SyncBatchResponse(results, now));
     }
 
-    private static async Task<(SyncEventResult Result, bool NotificationPlanned)> ProcessEventAsync(
+    public static async Task<(SyncEventResult Result, bool NotificationPlanned)> ProcessEventAsync(
         CloudDbContext db,
         Family family,
         Guid deviceId,
         SyncEventDto dto,
         DateTimeOffset now,
         SyncOptions options,
+        HashSet<string> knownDuplicates,
         CancellationToken cancellationToken)
     {
         var validation = SyncPayloadValidator.Validate(dto, now);
@@ -174,16 +194,14 @@ public static class SyncEndpoints
             && clientEventId.Length <= SyncPayloadValidator.MaxClientEventIdLength
             && !clientEventId.Any(char.IsControl);
 
-        if (storableId && await db.SyncEvents
-                .AsNoTracking()
-                .AnyAsync(
-                    e => e.FamilyId == family.Id && e.ClientEventId == clientEventId,
-                    cancellationToken))
+        if (storableId && knownDuplicates.Contains(clientEventId))
         {
             return (
                 new SyncEventResult(clientEventId, SyncEventResultStatus.Duplicate),
                 false);
         }
+
+        var baselineEntries = db.ChangeTracker.Entries().Select(e => e.Entity).ToHashSet();
 
         SyncEvent? entity = null;
         if (storableId && TryMapType(dto.Type, out var entityType))
@@ -200,40 +218,78 @@ public static class SyncEndpoints
             db.SyncEvents.Add(entity);
         }
 
-        if (!validation.IsValid)
+        try
         {
-            await CompleteEventAsync(db, entity, SyncEventStatus.Rejected, now, cancellationToken);
+            if (!validation.IsValid)
+            {
+                await CompleteEventAsync(db, entity, SyncEventStatus.Rejected, now, cancellationToken);
+                if (storableId)
+                    knownDuplicates.Add(clientEventId);
+
+                return (
+                    new SyncEventResult(
+                        clientEventId,
+                        SyncEventResultStatus.Rejected,
+                        validation.Code,
+                        validation.Message),
+                    false);
+            }
+
+            var apply = await ApplyAsync(
+                db, family, deviceId, validation.Value!, now, options, cancellationToken);
+            if (apply.Code is not null)
+            {
+                await CompleteEventAsync(db, entity, SyncEventStatus.Rejected, now, cancellationToken);
+                if (storableId)
+                    knownDuplicates.Add(clientEventId);
+
+                return (
+                    new SyncEventResult(
+                        clientEventId,
+                        SyncEventResultStatus.Rejected,
+                        apply.Code,
+                        apply.Message),
+                    false);
+            }
+
+            var planned = PlanNotification(validation.Value!, clientEventId, apply.ReferenceId);
+            var notificationPlanned = await PlanNotificationAsync(
+                db, family.Id, planned, now, cancellationToken);
+
+            await CompleteEventAsync(db, entity, SyncEventStatus.Processed, now, cancellationToken);
+            if (storableId)
+                knownDuplicates.Add(clientEventId);
+
             return (
-                new SyncEventResult(
-                    clientEventId,
-                    SyncEventResultStatus.Rejected,
-                    validation.Code,
-                    validation.Message),
+                new SyncEventResult(clientEventId, SyncEventResultStatus.Applied),
+                notificationPlanned);
+        }
+        catch (DbUpdateException ex) when (storableId && IsUniqueConstraintConflict(ex))
+        {
+            foreach (var entry in db.ChangeTracker.Entries().ToList())
+            {
+                if (!baselineEntries.Contains(entry.Entity))
+                {
+                    entry.State = EntityState.Detached;
+                }
+                else if (entry.State == EntityState.Modified)
+                {
+                    await entry.ReloadAsync(cancellationToken);
+                }
+            }
+
+            knownDuplicates.Add(clientEventId);
+            return (
+                new SyncEventResult(clientEventId, SyncEventResultStatus.Duplicate),
                 false);
         }
+    }
 
-        var apply = await ApplyAsync(
-            db, family, deviceId, validation.Value!, now, options, cancellationToken);
-        if (apply.Code is not null)
-        {
-            await CompleteEventAsync(db, entity, SyncEventStatus.Rejected, now, cancellationToken);
-            return (
-                new SyncEventResult(
-                    clientEventId,
-                    SyncEventResultStatus.Rejected,
-                    apply.Code,
-                    apply.Message),
-                false);
-        }
-
-        var planned = PlanNotification(validation.Value!, clientEventId, apply.ReferenceId);
-        var notificationPlanned = await PlanNotificationAsync(
-            db, family.Id, planned, now, cancellationToken);
-
-        await CompleteEventAsync(db, entity, SyncEventStatus.Processed, now, cancellationToken);
-        return (
-            new SyncEventResult(clientEventId, SyncEventResultStatus.Applied),
-            notificationPlanned);
+    private static bool IsUniqueConstraintConflict(DbUpdateException exception)
+    {
+        var message = exception.InnerException?.Message ?? exception.Message;
+        return message.Contains("UNIQUE constraint failed", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("SyncEvents", StringComparison.OrdinalIgnoreCase);
     }
 
     private static PlannedNotification? PlanNotification(

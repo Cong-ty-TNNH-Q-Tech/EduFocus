@@ -10,6 +10,10 @@ public sealed class PushOptions
 
     public int WebSocketHeartbeatSeconds { get; set; } = 20;
 
+    public int MaxWebSocketConnectionsPerFamily { get; set; } = 8;
+
+    public int WebSocketIdleTimeoutSeconds { get; set; } = 180;
+
     public string? VapidPublicKey { get; set; }
 
     public string? VapidPrivateKey { get; set; }
