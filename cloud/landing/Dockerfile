@@ -1,14 +1,25 @@
-# Stage 1: Validate & pre-compress static assets
-FROM alpine:3.21 AS build
+# Stage 1: Build React + Tailwind CSS static bundle & pre-compress assets
+FROM node:22-alpine AS build
 WORKDIR /build
-COPY site/ ./
 
-RUN test -f index.html \
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+
+COPY index.html tsconfig.json vite.config.ts ./
+COPY en ./en
+COPY public ./public
+COPY scripts ./scripts
+COPY src ./src
+
+RUN npm run typecheck \
+    && npm test \
+    && npm run build \
+    && cd dist \
+    && test -f index.html \
     && test -f en/index.html \
     && test -f site.webmanifest \
     && test -f en/site.webmanifest \
     && test -f assets/styles.css \
-    && test -f assets/app.js \
     && test -f assets/og-card.png \
     && test -f robots.txt \
     && test -f sitemap.xml \
@@ -24,7 +35,7 @@ COPY docker-entrypoint.sh /usr/local/bin/edufocus-landing-entrypoint.sh
 RUN sed -i 's/\r$//' /usr/local/bin/edufocus-landing-entrypoint.sh /etc/nginx/security-headers.conf /etc/nginx/conf.d/default.conf \
     && chmod 0755 /usr/local/bin/edufocus-landing-entrypoint.sh \
     && chmod 0644 /etc/nginx/security-headers.conf /etc/nginx/conf.d/default.conf
-COPY --from=build --chown=101:101 /build/ /usr/share/nginx/html/
+COPY --from=build --chown=101:101 /build/dist/ /usr/share/nginx/html/
 
 USER 101
 EXPOSE 8080
