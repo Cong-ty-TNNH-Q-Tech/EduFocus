@@ -1,0 +1,16 @@
+{
+  "name": "EduFocus — Giám sát học tập có trách nhiệm",
+  "short_name": "EduFocus",
+  "description": "Ứng dụng Windows local-first giúp phụ huynh giữ môi trường học tập tập trung cho con, mã hóa SQLCipher và không lưu ảnh/video.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F6F7FC",
+  "theme_color": "#5B5CE2",
+  "icons": [
+    {
+      "src": "/assets/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
