@@ -117,15 +117,19 @@ public partial class App : Application
 
             Services.GetRequiredService<TrayIconService>().Start();
             _trayStarted = true;
-            Services.GetRequiredService<CloudSyncWorker>().Start();
-            Services.GetRequiredService<CloudCommandWorker>().Start();
-            Services.GetRequiredService<CloudEventSchedulerService>().Start();
-            await Services.GetRequiredService<CloudEventSchedulerService>().PublishStartupAsync();
 
             if (!serviceManaged)
             {
+                Services.GetRequiredService<CloudSyncWorker>().Start();
+                Services.GetRequiredService<CloudCommandWorker>().Start();
+                Services.GetRequiredService<CloudEventSchedulerService>().Start();
+                await Services.GetRequiredService<CloudEventSchedulerService>().PublishStartupAsync();
                 Services.GetRequiredService<ScheduleSchedulerService>().Start();
                 Services.GetRequiredService<RetentionSchedulerService>().Start();
+            }
+            else
+            {
+                Services.GetRequiredService<ServiceCloudWakeNotifier>().NotifyNewEvent();
             }
 
             _ = Task.Run(() => Services.GetService<UpdaterService>()?.CleanupStaleStagingDirectories());
@@ -293,9 +297,19 @@ public partial class App : Application
         services.AddSingleton<ICloudSyncPort>(provider => new CloudSyncClient(
             provider.GetRequiredService<HttpClient>(),
             typeof(App).Assembly.GetName().Version?.ToString(3) ?? "1.0.0"));
-        services.AddSingleton<CloudSyncWorker>();
-        services.AddSingleton<ICloudOutboxNotifier>(provider =>
-            provider.GetRequiredService<CloudSyncWorker>());
+        if (serviceManaged)
+        {
+            services.AddSingleton<ServiceCloudWakeNotifier>();
+            services.AddSingleton<ICloudOutboxNotifier>(provider =>
+                provider.GetRequiredService<ServiceCloudWakeNotifier>());
+        }
+        else
+        {
+            services.AddSingleton<CloudSyncWorker>();
+            services.AddSingleton<ICloudOutboxNotifier>(provider =>
+                provider.GetRequiredService<CloudSyncWorker>());
+        }
+
         services.AddSingleton<ICloudLinkUseCase>(provider => new CloudLinkService(
             provider.GetRequiredService<ICloudLinkRepository>(),
             provider.GetRequiredService<ICloudOutboxRepository>(),
@@ -306,7 +320,13 @@ public partial class App : Application
             provider.GetRequiredService<IAppLogger>(),
             provider.GetRequiredService<TimeProvider>(),
             provider.GetRequiredService<ICloudExecutedCommandRepository>(),
-            () => provider.GetService<CloudCommandWorker>()?.NotifyLinkChanged()));
+            () =>
+            {
+                if (serviceManaged)
+                    provider.GetService<ServiceCloudWakeNotifier>()?.NotifyNewEvent();
+                else
+                    provider.GetService<CloudCommandWorker>()?.NotifyLinkChanged();
+            }));
         services.AddSingleton<ICloudOutboxUseCase, CloudOutboxService>();
         services.AddSingleton<ICloudEventSink, CloudEventSink>();
         services.AddSingleton<CloudDailySummaryProducer>();
@@ -318,26 +338,29 @@ public partial class App : Application
             provider.GetRequiredService<CloudAttentionAlertProducer>());
         services.AddSingleton<CloudSecurityAlertProducer>();
         services.AddSingleton<CloudBlockedAttemptProducer>();
-        services.AddSingleton(provider => new CloudCommandWorker(
-            provider.GetRequiredService<ICloudLinkRepository>(),
-            provider.GetRequiredService<ICloudExecutedCommandRepository>(),
-            provider.GetRequiredService<ICloudSyncPort>(),
-            provider.GetRequiredService<IProtectionUseCase>(),
-            provider.GetRequiredService<IParentAuthorizer>(),
-            provider.GetRequiredService<IMonotonicClockPort>(),
-            provider.GetRequiredService<IAuditLogRepository>(),
-            provider.GetRequiredService<ICorrelationContext>(),
-            provider.GetRequiredService<IAppLogger>(),
-            provider.GetRequiredService<TimeProvider>(),
-            onRemoteCommandApplied: (result, enabled) =>
-            {
-                Current?.Dispatcher.InvokeAsync(() =>
+        if (!serviceManaged)
+        {
+            services.AddSingleton(provider => new CloudCommandWorker(
+                provider.GetRequiredService<ICloudLinkRepository>(),
+                provider.GetRequiredService<ICloudExecutedCommandRepository>(),
+                provider.GetRequiredService<ICloudSyncPort>(),
+                provider.GetRequiredService<IProtectionUseCase>(),
+                provider.GetRequiredService<IParentAuthorizer>(),
+                provider.GetRequiredService<IMonotonicClockPort>(),
+                provider.GetRequiredService<IAuditLogRepository>(),
+                provider.GetRequiredService<ICorrelationContext>(),
+                provider.GetRequiredService<IAppLogger>(),
+                provider.GetRequiredService<TimeProvider>(),
+                onRemoteCommandApplied: (result, enabled) =>
                 {
-                    provider.GetService<ProtectionStatusViewModel>()?.NotifyRemoteCommandApplied(result, enabled);
-                    provider.GetService<TrayIconService>()?.NotifyRemoteProtectionChanged(enabled);
-                    _ = provider.GetService<DashboardViewModel>()?.RefreshAsync();
-                });
-            }));
+                    Current?.Dispatcher.InvokeAsync(() =>
+                    {
+                        provider.GetService<ProtectionStatusViewModel>()?.NotifyRemoteCommandApplied(result, enabled);
+                        provider.GetService<TrayIconService>()?.NotifyRemoteProtectionChanged(enabled);
+                        _ = provider.GetService<DashboardViewModel>()?.RefreshAsync();
+                    });
+                }));
+        }
         services.AddSingleton<ISystemPowerEventPort, WindowsSystemPowerEventPort>();
         services.AddSingleton(new StudySessionHeartbeatOptions());
         services.AddSingleton<IStudySessionHeartbeatUseCase, StudySessionHeartbeatService>();
@@ -395,21 +418,27 @@ public partial class App : Application
             services.AddSingleton<IServiceControlClient>(provider =>
                 provider.GetRequiredService<ServiceControlClient>());
             services.AddSingleton<ServiceMonitoringCoordinator>();
-            services.AddSingleton<ServiceStatusPoller>();
             services.AddSingleton<IProtectionUseCase>(provider =>
-                new CloudEventProtectionDecorator(
-                    new ServiceMonitoredProtectionUseCase(
-                        provider.GetRequiredService<ServiceControlClient>(),
-                        provider.GetRequiredService<ServiceMonitoringCoordinator>(),
-                        provider.GetRequiredService<IParentAuthorizer>()),
-                    provider.GetRequiredService<CloudDailySummaryProducer>(),
-                    provider.GetRequiredService<ICloudEventSink>(),
-                    provider.GetRequiredService<IAppLogger>(),
-                    provider.GetRequiredService<TimeProvider>(),
-                    provider.GetRequiredService<CloudSessionActivityReportProducer>(),
-                    provider.GetRequiredService<IStudySessionRepository>(),
-                    provider.GetRequiredService<CloudProtectionStateProducer>(),
+                new ServiceMonitoredProtectionUseCase(
+                    provider.GetRequiredService<ServiceControlClient>(),
+                    provider.GetRequiredService<ServiceMonitoringCoordinator>(),
                     provider.GetRequiredService<IParentAuthorizer>()));
+            services.AddSingleton(provider => new ServiceStatusPoller(
+                provider.GetRequiredService<IProtectionUseCase>(),
+                provider.GetRequiredService<ProtectionStatusViewModel>(),
+                provider.GetRequiredService<ServiceMonitoringCoordinator>(),
+                provider.GetRequiredService<IAppLogger>(),
+                provider.GetRequiredService<ServiceControlClient>(),
+                provider.GetRequiredService<TimeProvider>(),
+                onRemoteCommandObserved: (result, enabled) =>
+                {
+                    Current?.Dispatcher.InvokeAsync(() =>
+                    {
+                        provider.GetService<ProtectionStatusViewModel>()?.NotifyRemoteCommandApplied(result, enabled);
+                        provider.GetService<TrayIconService>()?.NotifyRemoteProtectionChanged(enabled);
+                        _ = provider.GetService<DashboardViewModel>()?.RefreshAsync();
+                    });
+                }));
         }
         else
         {
@@ -479,7 +508,8 @@ public partial class App : Application
         services.AddSingleton<MainWindowViewModel>();
         services.AddSingleton<TrayIconService>();
         services.AddSingleton<ScheduleSchedulerService>();
-        services.AddSingleton<CloudEventSchedulerService>();
+        if (!serviceManaged)
+            services.AddSingleton<CloudEventSchedulerService>();
         services.AddSingleton<RetentionSchedulerService>();
         services.AddSingleton<AppExitState>();
         services.AddSingleton<MainWindow>();
