@@ -34,6 +34,7 @@
                            Foreground="{StaticResource TextPrimaryBrush}" />
                 <TextBlock x:Name="VersionSubtitleText"
                            Text="Bản đang áp dụng được cài kèm tại docs\privacy-notice.md"
+                           AutomationProperties.AutomationId="PrivacyNoticeVersionSubtitle"
                            Style="{StaticResource CaptionText}" Margin="0,3,0,0" />
             </StackPanel>
 
@@ -55,6 +56,9 @@
         <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
             <Button x:Name="CloseButton" Content="Đóng" Style="{StaticResource PrimaryButton}"
                     IsDefault="True" IsCancel="True" MinWidth="120"
+                    TabIndex="1"
+                    AutomationProperties.AutomationId="ClosePrivacyNoticeButton"
+                    AutomationProperties.Name="Đóng thông báo quyền riêng tư"
                     Click="Close_OnClick" />
         </StackPanel>
     </Grid>

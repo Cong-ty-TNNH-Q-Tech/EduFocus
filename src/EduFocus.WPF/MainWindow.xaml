@@ -72,8 +72,13 @@
                         <TextBlock Text="KHÔNG GIAN CỦA BẠN" FontSize="10.5" FontWeight="Bold"
                                    Foreground="{StaticResource TextMutedBrush}" Margin="13,0,0,8" />
                     <ListBox x:Name="SectionNav" Style="{StaticResource SidebarNavList}"
-                             SelectedIndex="0">
-                        <ListBoxItem>
+                             SelectedIndex="0"
+                             TabIndex="10"
+                             AutomationProperties.AutomationId="StudentSidebarNav"
+                             AutomationProperties.Name="Điều hướng chính không gian học sinh"
+                             AutomationProperties.HelpText="Dùng phím mũi tên lên xuống để chuyển giữa Tổng quan, Mẹo học tập, Cài đặt và Về chúng tôi">
+                        <ListBoxItem AutomationProperties.AutomationId="StudentNavOverview"
+                                     AutomationProperties.Name="Tổng quan">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="22" />
@@ -90,7 +95,8 @@
                                 <TextBlock Grid.Column="1" Text="Tổng quan" Margin="10,0,0,0" VerticalAlignment="Center" />
                             </Grid>
                         </ListBoxItem>
-                        <ListBoxItem>
+                        <ListBoxItem AutomationProperties.AutomationId="StudentNavTips"
+                                     AutomationProperties.Name="Mẹo học tập">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="22" />
@@ -107,7 +113,8 @@
                                 <TextBlock Grid.Column="1" Text="Mẹo học tập" Margin="10,0,0,0" VerticalAlignment="Center" />
                             </Grid>
                         </ListBoxItem>
-                        <ListBoxItem>
+                        <ListBoxItem AutomationProperties.AutomationId="StudentNavSettings"
+                                     AutomationProperties.Name="Cài đặt và riêng tư">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="22" />
@@ -127,7 +134,8 @@
                                 <TextBlock Grid.Column="1" Text="Cài đặt &amp; riêng tư" Margin="10,0,0,0" VerticalAlignment="Center" />
                             </Grid>
                         </ListBoxItem>
-                        <ListBoxItem>
+                        <ListBoxItem AutomationProperties.AutomationId="StudentNavAbout"
+                                     AutomationProperties.Name="Về chúng tôi">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="22" />
@@ -177,8 +185,12 @@
                 </Border>
 
                 <!-- Parent entry -->
-                <Button Grid.Row="3" Style="{StaticResource SecondaryButton}" Margin="0,10,0,2"
+                <Button x:Name="ParentModeButton" Grid.Row="3" Style="{StaticResource SecondaryButton}" Margin="0,10,0,2"
                         Padding="14,9" Click="ParentModeButton_Click"
+                        TabIndex="20"
+                        AutomationProperties.AutomationId="OpenParentModeButton"
+                        AutomationProperties.Name="Mở khu vực Phụ huynh"
+                        AutomationProperties.HelpText="Đăng nhập bằng mã PIN phụ huynh để quản lý các cài đặt bảo vệ"
                         ToolTip="Đăng nhập PIN phụ huynh để quản lý các cài đặt được bảo vệ">
                     <StackPanel Orientation="Horizontal">
                         <Viewbox Width="15" Height="15" VerticalAlignment="Center">
@@ -203,10 +215,9 @@
             <!-- ============================================================
                  TAB 0: OVERVIEW (TỔNG QUAN)
                  ============================================================ -->
-            <TabItem FocusVisualStyle="{x:Null}">
+            <TabItem AutomationProperties.Name="Trang tổng quan học sinh">
                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled"
-                              FocusVisualStyle="{x:Null}"
                               Focusable="False"
                               Padding="4,0,4,4">
                     <StackPanel MaxWidth="1060">
@@ -236,6 +247,8 @@
                                         Style="{StaticResource SecondaryButton}"
                                         Padding="12,5"
                                         Margin="12,0,0,0"
+                                        AutomationProperties.AutomationId="DismissRemoteNoticeButton"
+                                        AutomationProperties.Name="Đã hiểu thông báo điều khiển từ xa"
                                         Command="{Binding Protection.DismissRemoteNoticeCommand}" />
                             </Grid>
                         </Border>
@@ -696,6 +709,8 @@
                                             <Button Content="Thử lại" Style="{StaticResource QuietDangerButton}"
                                                     HorizontalAlignment="Left" MinHeight="34" Padding="14,6"
                                                     Margin="0,10,0,0"
+                                                    AutomationProperties.AutomationId="StudentDashboardRetryButton"
+                                                    AutomationProperties.Name="Tải lại tiến độ học tập hôm nay"
                                                     Command="{Binding Dashboard.RetryCommand}" />
                                         </StackPanel>
                                     </Border>
@@ -755,6 +770,8 @@
                                         <DataTemplate>
                                             <Button Style="{StaticResource FocusPresetButton}"
                                                     ToolTip="{Binding Description}"
+                                                    AutomationProperties.Name="{Binding Title}"
+                                                    AutomationProperties.HelpText="{Binding Description}"
                                                     Command="{Binding DataContext.FocusAudio.SelectPresetCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                     CommandParameter="{Binding}">
                                                 <TextBlock Text="{Binding Title}" />
@@ -771,6 +788,8 @@
                                     </Grid.ColumnDefinitions>
                                     <Button Grid.Column="0" Content="{Binding FocusAudio.PlayButtonText}"
                                             Style="{StaticResource PrimaryButton}" MinWidth="112"
+                                            AutomationProperties.AutomationId="FocusAudioToggleButton"
+                                            AutomationProperties.Name="{Binding FocusAudio.PlayButtonText}"
                                             Command="{Binding FocusAudio.ToggleCommand}" />
                                     <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="18,0,0,0"
                                                 VerticalAlignment="Center">
@@ -778,6 +797,9 @@
                                                    VerticalAlignment="Center" />
                                         <Slider Width="140" Minimum="0" Maximum="100"
                                                 Value="{Binding FocusAudio.Volume, Mode=TwoWay}"
+                                                AutomationProperties.AutomationId="FocusAudioVolumeSlider"
+                                                AutomationProperties.Name="Âm lượng âm thanh tập trung"
+                                                AutomationProperties.HelpText="Điều chỉnh âm lượng từ 0 đến 100 phần trăm"
                                                 Margin="10,0,0,0" VerticalAlignment="Center" />
                                     </StackPanel>
                                     <TextBlock Grid.Column="2" Text="{Binding FocusAudio.StatusText}"
@@ -802,10 +824,9 @@
             <!-- ============================================================
                  TAB 1: STUDY TIPS (MẸO HỌC TẬP)
                  ============================================================ -->
-            <TabItem FocusVisualStyle="{x:Null}">
+            <TabItem AutomationProperties.Name="Trang mẹo học tập">
                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled"
-                              FocusVisualStyle="{x:Null}"
                               Focusable="False"
                               Padding="4,0,4,4">
                     <StackPanel MaxWidth="1060">
@@ -912,10 +933,9 @@
             <!-- ============================================================
                  TAB 2: SETTINGS & PRIVACY (CÀI ĐẶT & RIÊNG TƯ)
                  ============================================================ -->
-            <TabItem FocusVisualStyle="{x:Null}">
+            <TabItem AutomationProperties.Name="Trang cài đặt và quyền riêng tư">
                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled"
-                              FocusVisualStyle="{x:Null}"
                               Focusable="False"
                               Padding="4,0,4,4">
                     <StackPanel MaxWidth="1060">
@@ -988,6 +1008,8 @@
                                     </StackPanel>
                                     <Button Content="Kiểm tra cập nhật" Style="{StaticResource SecondaryButton}"
                                             HorizontalAlignment="Right" MinHeight="36" Padding="16,8"
+                                            AutomationProperties.AutomationId="StudentCheckUpdateButton"
+                                            AutomationProperties.Name="Kiểm tra cập nhật EduFocus"
                                             Command="{Binding Update.CheckForUpdateCommand}" />
                                 </Grid>
 
@@ -1010,6 +1032,8 @@
                                             <Button Content="Tải và cài đặt" Style="{StaticResource PrimaryButton}"
                                                     HorizontalAlignment="Left" MinHeight="36" Padding="16,8"
                                                     Margin="0,12,0,0"
+                                                    AutomationProperties.AutomationId="StudentInstallUpdateButton"
+                                                    AutomationProperties.Name="Tải và cài đặt bản cập nhật EduFocus"
                                                     Command="{Binding Update.DownloadAndInstallCommand}" />
                                             <ProgressBar Height="5" Margin="0,12,0,0" Minimum="0" Maximum="100"
                                                          Value="{Binding Update.DownloadProgress}"
@@ -1026,10 +1050,9 @@
             <!-- ============================================================
                  TAB 3: ABOUT US (VỀ CHÚNG TÔI — NHÀ PHÁT TRIỂN)
                  ============================================================ -->
-            <TabItem FocusVisualStyle="{x:Null}">
+            <TabItem AutomationProperties.Name="Trang về chúng tôi">
                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled"
-                              FocusVisualStyle="{x:Null}"
                               Focusable="False"
                               Padding="4,0,4,4">
                     <StackPanel MaxWidth="1060">

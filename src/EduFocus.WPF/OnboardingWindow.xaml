@@ -97,6 +97,7 @@
                     </StackPanel>
 
                     <TextBlock x:Name="OnboardingVersionText" Grid.Row="2" Text="EduFocus · Windows 10/11"
+                               AutomationProperties.AutomationId="OnboardingVersionText"
                                FontSize="11" Foreground="#CFC9FF" />
                 </Grid>
             </Grid>

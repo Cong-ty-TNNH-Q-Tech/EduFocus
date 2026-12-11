@@ -304,50 +304,61 @@
                                    Foreground="{StaticResource TextMutedBrush}" Margin="13,0,0,8" />
                     <ListBox x:Name="ParentNav" Style="{StaticResource SidebarNavList}"
                              SelectedIndex="{Binding SelectedSectionIndex, Mode=TwoWay}"
-                             IsEnabled="{Binding IsManagementVisible}">
-                        <ListBoxItem>
+                             IsEnabled="{Binding IsManagementVisible}"
+                             TabIndex="10"
+                             AutomationProperties.AutomationId="ParentSidebarNav"
+                             AutomationProperties.Name="Điều hướng khu vực phụ huynh"
+                             AutomationProperties.HelpText="Dùng phím mũi tên lên xuống để chọn mục quản lý">
+                        <ListBoxItem AutomationProperties.AutomationId="ParentNavOverview"
+                                     AutomationProperties.Name="Tổng quan">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="&#xE80F;" Style="{StaticResource IconGlyph}" FontSize="16"
                                            Margin="0,0,10,0" />
                                 <TextBlock Text="Tổng quan" VerticalAlignment="Center" />
                             </StackPanel>
                         </ListBoxItem>
-                        <ListBoxItem>
+                        <ListBoxItem AutomationProperties.AutomationId="ParentNavReports"
+                                     AutomationProperties.Name="Báo cáo">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="&#xE8A5;" Style="{StaticResource IconGlyph}" FontSize="16"
                                            Margin="0,0,10,0" />
                                 <TextBlock Text="Báo cáo" VerticalAlignment="Center" />
                             </StackPanel>
                         </ListBoxItem>
-                        <ListBoxItem>
+                        <ListBoxItem AutomationProperties.AutomationId="ParentNavProtection"
+                                     AutomationProperties.Name="Bảo vệ">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="&#xE72E;" Style="{StaticResource IconGlyph}" FontSize="16"
                                            Margin="0,0,10,0" />
                                 <TextBlock Text="Bảo vệ" VerticalAlignment="Center" />
                             </StackPanel>
                         </ListBoxItem>
-                        <ListBoxItem>
+                        <ListBoxItem AutomationProperties.AutomationId="ParentNavSchedule"
+                                     AutomationProperties.Name="Lịch bảo vệ">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="&#xE787;" Style="{StaticResource IconGlyph}" FontSize="16"
                                            Margin="0,0,10,0" />
                                 <TextBlock Text="Lịch" VerticalAlignment="Center" />
                             </StackPanel>
                         </ListBoxItem>
-                        <ListBoxItem>
+                        <ListBoxItem AutomationProperties.AutomationId="ParentNavBlocklist"
+                                     AutomationProperties.Name="Danh sách chặn">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="&#xEA39;" Style="{StaticResource IconGlyph}" FontSize="16"
                                            Margin="0,0,10,0" />
                                 <TextBlock Text="Chặn" VerticalAlignment="Center" />
                             </StackPanel>
                         </ListBoxItem>
-                        <ListBoxItem>
+                        <ListBoxItem AutomationProperties.AutomationId="ParentNavSettings"
+                                     AutomationProperties.Name="Cài đặt và quyền riêng tư">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="&#xE713;" Style="{StaticResource IconGlyph}" FontSize="16"
                                            Margin="0,0,10,0" />
                                 <TextBlock Text="Cài đặt" VerticalAlignment="Center" />
                             </StackPanel>
                         </ListBoxItem>
-                        <ListBoxItem>
+                        <ListBoxItem AutomationProperties.AutomationId="ParentNavPhoneLink"
+                                     AutomationProperties.Name="Kết nối điện thoại">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="&#xE8EA;" Style="{StaticResource IconGlyph}" FontSize="16"
                                            Margin="0,0,10,0" />
@@ -362,11 +373,20 @@
                 <StackPanel Grid.Row="3">
                     <Button Content="Đổi PIN phụ huynh" Style="{StaticResource SecondaryButton}"
                             Margin="0,0,0,8" Command="{Binding OpenChangePinCommand}"
+                            TabIndex="20"
+                            AutomationProperties.AutomationId="OpenChangePinButton"
+                            AutomationProperties.Name="Đổi mã PIN phụ huynh"
                             Visibility="{Binding IsManagementVisible, Converter={StaticResource BoolToVisibility}}" />
                     <Button Content="Khóa phiên" Style="{StaticResource SoftButton}"
                             Margin="0,0,0,8" Command="{Binding LockSessionCommand}"
+                            TabIndex="21"
+                            AutomationProperties.AutomationId="LockParentSessionButton"
+                            AutomationProperties.Name="Khóa phiên quản trị phụ huynh"
                             Visibility="{Binding IsManagementVisible, Converter={StaticResource BoolToVisibility}}" />
                     <Button Content="Đóng" Style="{StaticResource SecondaryButton}"
+                            TabIndex="22"
+                            AutomationProperties.AutomationId="CloseParentModeButton"
+                            AutomationProperties.Name="Đóng cửa sổ Parent Mode"
                             Command="{Binding CloseCommand}" />
                 </StackPanel>
             </Grid>
@@ -446,12 +466,22 @@
 
                         <TextBlock Text="PIN phụ huynh" Style="{StaticResource FieldLabelText}" />
                         <PasswordBox x:Name="LoginPinBox" MaxLength="8"
+                                     TabIndex="1"
+                                     AutomationProperties.AutomationId="ParentLoginPinBox"
+                                     AutomationProperties.Name="PIN phụ huynh"
+                                     AutomationProperties.HelpText="Nhập mã PIN phụ huynh gồm 6 đến 8 chữ số"
                                      PasswordChanged="LoginPinBox_OnPasswordChanged"
                                      KeyDown="LoginPinBox_OnKeyDown" />
 
                         <Button Content="Đăng nhập" Style="{StaticResource PrimaryButton}"
+                                TabIndex="2"
+                                AutomationProperties.AutomationId="ParentLoginSubmitButton"
+                                AutomationProperties.Name="Đăng nhập Parent Mode"
                                 Margin="0,18,0,0" Command="{Binding LoginCommand}" />
                         <Button Content="Quên PIN? Dùng mã khôi phục" Style="{StaticResource LinkButton}"
+                                TabIndex="3"
+                                AutomationProperties.AutomationId="OpenRecoveryResetButton"
+                                AutomationProperties.Name="Quên PIN, đặt lại bằng mã khôi phục"
                                 Margin="0,14,0,0" Command="{Binding OpenRecoveryResetCommand}" />
 
                         <TextBlock Text="PIN được kiểm tra trên chính máy này. EduFocus không lưu PIN dạng văn bản và tự khóa sau 5 phút không hoạt động."
@@ -470,14 +500,20 @@
 
                         <TextBlock Text="PIN hiện tại" Style="{StaticResource FieldLabelText}" />
                         <PasswordBox x:Name="CurrentPinBox" MaxLength="8"
+                                     AutomationProperties.AutomationId="CurrentPinBox"
+                                     AutomationProperties.Name="PIN hiện tại"
                                      PasswordChanged="CurrentPinBox_OnPasswordChanged" />
 
                         <TextBlock Text="PIN mới" Style="{StaticResource FieldLabelText}" />
                         <PasswordBox x:Name="NewPinBox" MaxLength="8"
+                                     AutomationProperties.AutomationId="NewPinBox"
+                                     AutomationProperties.Name="PIN mới"
                                      PasswordChanged="NewPinBox_OnPasswordChanged" />
 
                         <TextBlock Text="Xác nhận PIN mới" Style="{StaticResource FieldLabelText}" />
                         <PasswordBox x:Name="ConfirmNewPinBox" MaxLength="8"
+                                     AutomationProperties.AutomationId="ConfirmNewPinBox"
+                                     AutomationProperties.Name="Xác nhận PIN mới"
                                      PasswordChanged="ConfirmNewPinBox_OnPasswordChanged" />
 
                         <TextBlock Text="PIN gồm 6–8 chữ số, không lặp lại một chữ số và không tăng/giảm liên tiếp."
@@ -501,14 +537,20 @@
 
                         <TextBlock Text="Mã khôi phục" Style="{StaticResource FieldLabelText}" />
                         <PasswordBox x:Name="RecoveryCodeBox" MaxLength="16"
+                                     AutomationProperties.AutomationId="RecoveryCodeInputBox"
+                                     AutomationProperties.Name="Mã khôi phục"
                                      PasswordChanged="RecoveryCodeBox_OnPasswordChanged" />
 
                         <TextBlock Text="PIN mới" Style="{StaticResource FieldLabelText}" />
                         <PasswordBox x:Name="ResetNewPinBox" MaxLength="8"
+                                     AutomationProperties.AutomationId="ResetNewPinBox"
+                                     AutomationProperties.Name="PIN mới"
                                      PasswordChanged="ResetNewPinBox_OnPasswordChanged" />
 
                         <TextBlock Text="Xác nhận PIN mới" Style="{StaticResource FieldLabelText}" />
                         <PasswordBox x:Name="ConfirmResetPinBox" MaxLength="8"
+                                     AutomationProperties.AutomationId="ConfirmResetPinBox"
+                                     AutomationProperties.Name="Xác nhận PIN mới"
                                      PasswordChanged="ConfirmResetPinBox_OnPasswordChanged" />
 
                         <TextBlock Text="Mỗi mã khôi phục chỉ dùng được một lần. Sau khi đặt lại, hệ thống cấp một mã mới."
@@ -682,6 +724,8 @@
                                             <Button Content="{Binding Protection.ToggleButtonText}"
                                                     Style="{StaticResource PrimaryButton}"
                                                     HorizontalAlignment="Left" Margin="0,16,0,0"
+                                                    AutomationProperties.AutomationId="OverviewToggleProtectionButton"
+                                                    AutomationProperties.Name="{Binding Protection.ToggleButtonText}"
                                                     Command="{Binding ToggleProtectionCommand}"
                                                     IsEnabled="{Binding Protection.IsNotBusy}" />
                                         </StackPanel>
@@ -738,15 +782,21 @@
                                         </Grid.ColumnDefinitions>
                                         <ComboBox Grid.Column="0" ItemsSource="{Binding Report.Ranges}"
                                                   SelectedItem="{Binding Report.SelectedRange, Mode=TwoWay}"
+                                                  AutomationProperties.AutomationId="ReportRangeComboBox"
+                                                  AutomationProperties.Name="Khoảng thời gian báo cáo"
                                                   DisplayMemberPath="Title" />
                                         <Button Grid.Column="1" Content="Làm mới"
                                                 Style="{StaticResource SecondaryButton}"
                                                 Margin="8,0,0,0" VerticalAlignment="Center"
+                                                AutomationProperties.AutomationId="ReloadReportButton"
+                                                AutomationProperties.Name="Làm mới báo cáo học tập"
                                                 Command="{Binding Report.ReloadCommand}"
                                                 IsEnabled="{Binding Report.IsNotLoading}" />
                                         <Button Grid.Column="2" Content="{Binding Report.ExportButtonText}"
                                                 Style="{StaticResource SecondaryButton}"
                                                 Margin="8,0,0,0" VerticalAlignment="Center"
+                                                AutomationProperties.AutomationId="ExportReportCsvButton"
+                                                AutomationProperties.Name="{Binding Report.ExportButtonText}"
                                                 Command="{Binding Report.ExportCommand}" />
                                     </Grid>
 
@@ -952,6 +1002,8 @@
                                         <Button Content="{Binding Protection.ToggleButtonText}"
                                                 Style="{StaticResource PrimaryButton}"
                                                 HorizontalAlignment="Left" Margin="0,18,0,0"
+                                                AutomationProperties.AutomationId="ProtectionTabToggleButton"
+                                                AutomationProperties.Name="{Binding Protection.ToggleButtonText}"
                                                 Command="{Binding ToggleProtectionCommand}"
                                                 IsEnabled="{Binding Protection.IsNotBusy}" />
                                     </StackPanel>
@@ -986,11 +1038,15 @@
                                         <TextBlock Text="Camera EduFocus sử dụng" Style="{StaticResource FieldLabelText}" />
                                         <ComboBox ItemsSource="{Binding Camera.Devices}"
                                                   SelectedItem="{Binding Camera.SelectedDevice, Mode=TwoWay}"
+                                                  AutomationProperties.AutomationId="CameraDeviceComboBox"
+                                                  AutomationProperties.Name="Thiết bị camera giám sát"
                                                   DisplayMemberPath="DisplayName" />
 
                                         <WrapPanel Margin="0,12,0,0">
                                             <Button Content="Kiểm tra camera" Style="{StaticResource PrimaryButton}"
                                                     Margin="0,0,8,8" Command="{Binding Camera.RunCheckCommand}"
+                                                    AutomationProperties.AutomationId="RunCameraCheckButton"
+                                                    AutomationProperties.Name="Kiểm tra camera"
                                                     IsEnabled="{Binding Camera.CanRunCheck}" />
                                             <Button Content="Tải lại danh sách" Style="{StaticResource SecondaryButton}"
                                                     Margin="0,0,8,8" Command="{Binding Camera.LoadDevicesCommand}"
@@ -1046,6 +1102,8 @@
                                         <Button Content="{Binding Schedule.ScheduleToggleText}"
                                                 Style="{StaticResource SecondaryButton}"
                                                 HorizontalAlignment="Left" Margin="0,14,0,0"
+                                                AutomationProperties.AutomationId="ToggleScheduleButton"
+                                                AutomationProperties.Name="{Binding Schedule.ScheduleToggleText}"
                                                 Command="{Binding Schedule.ToggleScheduleCommand}"
                                                 IsEnabled="{Binding Schedule.IsNotBusy}" />
 
@@ -1055,6 +1113,8 @@
 
                                         <ListBox ItemsSource="{Binding Schedule.Windows}"
                                                  SelectedItem="{Binding Schedule.SelectedWindow, Mode=TwoWay}"
+                                                 AutomationProperties.AutomationId="ScheduleWindowsList"
+                                                 AutomationProperties.Name="Danh sách khung giờ bảo vệ"
                                                  Margin="0,12,0,0" MaxHeight="170" BorderThickness="0"
                                                  Background="Transparent"
                                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled">
@@ -1119,13 +1179,13 @@
                                         <TextBlock Text="{Binding Schedule.EditorTitle}"
                                                    Style="{StaticResource CardTitleText}" />
                                         <WrapPanel Margin="0,10,0,0">
-                                                    <CheckBox Content="T2" IsChecked="{Binding Schedule.Monday}" Margin="0,0,12,4" />
-                                                    <CheckBox Content="T3" IsChecked="{Binding Schedule.Tuesday}" Margin="0,0,12,4" />
-                                                    <CheckBox Content="T4" IsChecked="{Binding Schedule.Wednesday}" Margin="0,0,12,4" />
-                                                    <CheckBox Content="T5" IsChecked="{Binding Schedule.Thursday}" Margin="0,0,12,4" />
-                                                    <CheckBox Content="T6" IsChecked="{Binding Schedule.Friday}" Margin="0,0,12,4" />
-                                                    <CheckBox Content="T7" IsChecked="{Binding Schedule.Saturday}" Margin="0,0,12,4" />
-                                                    <CheckBox Content="CN" IsChecked="{Binding Schedule.Sunday}" Margin="0,0,12,4" />
+                                                    <CheckBox Content="T2" IsChecked="{Binding Schedule.Monday}" Margin="0,0,12,4" AutomationProperties.Name="Thứ Hai" />
+                                                    <CheckBox Content="T3" IsChecked="{Binding Schedule.Tuesday}" Margin="0,0,12,4" AutomationProperties.Name="Thứ Ba" />
+                                                    <CheckBox Content="T4" IsChecked="{Binding Schedule.Wednesday}" Margin="0,0,12,4" AutomationProperties.Name="Thứ Tư" />
+                                                    <CheckBox Content="T5" IsChecked="{Binding Schedule.Thursday}" Margin="0,0,12,4" AutomationProperties.Name="Thứ Năm" />
+                                                    <CheckBox Content="T6" IsChecked="{Binding Schedule.Friday}" Margin="0,0,12,4" AutomationProperties.Name="Thứ Sáu" />
+                                                    <CheckBox Content="T7" IsChecked="{Binding Schedule.Saturday}" Margin="0,0,12,4" AutomationProperties.Name="Thứ Bảy" />
+                                                    <CheckBox Content="CN" IsChecked="{Binding Schedule.Sunday}" Margin="0,0,12,4" AutomationProperties.Name="Chủ Nhật" />
                                                 </WrapPanel>
 
                                                 <Grid Margin="0,6,0,0">
@@ -1137,11 +1197,15 @@
                                                     <StackPanel Grid.Column="0">
                                                         <TextBlock Text="Bắt đầu" Style="{StaticResource CaptionText}" />
                                                         <TextBox Text="{Binding Schedule.StartTime, UpdateSourceTrigger=PropertyChanged}"
+                                                                 AutomationProperties.AutomationId="ScheduleStartTimeBox"
+                                                                 AutomationProperties.Name="Giờ bắt đầu khung bảo vệ (HH:mm)"
                                                                  Margin="0,4,0,0" />
                                                     </StackPanel>
                                                     <StackPanel Grid.Column="2">
                                                         <TextBlock Text="Kết thúc" Style="{StaticResource CaptionText}" />
                                                         <TextBox Text="{Binding Schedule.EndTime, UpdateSourceTrigger=PropertyChanged}"
+                                                                 AutomationProperties.AutomationId="ScheduleEndTimeBox"
+                                                                 AutomationProperties.Name="Giờ kết thúc khung bảo vệ (HH:mm)"
                                                                  Margin="0,4,0,0" />
                                                     </StackPanel>
                                                 </Grid>
@@ -1151,13 +1215,18 @@
                                                 <TextBlock Text="Nhãn (không bắt buộc)" Style="{StaticResource CaptionText}"
                                                            Margin="0,10,0,4" />
                                                 <TextBox Text="{Binding Schedule.WindowLabel, UpdateSourceTrigger=PropertyChanged}"
+                                                         AutomationProperties.AutomationId="ScheduleLabelBox"
+                                                         AutomationProperties.Name="Nhãn khung giờ bảo vệ"
                                                          MaxLength="100" />
                                                 <CheckBox Content="Khung giờ đang bật"
+                                                          AutomationProperties.AutomationId="ScheduleWindowEnabledCheckBox"
                                                           IsChecked="{Binding Schedule.WindowEnabled}" Margin="0,12,0,0" />
 
                                                 <Button Content="{Binding Schedule.SaveButtonText}"
                                                         Style="{StaticResource PrimaryButton}"
                                                         HorizontalAlignment="Left" Margin="0,14,0,0"
+                                                        AutomationProperties.AutomationId="SaveScheduleWindowButton"
+                                                        AutomationProperties.Name="{Binding Schedule.SaveButtonText}"
                                                         Command="{Binding Schedule.SaveWindowCommand}"
                                                         IsEnabled="{Binding Schedule.IsNotBusy}" />
                                                 <Button Content="Xóa khung giờ" Style="{StaticResource QuietDangerButton}"
@@ -1206,19 +1275,29 @@
                                                 <ColumnDefinition Width="8" />
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
-                                            <ComboBox Grid.Column="0" SelectedIndex="{Binding Blocklist.NewRuleTypeIndex, Mode=TwoWay}">
+                                            <ComboBox Grid.Column="0"
+                                                      SelectedIndex="{Binding Blocklist.NewRuleTypeIndex, Mode=TwoWay}"
+                                                      AutomationProperties.AutomationId="BlockRuleTypeComboBox"
+                                                      AutomationProperties.Name="Loại quy tắc chặn">
                                                 <ComboBoxItem Content="Tên miền (Domain)" />
                                                 <ComboBoxItem Content="Ứng dụng (App)" />
                                             </ComboBox>
-                                            <ComboBox Grid.Column="2" SelectedIndex="{Binding Blocklist.NewRuleEffectIndex, Mode=TwoWay}">
+                                            <ComboBox Grid.Column="2"
+                                                      SelectedIndex="{Binding Blocklist.NewRuleEffectIndex, Mode=TwoWay}"
+                                                      AutomationProperties.AutomationId="BlockRuleEffectComboBox"
+                                                      AutomationProperties.Name="Hiệu lực quy tắc">
                                                 <ComboBoxItem Content="Chặn (Block)" />
                                                 <ComboBoxItem Content="Cho phép (Allow)" />
                                             </ComboBox>
                                             <TextBox Grid.Column="4"
                                                      Text="{Binding Blocklist.NewRuleValue, UpdateSourceTrigger=PropertyChanged}"
+                                                     AutomationProperties.AutomationId="BlockRuleValueBox"
+                                                     AutomationProperties.Name="Tên miền hoặc tên tệp ứng dụng"
                                                      MaxLength="512" />
                                             <Button Grid.Column="6" Content="Thêm rule"
                                                     Style="{StaticResource PrimaryButton}"
+                                                    AutomationProperties.AutomationId="AddBlockRuleButton"
+                                                    AutomationProperties.Name="Thêm quy tắc chặn hoặc cho phép"
                                                     Command="{Binding Blocklist.AddRuleCommand}"
                                                     IsEnabled="{Binding Blocklist.IsNotBusy}" />
                                         </Grid>
@@ -1312,16 +1391,22 @@
                                             <StackPanel Grid.Column="0">
                                                 <TextBlock Text="Xao nhãng (giây)" Style="{StaticResource CaptionText}" />
                                                 <TextBox Text="{Binding Privacy.DistractionThreshold, UpdateSourceTrigger=PropertyChanged}"
+                                                         AutomationProperties.AutomationId="DistractionThresholdBox"
+                                                         AutomationProperties.Name="Ngưỡng xao nhãng tính bằng giây"
                                                          Margin="0,4,0,0" />
                                             </StackPanel>
                                             <StackPanel Grid.Column="2">
                                                 <TextBlock Text="Vắng mặt (giây)" Style="{StaticResource CaptionText}" />
                                                 <TextBox Text="{Binding Privacy.AbsenceThreshold, UpdateSourceTrigger=PropertyChanged}"
+                                                         AutomationProperties.AutomationId="AbsenceThresholdBox"
+                                                         AutomationProperties.Name="Ngưỡng vắng mặt tính bằng giây"
                                                          Margin="0,4,0,0" />
                                             </StackPanel>
                                             <StackPanel Grid.Column="4">
                                                 <TextBlock Text="Ghi mẫu (giây)" Style="{StaticResource CaptionText}" />
                                                 <TextBox Text="{Binding Privacy.SampleInterval, UpdateSourceTrigger=PropertyChanged}"
+                                                         AutomationProperties.AutomationId="SampleIntervalBox"
+                                                         AutomationProperties.Name="Chu kỳ ghi mẫu tính bằng giây"
                                                          Margin="0,4,0,0" />
                                             </StackPanel>
                                         </Grid>
@@ -1338,16 +1423,22 @@
                                             <StackPanel Grid.Column="0">
                                                 <TextBlock Text="Hoạt động" Style="{StaticResource CaptionText}" />
                                                 <TextBox Text="{Binding Privacy.ActivityRetentionDays, UpdateSourceTrigger=PropertyChanged}"
+                                                         AutomationProperties.AutomationId="ActivityRetentionDaysBox"
+                                                         AutomationProperties.Name="Số ngày lưu mẫu hoạt động"
                                                          Margin="0,4,0,0" />
                                             </StackPanel>
                                             <StackPanel Grid.Column="2">
                                                 <TextBlock Text="Sự kiện tập trung" Style="{StaticResource CaptionText}" />
                                                 <TextBox Text="{Binding Privacy.EventRetentionDays, UpdateSourceTrigger=PropertyChanged}"
+                                                         AutomationProperties.AutomationId="EventRetentionDaysBox"
+                                                         AutomationProperties.Name="Số ngày lưu sự kiện tập trung"
                                                          Margin="0,4,0,0" />
                                             </StackPanel>
                                             <StackPanel Grid.Column="4">
                                                 <TextBlock Text="Phiên học" Style="{StaticResource CaptionText}" />
                                                 <TextBox Text="{Binding Privacy.SessionRetentionDays, UpdateSourceTrigger=PropertyChanged}"
+                                                         AutomationProperties.AutomationId="SessionRetentionDaysBox"
+                                                         AutomationProperties.Name="Số ngày lưu phiên học"
                                                          Margin="0,4,0,0" />
                                             </StackPanel>
                                         </Grid>
@@ -1374,6 +1465,8 @@
                                             <StackPanel Grid.Column="0">
                                                 <TextBlock Text="Giao diện" Style="{StaticResource CaptionText}" />
                                                 <ComboBox SelectedIndex="{Binding Privacy.ThemeIndex, Mode=TwoWay}"
+                                                          AutomationProperties.AutomationId="ThemeComboBox"
+                                                          AutomationProperties.Name="Chế độ giao diện"
                                                           Margin="0,4,0,0">
                                                     <ComboBoxItem Content="Tối (mặc định)" />
                                                     <ComboBoxItem Content="Sáng" />
@@ -1383,6 +1476,8 @@
                                             <StackPanel Grid.Column="2">
                                                 <TextBlock Text="Ngôn ngữ" Style="{StaticResource CaptionText}" />
                                                 <ComboBox SelectedIndex="{Binding Privacy.LanguageIndex, Mode=TwoWay}"
+                                                          AutomationProperties.AutomationId="LanguageComboBox"
+                                                          AutomationProperties.Name="Ngôn ngữ giao diện"
                                                           Margin="0,4,0,0">
                                                     <ComboBoxItem Content="Tiếng Việt" />
                                                     <ComboBoxItem Content="English" />
@@ -1395,6 +1490,8 @@
                                         <WrapPanel Margin="0,16,0,0">
                                             <Button Content="Lưu cài đặt" Style="{StaticResource PrimaryButton}"
                                                     Margin="0,0,8,0" Command="{Binding Privacy.SaveCommand}"
+                                                    AutomationProperties.AutomationId="SavePrivacySettingsButton"
+                                                    AutomationProperties.Name="Lưu cài đặt quyền riêng tư và dữ liệu"
                                                     IsEnabled="{Binding Privacy.IsNotBusy}" />
                                             <Button Content="Làm mới" Style="{StaticResource SecondaryButton}"
                                                     Command="{Binding Privacy.RefreshCommand}"
@@ -1582,20 +1679,26 @@
                                                        Text="Không gửi URL, tên ứng dụng, tiêu đề cửa sổ, ảnh camera, mẫu dữ liệu thô hay mã PIN." />
 
                                             <CheckBox Content="Tôi đã đọc và đồng ý gửi dữ liệu tổng hợp qua cloud"
+                                                      AutomationProperties.AutomationId="CloudConsentCheckBox"
                                                       IsChecked="{Binding CloudLink.ConsentAccepted}"
                                                       Margin="0,14,0,0" />
                                             <Button Content="Xem thông báo quyền riêng tư đầy đủ"
                                                     Style="{StaticResource LinkButton}" Margin="0,4,0,0"
                                                     HorizontalAlignment="Left"
+                                                    AutomationProperties.AutomationId="CloudOpenPrivacyNoticeButton"
                                                     Command="{Binding CloudLink.OpenPrivacyNoticeCommand}" />
 
                                             <TextBlock Text="Tên máy này khi ghép nối"
                                                        Style="{StaticResource FieldLabelText}" />
                                             <TextBox Text="{Binding CloudLink.DesktopName, UpdateSourceTrigger=PropertyChanged}"
+                                                     AutomationProperties.AutomationId="CloudDesktopNameBox"
+                                                     AutomationProperties.Name="Tên máy tính khi ghép nối"
                                                      MaxLength="128" />
 
                                             <Button Content="Bật kết nối" Style="{StaticResource PrimaryButton}"
                                                     HorizontalAlignment="Left" Margin="0,16,0,0"
+                                                    AutomationProperties.AutomationId="EnableCloudLinkButton"
+                                                    AutomationProperties.Name="Bật kết nối Cloud Relay"
                                                     Command="{Binding CloudLink.EnableCommand}"
                                                     IsEnabled="{Binding CloudLink.CanEnable}" />
                                         </StackPanel>
@@ -1618,6 +1721,8 @@
                                                         <Grid Width="190" Height="190">
                                                             <Image Source="{Binding CloudLink.QrImage}" Width="190"
                                                                    Height="190"
+                                                                   AutomationProperties.AutomationId="CloudPairingQrImage"
+                                                                   AutomationProperties.Name="Mã QR ghép nối điện thoại phụ huynh"
                                                                    RenderOptions.BitmapScalingMode="NearestNeighbor" />
                                                             <Border Background="#CC1B1F2A" CornerRadius="8"
                                                                     Visibility="{Binding CloudLink.IsPairingExpired, Converter={StaticResource BoolToVisibility}}">
@@ -1635,6 +1740,8 @@
                                                         <TextBlock Text="Hoặc nhập mã ghép nối"
                                                                    Style="{StaticResource SectionHeaderText}" Margin="0,12,0,6" />
                                                         <TextBox Text="{Binding CloudLink.PairingCode, Mode=OneWay}"
+                                                                 AutomationProperties.AutomationId="CloudPairingCodeBox"
+                                                                 AutomationProperties.Name="Mã ghép nối 8 ký tự"
                                                                  IsReadOnly="True" FontFamily="Consolas" FontSize="26"
                                                                  FontWeight="SemiBold" TextAlignment="Center" />
                                                         <TextBlock Text="{Binding CloudLink.PairingCountdown}"
@@ -1704,10 +1811,14 @@
                                             <WrapPanel Margin="0,14,0,0">
                                                 <Button Content="Đồng bộ ngay"
                                                         Style="{StaticResource PrimaryButton}" Margin="0,0,8,0"
+                                                        AutomationProperties.AutomationId="CloudSyncNowButton"
+                                                        AutomationProperties.Name="Đồng bộ ngay với Cloud Relay"
                                                         Command="{Binding CloudLink.SyncNowCommand}"
                                                         IsEnabled="{Binding CloudLink.IsLinked}" />
                                                 <Button Content="Làm mới trạng thái"
                                                         Style="{StaticResource SecondaryButton}"
+                                                        AutomationProperties.AutomationId="CloudRefreshStatusButton"
+                                                        AutomationProperties.Name="Làm mới trạng thái ghép nối cloud"
                                                         Command="{Binding CloudLink.RefreshStatusCommand}"
                                                         IsEnabled="{Binding CloudLink.IsNotBusy}" />
                                             </WrapPanel>
