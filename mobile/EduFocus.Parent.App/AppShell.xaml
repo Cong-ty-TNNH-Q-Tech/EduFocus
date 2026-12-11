@@ -9,22 +9,26 @@
        Shell.TabBarForegroundColor="{AppThemeBinding Light={StaticResource Primary}, Dark=#5EEAD4}"
        Shell.TabBarTitleColor="{AppThemeBinding Light={StaticResource Primary}, Dark=#5EEAD4}"
        Shell.TabBarUnselectedColor="{AppThemeBinding Light=#94A3B8, Dark=#64748B}">
-    <TabBar>
+    <TabBar AutomationId="MainTabBar">
         <ShellContent Title="Tổng quan"
                       Icon="tab_overview.png"
                       Route="overview"
+                      AutomationId="TabOverview"
                       ContentTemplate="{DataTemplate views:OverviewPage}" />
         <ShellContent Title="Báo cáo"
                       Icon="tab_reports.png"
                       Route="reports"
+                      AutomationId="TabReports"
                       ContentTemplate="{DataTemplate views:ReportsPage}" />
         <ShellContent Title="Thông báo"
                       Icon="tab_notifications.png"
                       Route="notifications"
+                      AutomationId="TabNotifications"
                       ContentTemplate="{DataTemplate views:NotificationsPage}" />
         <ShellContent Title="Cài đặt"
                       Icon="tab_settings.png"
                       Route="settings"
+                      AutomationId="TabSettings"
                       ContentTemplate="{DataTemplate views:SettingsPage}" />
     </TabBar>
 

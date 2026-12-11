@@ -9,7 +9,7 @@
              SafeAreaEdges="Container">
     <Grid RowDefinitions="*,Auto">
         <ScrollView>
-            <VerticalStackLayout Padding="24,24,24,16" Spacing="22">
+            <VerticalStackLayout Padding="24,24,24,16" Spacing="22" MaximumWidthRequest="680">
 
                 <Border Style="{StaticResource HeroBorder}" Padding="22">
                     <VerticalStackLayout Spacing="20">
@@ -54,6 +54,7 @@
                                    FontSize="27"
                                    FontAttributes="Bold"
                                    LineHeight="1.18"
+                                   SemanticProperties.HeadingLevel="Level1"
                                    TextColor="White" />
                             <Label Text="Theo dõi báo cáo tổng hợp và nhận cảnh báo quan trọng ngay trên điện thoại — riêng tư, gọn nhẹ và không làm phiền."
                                    FontSize="14"
@@ -156,15 +157,20 @@
             </VerticalStackLayout>
         </ScrollView>
 
-        <VerticalStackLayout Grid.Row="1" Padding="24,10,24,18" Spacing="8">
+        <VerticalStackLayout Grid.Row="1" Padding="24,10,24,18" Spacing="8" MaximumWidthRequest="680">
             <Button Text="Ghép nối với máy tính"
                     Clicked="OnPairClicked"
-                    Style="{StaticResource PrimaryButton}" />
+                    Style="{StaticResource PrimaryButton}"
+                    AutomationId="WelcomePairButton"
+                    SemanticProperties.Description="Mở màn hình ghép nối điện thoại với máy tính" />
             <Label Text="Chính sách quyền riêng tư"
                    FontSize="12.5"
                    FontAttributes="Bold"
                    TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark=#5EEAD4}"
                    HorizontalOptions="Center"
+                   AutomationId="WelcomePrivacyLink"
+                   SemanticProperties.Description="Xem chính sách quyền riêng tư của ứng dụng"
+                   SemanticProperties.Hint="Chạm hai lần để mở"
                    Padding="8,6">
                 <Label.GestureRecognizers>
                     <TapGestureRecognizer Tapped="OnPrivacyTapped" />

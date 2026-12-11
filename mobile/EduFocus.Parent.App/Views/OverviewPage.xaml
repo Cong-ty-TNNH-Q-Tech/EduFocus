@@ -11,12 +11,14 @@
     <RefreshView IsRefreshing="{Binding IsRefreshing}"
                  Command="{Binding RefreshCommand}">
         <ScrollView>
-            <VerticalStackLayout Padding="20,18,20,28" Spacing="16">
+            <VerticalStackLayout Padding="20,18,20,28" Spacing="16" MaximumWidthRequest="680">
 
                 <Grid ColumnDefinitions="*,Auto">
                     <VerticalStackLayout Spacing="2">
                         <Label Text="{Binding GreetingText}" Style="{StaticResource EyebrowLabel}" />
-                        <Label Text="Tổng quan hôm nay" Style="{StaticResource PageTitleLabel}" />
+                        <Label Text="Tổng quan hôm nay"
+                               Style="{StaticResource PageTitleLabel}"
+                               SemanticProperties.HeadingLevel="Level1" />
                         <Label Text="{Binding TodayText}" Style="{StaticResource CaptionLabel}"
                                Margin="0,3,0,0" />
                     </VerticalStackLayout>
@@ -78,6 +80,8 @@
                         <Button Text="Thử lại"
                                 Command="{Binding RefreshCommand}"
                                 Style="{StaticResource PrimaryButton}"
+                                AutomationId="OverviewRetryButton"
+                                SemanticProperties.Description="Tải lại tổng quan hôm nay"
                                 HeightRequest="42"
                                 HorizontalOptions="Start"
                                 Padding="18,0" />
@@ -267,8 +271,10 @@
                                        FontSize="10.5"
                                        FontAttributes="Bold"
                                        CharacterSpacing="1.4"
+                                       SemanticProperties.HeadingLevel="Level2"
                                        TextColor="#CCFFFFFF" />
                                 <Label Text="{Binding StudyTimeText}"
+                                       AutomationId="OverviewStudyTimeLabel"
                                        Style="{StaticResource HeroTitleLabel}" />
                             </VerticalStackLayout>
                             <Border Grid.Column="1"

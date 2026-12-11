@@ -81,11 +81,14 @@ public sealed class WeeklyBarChart : GraphicsView
                 canvas.DrawLine(dirtyRect.X, y, dirtyRect.Right, y);
             }
 
+            var labelStride = bars.Count > 14 ? 5 : (bars.Count > 9 ? 2 : 1);
+
             for (var i = 0; i < bars.Count; i++)
             {
                 var bar = bars[i];
                 var slotX = dirtyRect.X + i * slotWidth;
                 var x = slotX + (slotWidth - barWidth) / 2;
+                var showLabel = labelStride == 1 || bar.IsToday || i == 0 || i % labelStride == 0;
 
                 canvas.FillColor = trackColor;
                 canvas.FillRoundedRectangle(x, chartTop, barWidth, chartHeight, 6f);
@@ -98,28 +101,34 @@ public sealed class WeeklyBarChart : GraphicsView
                     canvas.FillColor = bar.IsToday ? todayColor : barColor;
                     canvas.FillRoundedRectangle(x, y, barWidth, height, 6f);
 
-                    canvas.FontColor = bar.IsToday ? todayColor : valueColor;
-                    canvas.FontSize = 9.5f;
-                    canvas.DrawString(
-                        FormatValue(bar.Seconds),
-                        slotX,
-                        y - topPadding,
-                        slotWidth,
-                        topPadding,
-                        HorizontalAlignment.Center,
-                        VerticalAlignment.Bottom);
+                    if (showLabel)
+                    {
+                        canvas.FontColor = bar.IsToday ? todayColor : valueColor;
+                        canvas.FontSize = 9.5f;
+                        canvas.DrawString(
+                            FormatValue(bar.Seconds),
+                            slotX - slotWidth,
+                            y - topPadding,
+                            slotWidth * 3,
+                            topPadding,
+                            HorizontalAlignment.Center,
+                            VerticalAlignment.Bottom);
+                    }
                 }
 
-                canvas.FontColor = bar.IsToday ? todayColor : labelColor;
-                canvas.FontSize = 10f;
-                canvas.DrawString(
-                    bar.Label,
-                    slotX,
-                    dirtyRect.Y + topPadding + chartHeight,
-                    slotWidth,
-                    labelHeight,
-                    HorizontalAlignment.Center,
-                    VerticalAlignment.Center);
+                if (showLabel)
+                {
+                    canvas.FontColor = bar.IsToday ? todayColor : labelColor;
+                    canvas.FontSize = 10f;
+                    canvas.DrawString(
+                        bar.Label,
+                        slotX - slotWidth,
+                        dirtyRect.Y + topPadding + chartHeight,
+                        slotWidth * 3,
+                        labelHeight,
+                        HorizontalAlignment.Center,
+                        VerticalAlignment.Center);
+                }
             }
         }
 

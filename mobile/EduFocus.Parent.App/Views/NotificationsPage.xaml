@@ -11,11 +11,13 @@
     <RefreshView IsRefreshing="{Binding IsRefreshing}"
                  Command="{Binding RefreshCommand}">
         <ScrollView>
-            <VerticalStackLayout Padding="20,18,20,28" Spacing="16">
+            <VerticalStackLayout Padding="20,18,20,28" Spacing="16" MaximumWidthRequest="680">
 
                 <VerticalStackLayout Spacing="2">
                     <Label Text="THÔNG BÁO" Style="{StaticResource EyebrowLabel}" />
-                    <Label Text="Trung tâm thông báo" Style="{StaticResource PageTitleLabel}" />
+                    <Label Text="Trung tâm thông báo"
+                           Style="{StaticResource PageTitleLabel}"
+                           SemanticProperties.HeadingLevel="Level1" />
                     <Label Text="Chọn loại cảnh báo bạn muốn nhận và xem lại lịch sử."
                            Style="{StaticResource CaptionLabel}"
                            Margin="0,3,0,0" />
@@ -108,6 +110,8 @@
                                 <Switch Grid.Column="2"
                                         IsToggled="{Binding AttentionAlert}"
                                         IsEnabled="{Binding CanEditPreferences}"
+                                        AutomationId="AttentionAlertSwitch"
+                                        SemanticProperties.Description="Bật hoặc tắt thông báo cảnh báo tập trung"
                                         VerticalOptions="Center" />
                             </Grid>
 
@@ -129,6 +133,8 @@
                                 <Switch Grid.Column="2"
                                         IsToggled="{Binding BlockedAttempt}"
                                         IsEnabled="{Binding CanEditPreferences}"
+                                        AutomationId="BlockedAttemptSwitch"
+                                        SemanticProperties.Description="Bật hoặc tắt thông báo truy cập bị chặn"
                                         VerticalOptions="Center" />
                             </Grid>
 
@@ -150,6 +156,8 @@
                                 <Switch Grid.Column="2"
                                         IsToggled="{Binding DailySummary}"
                                         IsEnabled="{Binding CanEditPreferences}"
+                                        AutomationId="DailySummarySwitch"
+                                        SemanticProperties.Description="Bật hoặc tắt thông báo tổng kết ngày"
                                         VerticalOptions="Center" />
                             </Grid>
 
@@ -171,6 +179,8 @@
                                 <Switch Grid.Column="2"
                                         IsToggled="{Binding ProtectionOff}"
                                         IsEnabled="{Binding CanEditPreferences}"
+                                        AutomationId="ProtectionOffSwitch"
+                                        SemanticProperties.Description="Bật hoặc tắt thông báo khi chế độ bảo vệ tạm tắt"
                                         VerticalOptions="Center" />
                             </Grid>
 
@@ -192,6 +202,8 @@
                                 <Switch Grid.Column="2"
                                         IsToggled="{Binding ActivityAlert}"
                                         IsEnabled="{Binding CanEditPreferences}"
+                                        AutomationId="ActivityAlertSwitch"
+                                        SemanticProperties.Description="Bật hoặc tắt thông báo hoạt động trong phiên học"
                                         VerticalOptions="Center" />
                             </Grid>
 
@@ -213,6 +225,8 @@
                                 <Switch Grid.Column="2"
                                         IsToggled="{Binding SessionActivityReport}"
                                         IsEnabled="{Binding CanEditPreferences}"
+                                        AutomationId="SessionActivityReportSwitch"
+                                        SemanticProperties.Description="Bật hoặc tắt thông báo báo cáo phiên học"
                                         VerticalOptions="Center" />
                             </Grid>
 
@@ -234,6 +248,8 @@
                                 <Switch Grid.Column="2"
                                         IsToggled="{Binding SecurityAlert}"
                                         IsEnabled="{Binding CanEditPreferences}"
+                                        AutomationId="SecurityAlertSwitch"
+                                        SemanticProperties.Description="Bật hoặc tắt thông báo cảnh báo bảo mật"
                                         VerticalOptions="Center" />
                             </Grid>
                         </VerticalStackLayout>
@@ -260,6 +276,8 @@
                                         <Border Style="{StaticResource InputBorder}" Padding="12,0">
                                             <TimePicker Time="{Binding QuietStart, Mode=TwoWay}"
                                                         Format="HH:mm"
+                                                        AutomationId="QuietStartTimePicker"
+                                                        SemanticProperties.Description="Giờ bắt đầu khoảng yên tĩnh"
                                                         IsEnabled="{Binding CanEditPreferences}" />
                                         </Border>
                                     </VerticalStackLayout>
@@ -268,6 +286,8 @@
                                         <Border Style="{StaticResource InputBorder}" Padding="12,0">
                                             <TimePicker Time="{Binding QuietEnd, Mode=TwoWay}"
                                                         Format="HH:mm"
+                                                        AutomationId="QuietEndTimePicker"
+                                                        SemanticProperties.Description="Giờ kết thúc khoảng yên tĩnh"
                                                         IsEnabled="{Binding CanEditPreferences}" />
                                         </Border>
                                     </VerticalStackLayout>
@@ -287,6 +307,8 @@
                                     WidthRequest="112">
                                 <TimePicker Time="{Binding DailySummaryTime, Mode=TwoWay}"
                                             Format="HH:mm"
+                                            AutomationId="DailySummaryTimePicker"
+                                            SemanticProperties.Description="Giờ gửi tổng kết ngày"
                                             IsEnabled="{Binding CanEditPreferences}" />
                             </Border>
                         </Grid>
@@ -294,6 +316,8 @@
                         <Button Text="Lưu tùy chọn"
                                 Command="{Binding SavePreferencesCommand}"
                                 IsEnabled="{Binding CanEditPreferences}"
+                                AutomationId="SaveNotificationPreferencesButton"
+                                SemanticProperties.Description="Lưu tùy chọn thông báo đẩy"
                                 Style="{StaticResource PrimaryButton}" />
 
                         <Label Text="{Binding PreferencesStatus}"
@@ -444,6 +468,8 @@
                 <Button Text="Tải thêm"
                         IsVisible="{Binding CanLoadMore}"
                         Command="{Binding LoadMoreCommand}"
+                        AutomationId="LoadMoreNotificationsButton"
+                        SemanticProperties.Description="Tải thêm lịch sử thông báo cũ hơn"
                         Style="{StaticResource SecondaryButton}" />
 
                 <ActivityIndicator IsRunning="{Binding IsLoadingMore}"

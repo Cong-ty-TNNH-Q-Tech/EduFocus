@@ -8,11 +8,13 @@
              Title="Báo cáo phiên học"
              SafeAreaEdges="Container">
     <ScrollView>
-            <VerticalStackLayout Padding="20,18,20,28" Spacing="16">
+            <VerticalStackLayout Padding="20,18,20,28" Spacing="16" MaximumWidthRequest="680">
 
                 <VerticalStackLayout Spacing="2">
                     <Label Text="BÁO CÁO PHIÊN HỌC" Style="{StaticResource EyebrowLabel}" />
-                    <Label Text="Hoạt động trong phiên" Style="{StaticResource PageTitleLabel}" />
+                    <Label Text="Hoạt động trong phiên"
+                           Style="{StaticResource PageTitleLabel}"
+                           SemanticProperties.HeadingLevel="Level1" />
                     <Label Text="Tên ứng dụng và trang web chỉ hiển thị khi phụ huynh đã bật chia sẻ hoạt động chi tiết."
                            Style="{StaticResource CaptionLabel}"
                            Margin="0,3,0,0" />
@@ -206,6 +208,8 @@
                     <Button Text="Xoá báo cáo này"
                             Style="{StaticResource DangerButton}"
                             IsEnabled="{Binding CanDelete}"
+                            AutomationId="DeleteSessionReportButton"
+                            SemanticProperties.Description="Xoá báo cáo hoạt động của phiên học này khỏi cloud"
                             Clicked="OnDeleteClicked" />
                 </VerticalStackLayout>
 

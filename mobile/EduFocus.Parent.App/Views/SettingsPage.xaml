@@ -9,11 +9,13 @@
              Shell.NavBarIsVisible="False"
              SafeAreaEdges="Container">
     <ScrollView>
-        <VerticalStackLayout Padding="20,18,20,28" Spacing="16">
+        <VerticalStackLayout Padding="20,18,20,28" Spacing="16" MaximumWidthRequest="680">
 
             <VerticalStackLayout Spacing="2">
                 <Label Text="CÀI ĐẶT" Style="{StaticResource EyebrowLabel}" />
-                <Label Text="Cài đặt" Style="{StaticResource PageTitleLabel}" />
+                <Label Text="Cài đặt"
+                       Style="{StaticResource PageTitleLabel}"
+                       SemanticProperties.HeadingLevel="Level1" />
                 <Label Text="Quản lý kết nối, thông báo và thiết bị trong gia đình."
                        Style="{StaticResource CaptionLabel}"
                        Margin="0,3,0,0" />
@@ -76,6 +78,8 @@
                     </VerticalStackLayout>
                     <Button Text="Ghép nối với máy tính"
                             Clicked="OnPairClicked"
+                            AutomationId="SettingsPairButton"
+                            SemanticProperties.Description="Mở màn hình ghép nối với máy tính"
                             Style="{StaticResource PrimaryButton}" />
                 </VerticalStackLayout>
             </Border>
@@ -123,6 +127,8 @@
                         <Button Text="Ghép nối lại"
                                 Clicked="OnPairClicked"
                                 IsEnabled="{Binding IsNotBusy}"
+                                AutomationId="SettingsRepairButton"
+                                SemanticProperties.Description="Ghép nối điện thoại với mã mới từ máy tính"
                                 BackgroundColor="#26FFFFFF"
                                 TextColor="White"
                                 BorderColor="#40FFFFFF"
@@ -135,6 +141,8 @@
                                 Text="Ngắt kết nối"
                                 Clicked="OnUnlinkClicked"
                                 IsEnabled="{Binding IsNotBusy}"
+                                AutomationId="SettingsUnlinkButton"
+                                SemanticProperties.Description="Ngắt kết nối điện thoại khỏi máy tính và thu hồi mã truy cập"
                                 BackgroundColor="Transparent"
                                 TextColor="White"
                                 BorderColor="#4DFFFFFF"
@@ -207,6 +215,8 @@
                     <Button Text="{Binding EnableNotificationsText}"
                             IsVisible="{Binding ShowEnableNotifications}"
                             Clicked="OnEnableNotificationsClicked"
+                            AutomationId="EnablePushNotificationsButton"
+                            SemanticProperties.Description="{Binding EnableNotificationsText}"
                             Style="{StaticResource SecondaryButton}" />
                 </VerticalStackLayout>
             </Border>
@@ -264,6 +274,9 @@
                                                 Text="Thu hồi"
                                                 IsVisible="{Binding CanRevoke}"
                                                 Clicked="OnRevokeDeviceClicked"
+                                                AutomationId="RevokeFamilyDeviceButton"
+                                                SemanticProperties.Description="{Binding Name}"
+                                                SemanticProperties.Hint="Thu hồi quyền truy cập của thiết bị này"
                                                 Style="{StaticResource SmallDangerButton}"
                                                 VerticalOptions="Center" />
                                     </Grid>
@@ -279,7 +292,11 @@
             </Border>
 
             <!-- Privacy -->
-            <Border Style="{StaticResource CardBorder}" Padding="16">
+            <Border Style="{StaticResource CardBorder}"
+                    Padding="16"
+                    AutomationId="SettingsPrivacyCard"
+                    SemanticProperties.Description="Xem chính sách quyền riêng tư"
+                    SemanticProperties.Hint="Chạm hai lần để mở">
                 <Border.GestureRecognizers>
                     <TapGestureRecognizer Tapped="OnPrivacyTapped" />
                 </Border.GestureRecognizers>
@@ -338,6 +355,8 @@
                         <Button Text="Xóa dữ liệu trên cloud"
                                 Clicked="OnDeleteCloudDataClicked"
                                 IsEnabled="{Binding IsNotBusy}"
+                                AutomationId="DeleteCloudDataButton"
+                                SemanticProperties.Description="Xóa vĩnh viễn dữ liệu học tập và liên kết của gia đình trên cloud"
                                 Style="{StaticResource DangerButton}" />
                         <ActivityIndicator IsRunning="{Binding IsDeletingCloudData}"
                                            IsVisible="{Binding IsDeletingCloudData}"

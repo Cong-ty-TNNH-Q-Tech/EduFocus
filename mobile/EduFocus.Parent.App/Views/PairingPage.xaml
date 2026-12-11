@@ -10,16 +10,20 @@
              Shell.NavBarIsVisible="False"
              SafeAreaEdges="Container">
     <ScrollView>
-        <VerticalStackLayout Padding="20,16,20,28" Spacing="16">
+        <VerticalStackLayout Padding="20,16,20,28" Spacing="16" MaximumWidthRequest="680">
 
             <Button Text="← Quay lại"
                     Clicked="OnBackClicked"
                     Style="{StaticResource GhostButton}"
+                    AutomationId="PairingBackButton"
+                    SemanticProperties.Description="Quay lại màn hình trước"
                     HorizontalOptions="Start" />
 
             <VerticalStackLayout Spacing="2">
                 <Label Text="GHÉP NỐI" Style="{StaticResource EyebrowLabel}" />
-                <Label Text="Ghép nối với máy tính" Style="{StaticResource PageTitleLabel}" />
+                <Label Text="Ghép nối với máy tính"
+                       Style="{StaticResource PageTitleLabel}"
+                       SemanticProperties.HeadingLevel="Level1" />
                 <Label Text="Quét mã QR hoặc nhập mã 8 ký tự từ Parent Mode trên máy tính."
                        Style="{StaticResource CaptionLabel}"
                        Margin="0,3,0,0" />
@@ -114,16 +118,22 @@
                             Clicked="OnToggleScannerClicked"
                             IsVisible="{Binding ShowStartScanner}"
                             IsEnabled="{Binding IsNotBusy}"
-                            Style="{StaticResource PrimaryButton}" />
+                            Style="{StaticResource PrimaryButton}"
+                            AutomationId="StartQrScannerButton"
+                            SemanticProperties.Description="Bật camera điện thoại để quét mã QR ghép nối" />
                     <Button Text="Tắt camera"
                             Clicked="OnToggleScannerClicked"
                             IsVisible="{Binding ShowStopScanner}"
-                            Style="{StaticResource SecondaryButton}" />
+                            Style="{StaticResource SecondaryButton}"
+                            AutomationId="StopQrScannerButton"
+                            SemanticProperties.Description="Tắt camera quét mã QR" />
 
                     <Button Text="Mở cài đặt quyền camera"
                             Clicked="OnOpenPermissionSettingsClicked"
                             IsVisible="{Binding CameraPermissionDenied}"
                             Style="{StaticResource GhostButton}"
+                            AutomationId="OpenCameraSettingsButton"
+                            SemanticProperties.Description="Mở cài đặt hệ thống để cấp quyền camera"
                             FontSize="12.5" />
                 </VerticalStackLayout>
             </Border>
@@ -151,6 +161,8 @@
                                    HorizontalTextAlignment="Center"
                                    IsEnabled="{Binding IsNotBusy}"
                                    Style="{StaticResource InputEntry}"
+                                   AutomationId="PairingCodeEntry"
+                                   SemanticProperties.Description="Nhập mã ghép nối gồm 8 ký tự hiển thị trên máy tính"
                                    HeightRequest="52" />
                         </Border>
                         <Label Text="Mã gồm 8 ký tự chữ và số, hiển thị trên màn hình máy tính."
@@ -161,6 +173,8 @@
                             Command="{Binding SubmitCommand}"
                             IsEnabled="{Binding CanSubmit}"
                             Style="{StaticResource PrimaryButton}"
+                            AutomationId="SubmitPairingButton"
+                            SemanticProperties.Description="Gửi mã để hoàn tất ghép nối với máy tính"
                             Margin="0,2,0,0" />
                 </VerticalStackLayout>
             </Border>

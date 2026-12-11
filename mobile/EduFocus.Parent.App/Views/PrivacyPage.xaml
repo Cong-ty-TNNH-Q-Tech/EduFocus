@@ -8,16 +8,20 @@
              Shell.NavBarIsVisible="False"
              SafeAreaEdges="Container">
     <ScrollView>
-        <VerticalStackLayout Padding="20,16,20,28" Spacing="16">
+        <VerticalStackLayout Padding="20,16,20,28" Spacing="16" MaximumWidthRequest="680">
 
             <Button Text="← Quay lại"
                     Clicked="OnBackClicked"
                     Style="{StaticResource GhostButton}"
+                    AutomationId="PrivacyBackButton"
+                    SemanticProperties.Description="Quay lại màn hình trước"
                     HorizontalOptions="Start" />
 
             <VerticalStackLayout Spacing="2">
                 <Label Text="QUYỀN RIÊNG TƯ" Style="{StaticResource EyebrowLabel}" />
-                <Label Text="Riêng tư trên điện thoại" Style="{StaticResource PageTitleLabel}" />
+                <Label Text="Riêng tư trên điện thoại"
+                       Style="{StaticResource PageTitleLabel}"
+                       SemanticProperties.HeadingLevel="Level1" />
             </VerticalStackLayout>
 
             <Border Style="{StaticResource HeroBorder}" Padding="20">
