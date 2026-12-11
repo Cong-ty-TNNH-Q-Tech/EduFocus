@@ -6,6 +6,21 @@ public sealed class CommandWaitRegistry
 {
     private readonly ConcurrentDictionary<Guid, WaitBucket> _buckets = new();
 
+    public int ActiveBucketCount => _buckets.Count;
+
+    public WaitSubscription Subscribe(Guid desktopDeviceId)
+    {
+        var waiter = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        while (true)
+        {
+            var bucket = _buckets.GetOrAdd(desktopDeviceId, static _ => new WaitBucket());
+            if (bucket.TryAdd(waiter))
+            {
+                return new WaitSubscription(this, desktopDeviceId, bucket, waiter);
+            }
+        }
+    }
+
     public async Task<bool> WaitAsync(
         Guid desktopDeviceId,
         TimeSpan timeout,
@@ -16,58 +31,141 @@ public sealed class CommandWaitRegistry
             return false;
         }
 
-        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var bucket = _buckets.GetOrAdd(desktopDeviceId, static _ => new WaitBucket());
-        bucket.Add(tcs);
-
-        try
-        {
-            return await tcs.Task.WaitAsync(timeout, cancellationToken);
-        }
-        catch (TimeoutException)
-        {
-            return false;
-        }
-        finally
-        {
-            bucket.Remove(tcs);
-        }
+        using var subscription = Subscribe(desktopDeviceId);
+        return await subscription.WaitAsync(timeout, cancellationToken);
     }
 
     public void Notify(Guid desktopDeviceId)
     {
         if (_buckets.TryGetValue(desktopDeviceId, out var bucket))
         {
-            bucket.SignalAll();
+            bucket.SignalAll(result: true);
         }
     }
 
-    private sealed class WaitBucket
+    public void RemoveDevice(Guid desktopDeviceId)
     {
-        private readonly object _gate = new();
-        private readonly List<TaskCompletionSource<bool>> _waiters = [];
-
-        public void Add(TaskCompletionSource<bool> waiter)
+        if (_buckets.TryRemove(desktopDeviceId, out var bucket))
         {
-            lock (_gate)
+            bucket.CloseAndSignalAll(result: false);
+        }
+    }
+
+    private void Unsubscribe(Guid desktopDeviceId, WaitBucket bucket, TaskCompletionSource<bool> waiter)
+    {
+        if (bucket.RemoveAndTryCloseIfEmpty(waiter))
+        {
+            ((ICollection<KeyValuePair<Guid, WaitBucket>>)_buckets)
+                .Remove(KeyValuePair.Create(desktopDeviceId, bucket));
+        }
+    }
+
+    public sealed class WaitSubscription : IDisposable
+    {
+        private readonly CommandWaitRegistry _owner;
+        private readonly Guid _desktopDeviceId;
+        private readonly WaitBucket _bucket;
+        private readonly TaskCompletionSource<bool> _waiter;
+        private int _disposed;
+
+        internal WaitSubscription(
+            CommandWaitRegistry owner,
+            Guid desktopDeviceId,
+            WaitBucket bucket,
+            TaskCompletionSource<bool> waiter)
+        {
+            _owner = owner;
+            _desktopDeviceId = desktopDeviceId;
+            _bucket = bucket;
+            _waiter = waiter;
+        }
+
+        public async Task<bool> WaitAsync(TimeSpan timeout, CancellationToken cancellationToken)
+        {
+            if (timeout <= TimeSpan.Zero)
             {
-                _waiters.Add(waiter);
+                return _waiter.Task.IsCompletedSuccessfully && _waiter.Task.Result;
+            }
+
+            try
+            {
+                return await _waiter.Task.WaitAsync(timeout, cancellationToken);
+            }
+            catch (TimeoutException)
+            {
+                return false;
             }
         }
 
-        public void Remove(TaskCompletionSource<bool> waiter)
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+            {
+                _owner.Unsubscribe(_desktopDeviceId, _bucket, _waiter);
+            }
+        }
+    }
+
+    internal sealed class WaitBucket
+    {
+        private readonly object _gate = new();
+        private readonly List<TaskCompletionSource<bool>> _waiters = [];
+        private bool _closed;
+
+        public bool TryAdd(TaskCompletionSource<bool> waiter)
+        {
+            lock (_gate)
+            {
+                if (_closed)
+                {
+                    return false;
+                }
+
+                _waiters.Add(waiter);
+                return true;
+            }
+        }
+
+        public bool RemoveAndTryCloseIfEmpty(TaskCompletionSource<bool> waiter)
         {
             lock (_gate)
             {
                 _waiters.Remove(waiter);
+                if (_waiters.Count == 0 && !_closed)
+                {
+                    _closed = true;
+                    return true;
+                }
+
+                return false;
             }
         }
 
-        public void SignalAll()
+        public void SignalAll(bool result)
         {
             TaskCompletionSource<bool>[] snapshot;
             lock (_gate)
             {
+                if (_waiters.Count == 0)
+                {
+                    return;
+                }
+
+                snapshot = [.. _waiters];
+            }
+
+            foreach (var waiter in snapshot)
+            {
+                waiter.TrySetResult(result);
+            }
+        }
+
+        public void CloseAndSignalAll(bool result)
+        {
+            TaskCompletionSource<bool>[] snapshot;
+            lock (_gate)
+            {
+                _closed = true;
                 if (_waiters.Count == 0)
                 {
                     return;
@@ -79,7 +177,7 @@ public sealed class CommandWaitRegistry
 
             foreach (var waiter in snapshot)
             {
-                waiter.TrySetResult(true);
+                waiter.TrySetResult(result);
             }
         }
     }

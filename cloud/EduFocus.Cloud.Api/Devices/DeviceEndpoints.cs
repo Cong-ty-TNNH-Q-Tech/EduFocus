@@ -1,4 +1,5 @@
 using EduFocus.Cloud.Api.Auth;
+using EduFocus.Cloud.Api.Commands;
 using EduFocus.Cloud.Api.Common;
 using EduFocus.Cloud.Api.Push;
 using EduFocus.Cloud.Api.RateLimiting;
@@ -121,12 +122,14 @@ public static class DeviceEndpoints
     private static Task<IResult> RevokeSelfAsync(
         CloudDbContext db,
         PushStreamRegistry streams,
+        CommandWaitRegistry commandWaits,
         HttpContext httpContext,
         CancellationToken cancellationToken) =>
         RevokeDeviceAsync(
             httpContext.User.DeviceId(),
             db,
             streams,
+            commandWaits,
             httpContext,
             cancellationToken);
 
@@ -134,6 +137,7 @@ public static class DeviceEndpoints
         Guid deviceId,
         CloudDbContext db,
         PushStreamRegistry streams,
+        CommandWaitRegistry commandWaits,
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
@@ -194,6 +198,7 @@ public static class DeviceEndpoints
         }
 
         streams.Disconnect(target.Id);
+        commandWaits.RemoveDevice(target.Id);
         return Results.Ok(new OperationResponse(true));
     }
 }

@@ -21,13 +21,13 @@ public static class PushEndpoints
     public static IEndpointRouteBuilder MapPushEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapPost("/push/registrations", RegisterAsync)
-            .RequireAuthorization()
+            .RequireAuthorization(AuthorizationPolicies.Read)
             .RequireRateLimiting(RateLimitPolicies.Token);
         endpoints.MapGet("/push/config", GetConfig)
             .RequireAuthorization(AuthorizationPolicies.Read)
             .RequireRateLimiting(RateLimitPolicies.Token);
         endpoints.MapGet("/push/stream", StreamAsync)
-            .RequireAuthorization()
+            .RequireAuthorization(AuthorizationPolicies.Read)
             .RequireRateLimiting(RateLimitPolicies.Token);
 
         return endpoints;

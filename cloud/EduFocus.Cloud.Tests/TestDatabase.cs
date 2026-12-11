@@ -9,14 +9,33 @@ internal static class TestDatabase
 {
     public const string EnvironmentVariable = "EDUFOCUS_CLOUD_TEST_DB";
     private const int MaxDeleteAttempts = 8;
+    private static readonly bool OwnsDatabaseFile;
 
-    public static string ConnectionString { get; } = CreateConnectionString();
+    public static string ConnectionString { get; }
+
+    static TestDatabase()
+    {
+        var existing = Environment.GetEnvironmentVariable(EnvironmentVariable);
+        if (!string.IsNullOrWhiteSpace(existing))
+        {
+            ConnectionString = EnsureNonPooled(existing);
+            OwnsDatabaseFile = false;
+        }
+        else
+        {
+            ConnectionString = CreateConnectionString();
+            OwnsDatabaseFile = true;
+        }
+    }
 
     [ModuleInitializer]
     public static void Initialize()
     {
         Environment.SetEnvironmentVariable(EnvironmentVariable, ConnectionString);
-        AppDomain.CurrentDomain.ProcessExit += (_, _) => DeleteFiles();
+        if (OwnsDatabaseFile)
+        {
+            AppDomain.CurrentDomain.ProcessExit += (_, _) => DeleteFiles();
+        }
     }
 
     public static CloudDbContext CreateContext(string? connectionString = null) =>

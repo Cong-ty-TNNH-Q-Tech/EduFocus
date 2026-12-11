@@ -1,9 +1,11 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using EduFocus.Cloud.Api.Auth;
 using EduFocus.Cloud.Api.Common;
 using EduFocus.Cloud.Api.Options;
 using EduFocus.Cloud.Api.RateLimiting;
+using EduFocus.Cloud.Contracts.Json;
 using EduFocus.Cloud.Contracts.Pairing;
 using EduFocus.Cloud.Data;
 using EduFocus.Cloud.Data.Entities;
@@ -38,11 +40,35 @@ public static class PairingEndpoints
     }
 
     private static async Task<IResult> CreateSessionAsync(
-        CreatePairingSessionRequest request,
+        HttpContext httpContext,
         CloudDbContext db,
         IOptions<CloudApiOptions> apiOptions,
         CancellationToken cancellationToken)
     {
+        if (!httpContext.Request.HasJsonContentType())
+        {
+            return ApiResults.Error(
+                StatusCodes.Status415UnsupportedMediaType,
+                "unsupported_media_type",
+                "Định dạng nội dung không được hỗ trợ.");
+        }
+
+        CreatePairingSessionRequest? request;
+        try
+        {
+            request = await httpContext.Request.ReadFromJsonAsync<CreatePairingSessionRequest>(
+                ApiJson.Options, cancellationToken);
+        }
+        catch (Exception exception) when (exception is JsonException or BadHttpRequestException)
+        {
+            return ApiResults.InvalidRequest("Body không đúng định dạng JSON.");
+        }
+
+        if (request is null)
+        {
+            return ApiResults.InvalidRequest("Body không đúng định dạng JSON.");
+        }
+
         var desktopName = request.DesktopName?.Trim();
         if (string.IsNullOrWhiteSpace(desktopName) || desktopName.Length > 128)
         {
@@ -149,10 +175,34 @@ public static class PairingEndpoints
     }
 
     private static async Task<IResult> ClaimAsync(
-        ClaimPairingRequest request,
+        HttpContext httpContext,
         CloudDbContext db,
         CancellationToken cancellationToken)
     {
+        if (!httpContext.Request.HasJsonContentType())
+        {
+            return ApiResults.Error(
+                StatusCodes.Status415UnsupportedMediaType,
+                "unsupported_media_type",
+                "Định dạng nội dung không được hỗ trợ.");
+        }
+
+        ClaimPairingRequest? request;
+        try
+        {
+            request = await httpContext.Request.ReadFromJsonAsync<ClaimPairingRequest>(
+                ApiJson.Options, cancellationToken);
+        }
+        catch (Exception exception) when (exception is JsonException or BadHttpRequestException)
+        {
+            return ApiResults.InvalidRequest("Body không đúng định dạng JSON.");
+        }
+
+        if (request is null)
+        {
+            return ApiResults.InvalidRequest("Body không đúng định dạng JSON.");
+        }
+
         if (!PairingCode.TryNormalize(request.Code, out var normalizedCode))
         {
             return ApiResults.PairingUnavailable();

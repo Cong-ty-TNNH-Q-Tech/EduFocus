@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using EduFocus.Cloud.Api.Commands;
 using EduFocus.Cloud.Api.Jobs;
 using EduFocus.Cloud.Api.Options;
 using EduFocus.Cloud.Api.Push;
@@ -561,6 +562,38 @@ public sealed class RemoteCommandAndStateTests
             var expired = await maintenanceDb.Commands.AsNoTracking().SingleAsync(c => c.Id == overdueCommandId);
             Assert.Equal(EntityCommandStatus.Expired, expired.Status);
             Assert.Equal("expired", expired.ResultCode);
+        }
+    }
+
+    [Fact]
+    public async Task CommandWaitRegistry_pre_subscription_prevents_lost_wakeup_and_prunes_empty_buckets()
+    {
+        var registry = new CommandWaitRegistry();
+        var deviceA = Guid.NewGuid();
+        var deviceB = Guid.NewGuid();
+
+        // Simulate Notify firing right between TryDeliverNextAsync() returning null and WaitAsync() starting.
+        using (var subscription = registry.Subscribe(deviceA))
+        {
+            Assert.Equal(1, registry.ActiveBucketCount);
+            registry.Notify(deviceA);
+
+            var signaled = await subscription.WaitAsync(TimeSpan.FromSeconds(2), CancellationToken.None);
+            Assert.True(signaled);
+        }
+
+        // Disposing the last waiter prunes the device bucket so _buckets never grows unboundedly.
+        Assert.Equal(0, registry.ActiveBucketCount);
+
+        // Revoking/removing a device wakes active waiters with false and deletes its bucket.
+        using (var revokedSub = registry.Subscribe(deviceB))
+        {
+            Assert.Equal(1, registry.ActiveBucketCount);
+            var waitTask = revokedSub.WaitAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
+            registry.RemoveDevice(deviceB);
+
+            Assert.False(await waitTask);
+            Assert.Equal(0, registry.ActiveBucketCount);
         }
     }
 

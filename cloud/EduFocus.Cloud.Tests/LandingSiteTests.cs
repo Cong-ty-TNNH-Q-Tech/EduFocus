@@ -11,7 +11,7 @@ public sealed class LandingSiteTests
     private static readonly string SiteRoot = Path.Combine(LandingRoot, "site");
 
     [Fact]
-    public void Landing_site_contains_required_static_files_and_valid_1200x630_og_png()
+    public void Landing_site_contains_required_static_files_manifests_and_valid_1200x630_og_png()
     {
         var requiredFiles = new[]
         {
@@ -22,6 +22,7 @@ public sealed class LandingSiteTests
             Path.Combine("assets", "favicon.svg"),
             Path.Combine("assets", "og-card.png"),
             "site.webmanifest",
+            Path.Combine("en", "site.webmanifest"),
             "robots.txt",
             "sitemap.xml",
         };
@@ -31,6 +32,21 @@ public sealed class LandingSiteTests
             var fullPath = Path.Combine(SiteRoot, relative);
             Assert.True(File.Exists(fullPath), $"Expected static landing asset '{relative}' at '{fullPath}'.");
         }
+
+        using (var viManifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(SiteRoot, "site.webmanifest"))))
+        {
+            Assert.Equal("vi", viManifest.RootElement.GetProperty("lang").GetString());
+            Assert.Equal("/", viManifest.RootElement.GetProperty("start_url").GetString());
+        }
+
+        using (var enManifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(SiteRoot, "en", "site.webmanifest"))))
+        {
+            Assert.Equal("en", enManifest.RootElement.GetProperty("lang").GetString());
+            Assert.Equal("/en/", enManifest.RootElement.GetProperty("start_url").GetString());
+        }
+
+        var css = File.ReadAllText(Path.Combine(SiteRoot, "assets", "styles.css"));
+        Assert.Contains("scroll-padding-top:", css, StringComparison.Ordinal);
 
         var pngBytes = File.ReadAllBytes(Path.Combine(SiteRoot, "assets", "og-card.png"));
         Assert.True(pngBytes.Length > 1024, "OG image PNG should not be empty.");
@@ -43,11 +59,12 @@ public sealed class LandingSiteTests
     }
 
     [Theory]
-    [InlineData("index.html", "vi")]
-    [InlineData("en/index.html", "en")]
-    public void Landing_html_has_seo_metadata_valid_json_ld_a11y_landmarks_and_zero_third_party_trackers(
+    [InlineData("index.html", "vi", "/site.webmanifest")]
+    [InlineData("en/index.html", "en", "/en/site.webmanifest")]
+    public void Landing_html_has_seo_metadata_valid_json_ld_strict_csp_compliance_and_zero_trackers(
         string relativeHtmlPath,
-        string expectedLang)
+        string expectedLang,
+        string expectedManifestHref)
     {
         var htmlPath = Path.Combine(SiteRoot, relativeHtmlPath.Replace('/', Path.DirectorySeparatorChar));
         Assert.True(File.Exists(htmlPath), $"Missing HTML file: {htmlPath}");
@@ -56,6 +73,12 @@ public sealed class LandingSiteTests
         Assert.Contains($"<html lang=\"{expectedLang}\"", html, StringComparison.Ordinal);
         Assert.Contains("href=\"#main-content\"", html, StringComparison.Ordinal);
         Assert.Contains("id=\"main-content\"", html, StringComparison.Ordinal);
+        Assert.Contains($"rel=\"manifest\" href=\"{expectedManifestHref}\"", html, StringComparison.Ordinal);
+
+        // Strict CSP (style-src 'self'; script-src 'self'): zero inline style="" attributes or executable inline scripts.
+        Assert.DoesNotMatch("\\sstyle\\s*=", html);
+        Assert.Contains("/assets/styles.css?v=", html, StringComparison.Ordinal);
+        Assert.Contains("/assets/app.js?v=", html, StringComparison.Ordinal);
 
         var h1Matches = Regex.Matches(html, "<h1\\b", RegexOptions.IgnoreCase);
         Assert.Single(h1Matches);
@@ -119,30 +142,52 @@ public sealed class LandingSiteTests
     }
 
     [Fact]
-    public void Docker_compose_caddy_nginx_and_docs_integrate_landing_service_cleanly()
+    public void Docker_compose_caddy_nginx_and_entrypoint_are_hardened()
     {
         var compose = File.ReadAllText(Path.Combine(CloudRoot, "docker-compose.yml"));
         Assert.Contains("landing:", compose, StringComparison.Ordinal);
         Assert.Contains("LANDING_PORT:-8081", compose, StringComparison.Ordinal);
-        Assert.Contains("healthcheck:", compose, StringComparison.Ordinal);
+        Assert.Contains("CLOUD_TRUST_FORWARDED_HEADERS:-true", compose, StringComparison.Ordinal);
+        Assert.Contains("Jobs__CommandDays:", compose, StringComparison.Ordinal);
+        Assert.Contains("RateLimiting__CommandCreatePerHour:", compose, StringComparison.Ordinal);
+        Assert.Contains("Push__MaxWebSocketConnectionsPerFamily:", compose, StringComparison.Ordinal);
+        Assert.Contains("Push__WebSocketIdleTimeoutSeconds:", compose, StringComparison.Ordinal);
+        Assert.DoesNotContain("container_name:", compose, StringComparison.Ordinal);
 
         var caddyfile = File.ReadAllText(Path.Combine(CloudRoot, "Caddyfile"));
+        Assert.Contains("Strict-Transport-Security", caddyfile, StringComparison.Ordinal);
         Assert.Contains("/v1/*", caddyfile, StringComparison.Ordinal);
         Assert.Contains("/healthz", caddyfile, StringComparison.Ordinal);
         Assert.Contains("api:8080", caddyfile, StringComparison.Ordinal);
         Assert.Contains("landing:8080", caddyfile, StringComparison.Ordinal);
 
         var nginxConf = File.ReadAllText(Path.Combine(LandingRoot, "nginx.conf"));
+        Assert.Contains("root /tmp/site;", nginxConf, StringComparison.Ordinal);
+        Assert.Contains("absolute_redirect off;", nginxConf, StringComparison.Ordinal);
+        Assert.Contains("port_in_redirect off;", nginxConf, StringComparison.Ordinal);
         Assert.Contains("gzip on;", nginxConf, StringComparison.Ordinal);
-        Assert.Contains("max-age=31536000", nginxConf, StringComparison.Ordinal);
-        Assert.Contains("must-revalidate", nginxConf, StringComparison.Ordinal);
-        Assert.Contains("Content-Security-Policy", nginxConf, StringComparison.Ordinal);
+        Assert.Contains("application/manifest+json", nginxConf, StringComparison.Ordinal);
+        Assert.Contains("add_header Cache-Control \"public, max-age=31536000, immutable\";", nginxConf, StringComparison.Ordinal);
+        Assert.DoesNotContain("max-age=31536000, immutable\" always", nginxConf, StringComparison.Ordinal);
+
+        var locationCount = Regex.Count(nginxConf, "\\blocation\\b");
+        var securityIncludeCount = Regex.Count(nginxConf, "include\\s+/etc/nginx/security-headers\\.conf;");
+        Assert.Equal(locationCount, securityIncludeCount);
+
+        var securityHeaders = File.ReadAllText(Path.Combine(LandingRoot, "security-headers.conf"));
+        Assert.Contains("Content-Security-Policy", securityHeaders, StringComparison.Ordinal);
+        Assert.Contains("style-src 'self'", securityHeaders, StringComparison.Ordinal);
+        Assert.Contains("script-src 'self'", securityHeaders, StringComparison.Ordinal);
+        Assert.DoesNotContain("unsafe-inline", securityHeaders, StringComparison.OrdinalIgnoreCase);
+
+        var entrypoint = File.ReadAllText(Path.Combine(LandingRoot, "docker-entrypoint.sh"));
+        Assert.Contains("EDUFOCUS_CLOUD_PUBLIC_URL", entrypoint, StringComparison.Ordinal);
+        Assert.Contains("/tmp/site", entrypoint, StringComparison.Ordinal);
 
         var envExample = File.ReadAllText(Path.Combine(CloudRoot, ".env.example"));
         Assert.Contains("LANDING_PORT=8081", envExample, StringComparison.Ordinal);
-
-        var cloudReadme = File.ReadAllText(Path.Combine(CloudRoot, "README.md"));
-        Assert.Contains("LANDING_PORT", cloudReadme, StringComparison.Ordinal);
+        Assert.Contains("JOBS_COMMAND_DAYS=30", envExample, StringComparison.Ordinal);
+        Assert.Contains("RATE_LIMIT_COMMAND_CREATE_PER_HOUR=10", envExample, StringComparison.Ordinal);
     }
 
     private static string ResolveCloudDirectory()

@@ -89,6 +89,25 @@ builder.Services.AddAuthorization(options =>
         .RequireClaim(DeviceScopes.ClaimType, DeviceScopes.Control));
 });
 
+builder.Services.AddOptions<RateLimitOptions>()
+    .Bind(builder.Configuration.GetSection(RateLimitOptions.SectionName))
+    .Validate(
+        options => options.PairingCreatePerHour is >= 1 and <= 10_000,
+        "RateLimiting:PairingCreatePerHour must be between 1 and 10000")
+    .Validate(
+        options => options.PairingClaimPerHour is >= 1 and <= 10_000,
+        "RateLimiting:PairingClaimPerHour must be between 1 and 10000")
+    .Validate(
+        options => options.CommandCreatePerHour is >= 1 and <= 10_000,
+        "RateLimiting:CommandCreatePerHour must be between 1 and 10000")
+    .Validate(
+        options => options.RequestsPerMinute is >= 1 and <= 100_000,
+        "RateLimiting:RequestsPerMinute must be between 1 and 100000")
+    .Validate(
+        options => options.SyncRequestsPerMinute is >= 1 and <= 100_000,
+        "RateLimiting:SyncRequestsPerMinute must be between 1 and 100000")
+    .ValidateOnStart();
+
 var rateLimits = builder.Configuration
     .GetSection(RateLimitOptions.SectionName)
     .Get<RateLimitOptions>() ?? new RateLimitOptions();
@@ -120,6 +139,13 @@ builder.Services.AddOptions<PushOptions>()
     .Validate(
         options => options.WebSocketHeartbeatSeconds is >= 5 and <= 120,
         "Push:WebSocketHeartbeatSeconds must be between 5 and 120")
+    .Validate(
+        options => options.MaxWebSocketConnectionsPerFamily is >= 1 and <= 64,
+        "Push:MaxWebSocketConnectionsPerFamily must be between 1 and 64")
+    .Validate(
+        options => options.WebSocketIdleTimeoutSeconds > options.WebSocketHeartbeatSeconds
+            && options.WebSocketIdleTimeoutSeconds <= 3600,
+        "Push:WebSocketIdleTimeoutSeconds must be greater than WebSocketHeartbeatSeconds and at most 3600")
     .Validate(
         options => !options.Enabled
             || PushEndpointValidator.IsValidVapidPublicKey(options.VapidPublicKey),
@@ -179,9 +205,6 @@ builder.Services.AddScoped<CloudMaintenanceService>();
 builder.Services.AddHostedService<CloudMaintenanceWorker>();
 builder.Services.AddOptions<CloudApiOptions>()
     .Bind(builder.Configuration.GetSection(CloudApiOptions.SectionName))
-    .Validate(
-        options => Uri.TryCreate(options.PublicBaseUrl, UriKind.Absolute, out _),
-        "Cloud:PublicBaseUrl must be an absolute URL")
     .PostConfigure(options =>
     {
         var publicUrl = builder.Configuration["EDUFOCUS_CLOUD_PUBLIC_URL"];
@@ -190,6 +213,12 @@ builder.Services.AddOptions<CloudApiOptions>()
             options.PublicBaseUrl = publicUrl.TrimEnd('/');
         }
     })
+    .Validate(
+        options => IsValidHttpBaseUrl(options.PublicBaseUrl),
+        "Cloud:PublicBaseUrl must be an absolute http:// or https:// URL")
+    .Validate(
+        options => options.ForwardLimit is >= 1 and <= 10,
+        "Cloud:ForwardLimit must be between 1 and 10")
     .ValidateOnStart();
 
 builder.Services.ConfigureHttpJsonOptions(options =>
@@ -233,7 +262,7 @@ var cloudOptions = builder.Configuration
 var forwardedHeaders = new ForwardedHeadersOptions
 {
     ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
-    ForwardLimit = 2,
+    ForwardLimit = Math.Clamp(cloudOptions.ForwardLimit, 1, 10),
 };
 if (cloudOptions.TrustForwardedHeaders)
 {
@@ -327,6 +356,12 @@ v1.MapNotificationEndpoints();
 v1.MapCommandEndpoints();
 v1.MapProtectionEndpoints();
 v1.MapFamilyEndpoints();
+
+static bool IsValidHttpBaseUrl(string? url) =>
+    !string.IsNullOrWhiteSpace(url)
+    && Uri.TryCreate(url, UriKind.Absolute, out var uri)
+    && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp)
+    && !string.IsNullOrWhiteSpace(uri.Host);
 
 static bool IsValidVapidSubject(string? subject) =>
     Uri.TryCreate(subject, UriKind.Absolute, out var uri)

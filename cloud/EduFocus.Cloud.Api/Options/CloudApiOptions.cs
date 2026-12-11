@@ -8,6 +8,8 @@ public sealed class CloudApiOptions
 
     public bool TrustForwardedHeaders { get; set; }
 
+    public int ForwardLimit { get; set; } = 1;
+
     public string[] TrustedProxyNetworks { get; set; } = [];
 
     public string[] TrustedProxies { get; set; } = [];

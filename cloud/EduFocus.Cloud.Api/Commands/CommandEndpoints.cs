@@ -229,6 +229,10 @@ public static class CommandEndpoints
             return ApiResults.NotFound();
         }
 
+        using var waitSubscription = waitSeconds > 0
+            ? waitRegistry.Subscribe(desktopDeviceId)
+            : null;
+
         var delivered = await TryDeliverNextAsync(
             db, familyId, desktopDeviceId, timeProvider.GetUtcNow(), cancellationToken);
         if (delivered is not null)
@@ -236,10 +240,9 @@ public static class CommandEndpoints
             return Results.Ok(delivered);
         }
 
-        if (waitSeconds > 0)
+        if (waitSubscription is not null)
         {
-            var signaled = await waitRegistry.WaitAsync(
-                desktopDeviceId,
+            var signaled = await waitSubscription.WaitAsync(
                 TimeSpan.FromSeconds(waitSeconds),
                 cancellationToken);
             if (signaled)
