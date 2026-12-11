@@ -524,12 +524,20 @@ namespace EduFocus.SqliteDataAccess.Migrations
                     b.Property<string>("ActivitySharingConsentAtUtc")
                         .HasColumnType("TEXT(28)");
 
+                    b.Property<string>("ActivitySharingConsentVersion")
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT(16)");
+
                     b.Property<string>("CloudBaseUrl")
                         .HasMaxLength(512)
                         .HasColumnType("TEXT(512)");
 
                     b.Property<string>("ConsentAcceptedAtUtc")
                         .HasColumnType("TEXT(28)");
+
+                    b.Property<string>("ConsentVersion")
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT(16)");
 
                     b.Property<string>("CreatedAtUtc")
                         .IsRequired()

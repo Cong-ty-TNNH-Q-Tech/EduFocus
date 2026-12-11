@@ -1,5 +1,7 @@
+using System.Text.Json;
 using EduFocus.Domain.Entities;
 using EduFocus.Domain.Enums;
+using EduFocus.Domain.Privacy;
 using EduFocus.Ports.DTOs;
 using EduFocus.Ports.Inbound;
 using EduFocus.Ports.Outbound.Persistence;
@@ -67,7 +69,8 @@ public sealed class OnboardingService : IOnboardingUseCase
             AuditEventType.PrivacyConsentRecorded,
             "Parent recorded privacy consent and confirmed the student was informed.",
             now,
-            cancellationToken);
+            cancellationToken,
+            new { version = PrivacyNoticeVersion.Current });
     }
 
     public async Task SavePreferencesAsync(
@@ -165,14 +168,16 @@ public sealed class OnboardingService : IOnboardingUseCase
         AuditEventType eventType,
         string description,
         DateTime now,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        object? metadata = null)
     {
+        var metadataJson = metadata is null ? null : JsonSerializer.Serialize(metadata);
         var auditLog = AuditLog.Record(
             AuditActor.Parent,
             eventType,
             description,
             now,
-            metadataJson: null,
+            metadataJson,
             _correlation.Current);
 
         await _auditLogs.AddAsync(auditLog, cancellationToken);

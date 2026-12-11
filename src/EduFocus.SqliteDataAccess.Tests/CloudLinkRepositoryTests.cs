@@ -1,4 +1,5 @@
 using EduFocus.Domain.Entities;
+using EduFocus.Domain.Privacy;
 using EduFocus.SqliteDataAccess.Persistence;
 using EduFocus.SqliteDataAccess.Repositories;
 using EduFocus.SqliteDataAccess.Tests.TestSupport;
@@ -47,6 +48,7 @@ public sealed class CloudLinkRepositoryTests
         stored!.IsEnabled.Should().BeTrue();
         stored.HasConsent.Should().BeTrue();
         stored.ConsentAcceptedAtUtc.Should().Be(Now);
+        stored.ConsentVersion.Should().Be(PrivacyNoticeVersion.Current);
         stored.CloudBaseUrl.Should().Be(CloudBaseUrl);
         stored.PairingSessionId.Should().Be(SessionId);
         stored.PairingCode.Should().Be("ABCD2345");
@@ -84,6 +86,7 @@ public sealed class CloudLinkRepositoryTests
         stored.PairingCode.Should().BeNull();
         stored.HasActivitySharingConsent.Should().BeTrue();
         stored.ActivitySharingConsentAtUtc.Should().Be(Now.AddSeconds(20));
+        stored.ActivitySharingConsentVersion.Should().Be(PrivacyNoticeVersion.Current);
     }
 
     [Fact]

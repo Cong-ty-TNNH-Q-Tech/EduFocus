@@ -1,4 +1,5 @@
 using EduFocus.Domain.Entities;
+using EduFocus.Domain.Privacy;
 using FluentAssertions;
 
 namespace EduFocus.Domain.Tests.Domain;
@@ -22,8 +23,10 @@ public sealed class CloudLinkTests
         link.DesktopToken.Should().BeNull();
         link.CloudBaseUrl.Should().BeNull();
         link.ConsentAcceptedAtUtc.Should().BeNull();
+        link.ConsentVersion.Should().BeNull();
         link.HasActivitySharingConsent.Should().BeFalse();
         link.ActivitySharingConsentAtUtc.Should().BeNull();
+        link.ActivitySharingConsentVersion.Should().BeNull();
         link.CreatedAtUtc.Should().Be(Now);
         link.UpdatedAtUtc.Should().Be(Now);
     }
@@ -49,16 +52,19 @@ public sealed class CloudLinkTests
 
         link.RevokeActivitySharingConsent(Now.AddMinutes(1));
         link.HasActivitySharingConsent.Should().BeFalse();
+        link.ActivitySharingConsentVersion.Should().BeNull();
 
-        link.RecordActivitySharingConsent(Now.AddMinutes(2));
+        link.RecordActivitySharingConsent(Now.AddMinutes(2), PrivacyNoticeVersion.Current);
 
         link.HasActivitySharingConsent.Should().BeTrue();
         link.ActivitySharingConsentAtUtc.Should().Be(Now.AddMinutes(2));
+        link.ActivitySharingConsentVersion.Should().Be(PrivacyNoticeVersion.Current);
 
         link.RevokeActivitySharingConsent(Now.AddMinutes(3));
 
         link.HasActivitySharingConsent.Should().BeFalse();
         link.ActivitySharingConsentAtUtc.Should().BeNull();
+        link.ActivitySharingConsentVersion.Should().BeNull();
     }
 
     [Fact]
@@ -153,8 +159,10 @@ public sealed class CloudLinkTests
         link.LastSyncAtUtc.Should().BeNull();
         link.HasConsent.Should().BeTrue();
         link.ConsentAcceptedAtUtc.Should().Be(Now);
+        link.ConsentVersion.Should().Be(PrivacyNoticeVersion.Current);
         link.HasActivitySharingConsent.Should().BeFalse();
         link.ActivitySharingConsentAtUtc.Should().BeNull();
+        link.ActivitySharingConsentVersion.Should().BeNull();
     }
 
     [Fact]
@@ -170,8 +178,10 @@ public sealed class CloudLinkTests
 
         link.HasConsent.Should().BeFalse();
         link.ConsentAcceptedAtUtc.Should().BeNull();
+        link.ConsentVersion.Should().BeNull();
         link.HasActivitySharingConsent.Should().BeFalse();
         link.ActivitySharingConsentAtUtc.Should().BeNull();
+        link.ActivitySharingConsentVersion.Should().BeNull();
     }
 
     [Fact]

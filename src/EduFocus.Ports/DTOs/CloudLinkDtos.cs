@@ -43,4 +43,6 @@ public sealed record CloudLinkStatusSnapshot(
     int PendingSyncEvents,
     bool RemoteStatusChecked,
     bool HasActivitySharingConsent = false,
-    DateTime? ActivitySharingConsentAtUtc = null);
+    DateTime? ActivitySharingConsentAtUtc = null,
+    string? ConsentVersion = null,
+    string? ActivitySharingConsentVersion = null);

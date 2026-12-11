@@ -37,7 +37,8 @@ public sealed class OnboardingServiceTests
         settings.PrivacyAcceptedAtUtc.Should().Be(AuthHarness.Start.UtcDateTime);
         settings.GuardianAcknowledgedAtUtc.Should().Be(AuthHarness.Start.UtcDateTime);
         harness.Auth.Audits.Entries.Should()
-            .ContainSingle(x => x.EventType == AuditEventType.PrivacyConsentRecorded);
+            .ContainSingle(x => x.EventType == AuditEventType.PrivacyConsentRecorded)
+            .Which.MetadataJson.Should().Contain("\"version\":\"2.4\"");
     }
 
     [Fact]

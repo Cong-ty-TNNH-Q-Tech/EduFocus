@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using EduFocus.Domain.Entities;
 using EduFocus.Domain.Enums;
+using EduFocus.Domain.Privacy;
 using EduFocus.Ports.DTOs;
 using EduFocus.Ports.Inbound;
 using EduFocus.Ports.Outbound.Cloud;
@@ -17,8 +18,8 @@ namespace EduFocus.UseCases.Cloud;
 /// </summary>
 public sealed class CloudLinkService : ICloudLinkUseCase
 {
-    public const string ConsentVersion = "2.0";
-    public const string ActivitySharingConsentVersion = "1.0";
+    public const string ConsentVersion = PrivacyNoticeVersion.Current;
+    public const string ActivitySharingConsentVersion = PrivacyNoticeVersion.Current;
 
     private const string CloudDataDeletionConfirmation = "XÓA";
 
@@ -125,12 +126,12 @@ public sealed class CloudLinkService : ICloudLinkUseCase
         if (link is null)
         {
             link = CloudLink.CreateDefault(now);
-            link.RecordConsent(now);
+            link.RecordConsent(now, ConsentVersion);
             await _links.AddAsync(link, cancellationToken).ConfigureAwait(false);
         }
         else
         {
-            link.RecordConsent(now);
+            link.RecordConsent(now, ConsentVersion);
             await _links.UpdateAsync(link, cancellationToken).ConfigureAwait(false);
         }
 
@@ -291,7 +292,7 @@ public sealed class CloudLinkService : ICloudLinkUseCase
 
         var now = UtcNow(link);
         if (enabled)
-            link.RecordActivitySharingConsent(now);
+            link.RecordActivitySharingConsent(now, ActivitySharingConsentVersion);
         else
             link.RevokeActivitySharingConsent(now);
 
@@ -438,7 +439,12 @@ public sealed class CloudLinkService : ICloudLinkUseCase
                             "Máy chủ cloud trả về liên kết không hợp lệ.");
                     }
 
-                    link.CompletePairing(familyId, deviceId, status.ClaimedAtUtc ?? remote.LinkedAtUtc ?? now, now);
+                    link.CompletePairing(
+                        familyId,
+                        deviceId,
+                        status.ClaimedAtUtc ?? remote.LinkedAtUtc ?? now,
+                        now,
+                        ActivitySharingConsentVersion);
                     if (remote.LastSyncAtUtc is { } firstSync)
                         link.RecordSync(firstSync, now);
 
@@ -452,7 +458,11 @@ public sealed class CloudLinkService : ICloudLinkUseCase
                             new
                             {
                                 mobileDeviceName = status.MobileDeviceName,
+                                consentVersion = link.ConsentVersion ?? ConsentVersion,
                                 activitySharingEnabled = link.HasActivitySharingConsent,
+                                activitySharingConsentVersion = link.HasActivitySharingConsent
+                                    ? link.ActivitySharingConsentVersion ?? ActivitySharingConsentVersion
+                                    : null,
                             },
                             cancellationToken)
                         .ConfigureAwait(false);
@@ -535,7 +545,9 @@ public sealed class CloudLinkService : ICloudLinkUseCase
             pendingSyncEvents,
             remoteChecked,
             link.HasActivitySharingConsent,
-            link.ActivitySharingConsentAtUtc);
+            link.ActivitySharingConsentAtUtc,
+            link.ConsentVersion,
+            link.ActivitySharingConsentVersion);
     }
 
     private static CloudLinkStatusSnapshot EmptySnapshot() =>

@@ -16,13 +16,16 @@ public sealed class CloudLink
     public const int MaxPairingCodeLength = 32;
     public const int MaxTokenLength = 256;
     public const int MaxErrorLength = 512;
+    public const int MaxConsentVersionLength = PrivacyNoticeVersion.MaxLength;
 
     private CloudLink(CloudLinkId id, DateTime createdAtUtc)
     {
         Id = id;
         IsEnabled = false;
         ConsentAcceptedAtUtc = null;
+        ConsentVersion = null;
         ActivitySharingConsentAtUtc = null;
+        ActivitySharingConsentVersion = null;
         CloudBaseUrl = null;
         PairingSessionId = null;
         PairingCode = null;
@@ -43,6 +46,8 @@ public sealed class CloudLink
 
     public DateTime? ConsentAcceptedAtUtc { get; private set; }
 
+    public string? ConsentVersion { get; private set; }
+
     /// <summary>
     /// Controls sending foreground app/website names to the relay. It is
     /// enabled by default when pairing completes so new links share activity
@@ -50,6 +55,8 @@ public sealed class CloudLink
     /// aggregate cloud consent so summaries can continue without details.
     /// </summary>
     public DateTime? ActivitySharingConsentAtUtc { get; private set; }
+
+    public string? ActivitySharingConsentVersion { get; private set; }
 
     public string? CloudBaseUrl { get; private set; }
 
@@ -98,10 +105,12 @@ public sealed class CloudLink
         && PairingExpiresAtUtc is { } expiresAt
         && expiresAt > nowUtc;
 
-    public void RecordConsent(DateTime nowUtc)
+    public void RecordConsent(DateTime nowUtc, string consentVersion = PrivacyNoticeVersion.Current)
     {
         Guard.Utc(nowUtc, nameof(nowUtc));
+        var normalizedVersion = NormalizeConsentVersion(consentVersion, nameof(consentVersion));
         ConsentAcceptedAtUtc = nowUtc;
+        ConsentVersion = normalizedVersion;
         Touch(nowUtc);
     }
 
@@ -113,14 +122,19 @@ public sealed class CloudLink
             throw new InvalidOperationException("Disable the cloud link before revoking consent.");
 
         ConsentAcceptedAtUtc = null;
+        ConsentVersion = null;
         ActivitySharingConsentAtUtc = null;
+        ActivitySharingConsentVersion = null;
         ClearLinkState();
         Touch(nowUtc);
     }
 
-    public void RecordActivitySharingConsent(DateTime nowUtc)
+    public void RecordActivitySharingConsent(
+        DateTime nowUtc,
+        string consentVersion = PrivacyNoticeVersion.Current)
     {
         Guard.Utc(nowUtc, nameof(nowUtc));
+        var normalizedVersion = NormalizeConsentVersion(consentVersion, nameof(consentVersion));
 
         if (!IsLinked)
             throw new InvalidOperationException("Pair the cloud relay before sharing activity details.");
@@ -128,6 +142,7 @@ public sealed class CloudLink
             throw new InvalidOperationException("Cloud consent is required before sharing activity details.");
 
         ActivitySharingConsentAtUtc = nowUtc;
+        ActivitySharingConsentVersion = normalizedVersion;
         Touch(nowUtc);
     }
 
@@ -135,6 +150,7 @@ public sealed class CloudLink
     {
         Guard.Utc(nowUtc, nameof(nowUtc));
         ActivitySharingConsentAtUtc = null;
+        ActivitySharingConsentVersion = null;
         Touch(nowUtc);
     }
 
@@ -178,7 +194,12 @@ public sealed class CloudLink
         Touch(nowUtc);
     }
 
-    public void CompletePairing(Guid familyId, Guid desktopDeviceId, DateTime linkedAtUtc, DateTime nowUtc)
+    public void CompletePairing(
+        Guid familyId,
+        Guid desktopDeviceId,
+        DateTime linkedAtUtc,
+        DateTime nowUtc,
+        string? activitySharingConsentVersion = null)
     {
         Guard.Utc(linkedAtUtc, nameof(linkedAtUtc));
         Guard.Utc(nowUtc, nameof(nowUtc));
@@ -190,10 +211,23 @@ public sealed class CloudLink
         if (!IsEnabled || string.IsNullOrEmpty(DesktopToken))
             throw new InvalidOperationException("Cloud pairing has not been started.");
 
+        var resolvedActivityVersion = string.IsNullOrWhiteSpace(activitySharingConsentVersion)
+            ? ConsentVersion ?? PrivacyNoticeVersion.Current
+            : NormalizeConsentVersion(activitySharingConsentVersion, nameof(activitySharingConsentVersion));
+
         FamilyId = familyId;
         DesktopDeviceId = desktopDeviceId;
         LinkedAtUtc = linkedAtUtc;
-        ActivitySharingConsentAtUtc ??= linkedAtUtc;
+        if (ActivitySharingConsentAtUtc is null)
+        {
+            ActivitySharingConsentAtUtc = linkedAtUtc;
+            ActivitySharingConsentVersion = resolvedActivityVersion;
+        }
+        else
+        {
+            ActivitySharingConsentVersion ??= resolvedActivityVersion;
+        }
+
         PairingSessionId = null;
         PairingCode = null;
         PairingExpiresAtUtc = null;
@@ -233,6 +267,7 @@ public sealed class CloudLink
     private void ClearLinkState()
     {
         ActivitySharingConsentAtUtc = null;
+        ActivitySharingConsentVersion = null;
         PairingSessionId = null;
         PairingCode = null;
         PairingExpiresAtUtc = null;
@@ -242,6 +277,14 @@ public sealed class CloudLink
         LinkedAtUtc = null;
         LastSyncAtUtc = null;
         LastError = null;
+    }
+
+    private static string NormalizeConsentVersion(string value, string paramName)
+    {
+        Guard.NotNullOrWhiteSpace(value, paramName);
+        var trimmed = value.Trim();
+        Guard.MaxLength(trimmed, MaxConsentVersionLength, paramName);
+        return trimmed;
     }
 
     private void Touch(DateTime nowUtc)
