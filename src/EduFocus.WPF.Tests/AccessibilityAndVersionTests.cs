@@ -134,6 +134,31 @@ public sealed class AccessibilityAndVersionTests
         AppVersionInfo.BuildPrivacyNoticeSubtitle(builder).Should().StartWith("EduFocus 2.5.3-rc.2 ·");
     }
 
+    [Fact]
+    public void Wpf_and_Service_projects_and_workflows_support_prerelease_SemVer_without_CS7034()
+    {
+        var wpfDir = ResolveWpfProjectDirectory();
+        var repoRoot = Directory.GetParent(Directory.GetParent(wpfDir)!.FullName)!.FullName;
+
+        foreach (var relativeProj in new[]
+                 {
+                     Path.Combine("src", "EduFocus.WPF", "EduFocus.WPF.csproj"),
+                     Path.Combine("src", "EduFocus.Service", "EduFocus.Service.csproj"),
+                 })
+        {
+            var xml = File.ReadAllText(Path.Combine(repoRoot, relativeProj));
+            xml.Should().NotContain("<AssemblyVersion>$(Version)</AssemblyVersion>");
+            xml.Should().NotContain("<FileVersion>$(Version)</FileVersion>");
+        }
+
+        var releaseWorkflow = File.ReadAllText(Path.Combine(repoRoot, ".github", "workflows", "release.yml"));
+        releaseWorkflow.Should().Contain("-p:AssemblyVersion=\"${{ steps.ver.outputs.numeric }}\"");
+        releaseWorkflow.Should().Contain("-p:FileVersion=\"${{ steps.ver.outputs.numeric }}\"");
+
+        var ciWorkflow = File.ReadAllText(Path.Combine(repoRoot, ".github", "workflows", "ci.yml"));
+        ciWorkflow.Should().Contain("-p:Version=2.7.0-rc.1");
+    }
+
 #if !DEBUG
     [Fact]
     public void Release_build_uses_Release_EduFocus_Cloud_Contracts_assembly()
