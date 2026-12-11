@@ -1,11 +1,14 @@
 using EduFocus.Domain.Entities;
 using EduFocus.Domain.Enums;
 using EduFocus.Infrastructure.ServiceControl;
+using EduFocus.Ports.DTOs;
 using EduFocus.Ports.Inbound;
 using EduFocus.Ports.ServiceControl;
 using EduFocus.Service.Control;
+using EduFocus.Service.Hosting;
 using EduFocus.Service.Runtime;
 using EduFocus.Service.Tests.TestSupport;
+using EduFocus.UseCases.Protection;
 using FluentAssertions;
 
 namespace EduFocus.Service.Tests;
@@ -152,6 +155,75 @@ public sealed class ServiceRuntimeTests
         await harness.Runtime.StopAsync();
     }
 
+    [Fact]
+    public async Task Reconcile_engine_failure_marks_service_unhealthy_audits_and_recovers_on_backoff_retry()
+    {
+        await using var temp = new TempDatabase();
+        await using var harness = new RuntimeHarness(
+            temp,
+            retryBackoffs: [TimeSpan.FromMilliseconds(150)]);
+
+        var attempts = 0;
+        var retryObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        harness.Protection.Handler = cmd =>
+        {
+            if (cmd != "reconcile")
+                return new ProtectionOperationResult(harness.Protection.Status, Changed: true, Warnings: []);
+
+            var currentAttempt = Interlocked.Increment(ref attempts);
+            if (currentAttempt == 1)
+            {
+                var failedStatus = new ProtectionStatus(
+                    IsEnabled: true,
+                    ActiveSessionStartedAtUtc: null,
+                    MonitoringEnabled: true,
+                    IsDegraded: true,
+                    DegradedReason: ProtectionService.EngineApplyWarning);
+                harness.Protection.Status = failedStatus;
+                return new ProtectionOperationResult(
+                    failedStatus,
+                    Changed: false,
+                    Warnings: [ProtectionService.EngineApplyWarning]);
+            }
+
+            var recoveredStatus = new ProtectionStatus(
+                IsEnabled: true,
+                ActiveSessionStartedAtUtc: DateTime.UtcNow,
+                MonitoringEnabled: true,
+                IsDegraded: false,
+                DegradedReason: null);
+            harness.Protection.Status = recoveredStatus;
+            retryObserved.TrySetResult();
+            return new ProtectionOperationResult(recoveredStatus, Changed: true, Warnings: []);
+        };
+
+        await harness.Runtime.StartAsync();
+
+        // Immediately after startup reconcile failure, runtime is NOT healthy.
+        harness.Runtime.IsRunning.Should().BeTrue();
+        harness.Runtime.IsHealthy.Should().BeFalse();
+        harness.Runtime.Health.Should().Be(ServiceHealthState.ProtectionFailed);
+        harness.Audits.Entries.Should().Contain(e => e.EventType == AuditEventType.ProtectionDegraded);
+
+        var client = harness.CreateClient();
+        var failedInfo = await client.GetServiceInfoAsync();
+        failedInfo.Health.Should().Be(ServiceHealthState.ProtectionFailed);
+        ServiceHealthProbe.EvaluateHealth(4, failedInfo).ExitCode.Should().Be(ServiceHealthProbe.ExitDegraded);
+
+        // Wait for background backoff retry to heal the runtime.
+        await retryObserved.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await Task.Delay(50);
+
+        harness.Runtime.IsHealthy.Should().BeTrue();
+        harness.Runtime.Health.Should().Be(ServiceHealthState.Healthy);
+
+        var recoveredInfo = await client.GetServiceInfoAsync();
+        recoveredInfo.Health.Should().Be(ServiceHealthState.Healthy);
+        ServiceHealthProbe.EvaluateHealth(4, recoveredInfo).ExitCode.Should().Be(ServiceHealthProbe.ExitHealthy);
+
+        await harness.Runtime.StopAsync();
+    }
+
     private static StudySession AddActiveSession(RuntimeHarness harness)
     {
         var now = DateTime.UtcNow;
@@ -167,7 +239,7 @@ public sealed class ServiceRuntimeTests
 
     private sealed class RuntimeHarness : IAsyncDisposable
     {
-        public RuntimeHarness(TempDatabase temp)
+        public RuntimeHarness(TempDatabase temp, IReadOnlyList<TimeSpan>? retryBackoffs = null)
         {
             Temp = temp;
             PipeName = $"EduFocus.Test.{Guid.NewGuid():N}";
@@ -211,7 +283,8 @@ public sealed class ServiceRuntimeTests
                     RunRetentionAtStartup = false,
                     ScheduleEvaluationInterval = TimeSpan.FromSeconds(30),
                     RetentionCheckInterval = TimeSpan.FromMinutes(1),
-                    StopTimeout = TimeSpan.FromSeconds(5)
+                    StopTimeout = TimeSpan.FromSeconds(5),
+                    ReconcileRetryBackoffs = retryBackoffs ?? [TimeSpan.FromSeconds(10)]
                 });
         }
 

@@ -23,6 +23,8 @@ internal sealed class FakeProtectionEngine : IProtectionEnginePort
 
     public IReadOnlyList<string> Warnings { get; set; } = [];
 
+    public bool? IsActive { get; set; }
+
     public async Task<IReadOnlyList<string>> ApplyAsync(CancellationToken cancellationToken = default)
     {
         ApplyCount++;
@@ -31,8 +33,12 @@ internal sealed class FakeProtectionEngine : IProtectionEnginePort
             await gate.Task;
 
         if (ThrowOnApply)
+        {
+            IsActive = false;
             throw new ProtectionEngineException("apply", "Blocking adapter failed.");
+        }
 
+        IsActive = true;
         return Warnings;
     }
 
@@ -43,6 +49,7 @@ internal sealed class FakeProtectionEngine : IProtectionEnginePort
         if (ThrowOnRemove)
             throw new ProtectionEngineException("remove", "Blocking adapter failed.");
 
+        IsActive = false;
         return Task.FromResult(Warnings);
     }
 
@@ -54,8 +61,13 @@ internal sealed class FakeProtectionEngine : IProtectionEnginePort
         LastReconcileActive = shouldBeActive;
 
         if (ThrowOnReconcile)
+        {
+            if (shouldBeActive)
+                IsActive = false;
             throw new ProtectionEngineException("reconcile", "Blocking adapter failed.");
+        }
 
+        IsActive = shouldBeActive;
         return Task.FromResult(Warnings);
     }
 }

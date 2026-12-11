@@ -41,6 +41,33 @@ public sealed class ProtectionStatusRemoteBannerTests
         vm.RemoteNoticeText.Should().BeEmpty();
     }
 
+    [Fact]
+    public void Degraded_protection_status_shows_warning_banner_and_never_claims_healthy_protection()
+    {
+        var vm = new ProtectionStatusViewModel(
+            new StubProtection(),
+            new NullLogger(),
+            TimeProvider.System);
+
+        var degradedStatus = new ProtectionStatus(
+            IsEnabled: true,
+            ActiveSessionStartedAtUtc: null,
+            MonitoringEnabled: true,
+            IsDegraded: true,
+            DegradedReason: "Không thể áp dụng đầy đủ engine bảo vệ.");
+
+        // Simulate ServiceStatusPoller polling GetStatusAsync with an empty per-call warning list.
+        vm.Apply(degradedStatus, []);
+
+        vm.IsEnabled.Should().BeTrue();
+        vm.IsDegraded.Should().BeTrue();
+        vm.IsHealthyEnabled.Should().BeFalse();
+        vm.ShowWarningState.Should().BeTrue();
+        vm.HeadlineText.Should().Be("Bảo vệ đang gặp sự cố");
+        vm.HasWarning.Should().BeTrue();
+        vm.WarningText.Should().Contain("Không thể áp dụng đầy đủ engine bảo vệ");
+    }
+
     private sealed class StubProtection : IProtectionUseCase
     {
         public Task<ProtectionStatus> GetStatusAsync(CancellationToken cancellationToken = default) =>

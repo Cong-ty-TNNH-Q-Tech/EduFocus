@@ -279,7 +279,7 @@ public sealed class ProtectionServiceTests
     }
 
     [Fact]
-    public async Task Reconcile_engine_failure_keeps_saved_state_and_warns()
+    public async Task Reconcile_engine_failure_marks_status_degraded_audits_and_does_not_create_fake_session()
     {
         var harness = new ProtectionHarness();
         harness.SettingsRow.EnableProtection(ProtectionHarness.Start.UtcDateTime);
@@ -288,8 +288,47 @@ public sealed class ProtectionServiceTests
         var result = await harness.Service.ReconcileAsync();
 
         result.Status.IsEnabled.Should().BeTrue();
+        result.Status.IsDegraded.Should().BeTrue();
+        result.Status.DegradedReason.Should().NotBeNullOrWhiteSpace();
         result.Warnings.Should().ContainSingle();
         harness.SettingsRow.ProtectionEnabled.Should().BeTrue();
+        harness.Sessions.Active.Should().BeNull();
+        harness.Audits.Entries.Should().ContainSingle(x =>
+            x.EventType == AuditEventType.ProtectionDegraded && x.Actor == AuditActor.System);
+
+        // Once the underlying engine issue resolves, a retry reconcile restores protection and starts the recovery session.
+        harness.Engine.ThrowOnReconcile = false;
+        var retry = await harness.Service.ReconcileAsync();
+
+        retry.Changed.Should().BeTrue();
+        retry.Status.IsEnabled.Should().BeTrue();
+        retry.Status.IsDegraded.Should().BeFalse();
+        harness.Sessions.Active.Should().NotBeNull();
+        harness.Sessions.Active!.Trigger.Should().Be(SessionTrigger.Recovery);
+        harness.Audits.Entries.Should().Contain(x => x.EventType == AuditEventType.SessionRecovered);
+    }
+
+    [Fact]
+    public async Task Enable_repairs_inactive_engine_even_when_settings_already_show_protection_enabled()
+    {
+        var harness = new ProtectionHarness();
+        harness.SettingsRow.EnableProtection(ProtectionHarness.Start.UtcDateTime);
+        harness.Engine.ThrowOnReconcile = true;
+        await harness.Service.ReconcileAsync();
+
+        var degradedStatus = await harness.Service.GetStatusAsync();
+        degradedStatus.IsEnabled.Should().BeTrue();
+        degradedStatus.IsDegraded.Should().BeTrue();
+
+        // Parent triggers EnableAsync to repair the broken engine.
+        harness.Engine.ThrowOnReconcile = false;
+        harness.Session.Authenticate();
+        var repaired = await harness.Service.EnableAsync();
+
+        repaired.Changed.Should().BeTrue();
+        repaired.Status.IsEnabled.Should().BeTrue();
+        repaired.Status.IsDegraded.Should().BeFalse();
+        harness.Engine.ApplyCount.Should().Be(1);
         harness.Sessions.Active.Should().NotBeNull();
     }
 
