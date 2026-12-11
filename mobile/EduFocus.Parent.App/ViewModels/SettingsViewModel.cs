@@ -174,7 +174,7 @@ public sealed partial class SettingsViewModel(
         catch (Exception exception)
         {
             if (CloudErrors.IsUnauthorized(exception))
-                await session.HandleUnauthorizedAsync();
+                await session.HandleUnauthorizedAsync(exception);
 
             Devices = [];
             HasDevices = false;
@@ -201,7 +201,7 @@ public sealed partial class SettingsViewModel(
         catch (Exception exception)
         {
             if (CloudErrors.IsUnauthorized(exception))
-                await session.HandleUnauthorizedAsync();
+                await session.HandleUnauthorizedAsync(exception);
 
             DevicesStatus = CloudErrors.Describe(exception);
             return false;
@@ -229,7 +229,7 @@ public sealed partial class SettingsViewModel(
         catch (Exception exception)
         {
             if (CloudErrors.IsUnauthorized(exception))
-                await session.HandleUnauthorizedAsync();
+                await session.HandleUnauthorizedAsync(exception);
 
             return false;
         }

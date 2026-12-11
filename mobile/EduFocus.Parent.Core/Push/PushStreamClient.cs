@@ -38,6 +38,7 @@ public sealed class PushStreamClient(
         while (!cancellationToken.IsCancellationRequested)
         {
             using var socket = new ClientWebSocket();
+            var streamGeneration = appState.LinkGeneration;
             try
             {
                 if (!appState.IsLinked
@@ -54,12 +55,14 @@ public sealed class PushStreamClient(
                     continue;
                 }
 
+                streamGeneration = appState.LinkGeneration;
                 var token = await tokenStore.GetTokenAsync(cancellationToken);
                 if (string.IsNullOrWhiteSpace(token))
                 {
                     if (!await restorer.RestoreAsync(cancellationToken))
                         return;
 
+                    streamGeneration = appState.LinkGeneration;
                     token = await tokenStore.GetTokenAsync(cancellationToken);
                     if (string.IsNullOrWhiteSpace(token))
                     {
@@ -94,7 +97,7 @@ public sealed class PushStreamClient(
             {
                 Debug.WriteLine($"Push stream rejected with 401: {exception.GetType().Name}");
                 if (sessionExpiry is not null)
-                    await sessionExpiry.HandleUnauthorizedAsync(cancellationToken);
+                    await sessionExpiry.HandleUnauthorizedAsync(streamGeneration, cancellationToken);
                 return;
             }
             catch (Exception exception)

@@ -5,7 +5,8 @@ namespace EduFocus.Parent.Core.Presentation;
 
 /// <summary>
 /// Clears the local link when the cloud rejects the token (401) and raises a
-/// single event so the shell can send the user back to the welcome screen.
+/// single event per link generation so the shell can send the user back to the
+/// welcome screen without racing against concurrent re-pairing (#169).
 /// </summary>
 public sealed class SessionExpiryService(
     ITokenStore tokenStore,
@@ -13,8 +14,10 @@ public sealed class SessionExpiryService(
     ParentSettingsStore settings,
     ParentDataCache cache)
 {
-    private readonly object _gate = new();
-    private Task? _clearingTask;
+    private readonly SemaphoreSlim _mutex = new(1, 1);
+    private readonly object _ctsLock = new();
+    private CancellationTokenSource? _activeClearCts;
+    private long? _expiredGeneration;
 
     public event Action? Expired;
 
@@ -30,51 +33,118 @@ public sealed class SessionExpiryService(
         cache.Clear();
     }
 
-    public async Task HandleUnauthorizedAsync(CancellationToken cancellationToken = default)
+    public Task HandleUnauthorizedAsync(CancellationToken cancellationToken = default) =>
+        HandleUnauthorizedCoreAsync(expectedGeneration: null, cancellationToken);
+
+    public Task HandleUnauthorizedAsync(
+        Exception? exception,
+        CancellationToken cancellationToken = default) =>
+        HandleUnauthorizedCoreAsync(
+            (exception as CloudApiException)?.LinkGeneration,
+            cancellationToken);
+
+    public Task HandleUnauthorizedAsync(
+        long expectedLinkGeneration,
+        CancellationToken cancellationToken = default) =>
+        HandleUnauthorizedCoreAsync(expectedLinkGeneration, cancellationToken);
+
+    /// <summary>
+    /// Cancels and awaits any in-flight 401 cleanup before advancing
+    /// <see cref="AppState.LinkGeneration"/> so a newly claimed pairing can never
+    /// be wiped by an earlier session-expiry task (#169).
+    /// </summary>
+    public async Task<long> PrepareForLinkTransitionAsync(CancellationToken cancellationToken = default)
     {
-        Task clearingTask;
-        lock (_gate)
-        {
-            if (_clearingTask is null || _clearingTask.IsFaulted)
-            {
-                _clearingTask = RunClearAsync();
-            }
-
-            clearingTask = _clearingTask;
-        }
-
+        CancelInFlightClear();
+        await _mutex.WaitAsync(cancellationToken);
         try
         {
-            await clearingTask.WaitAsync(cancellationToken);
+            _expiredGeneration = null;
+            return appState.AdvanceLinkGeneration();
         }
-        catch
+        finally
         {
-            if (clearingTask.IsFaulted)
-            {
-                lock (_gate)
-                {
-                    if (ReferenceEquals(_clearingTask, clearingTask))
-                    {
-                        _clearingTask = null;
-                    }
-                }
-            }
-
-            throw;
+            _mutex.Release();
         }
     }
 
     public void Reset()
     {
-        lock (_gate)
+        CancelInFlightClear();
+        _expiredGeneration = null;
+    }
+
+    private async Task HandleUnauthorizedCoreAsync(
+        long? expectedGeneration,
+        CancellationToken cancellationToken)
+    {
+        var targetGeneration = expectedGeneration ?? appState.LinkGeneration;
+
+        await _mutex.WaitAsync(cancellationToken);
+        var raiseExpired = false;
+        CancellationTokenSource? clearCts = null;
+        try
         {
-            _clearingTask = null;
+            if (appState.LinkGeneration != targetGeneration)
+                return;
+
+            if (_expiredGeneration == targetGeneration)
+                return;
+
+            if (!appState.IsLinked && expectedGeneration is not null)
+                return;
+
+            clearCts = new CancellationTokenSource();
+            lock (_ctsLock)
+            {
+                _activeClearCts = clearCts;
+            }
+
+            await ClearLocalAsync(clearCts.Token);
+            if (appState.LinkGeneration != targetGeneration || clearCts.IsCancellationRequested)
+                return;
+
+            _expiredGeneration = targetGeneration;
+            raiseExpired = true;
+        }
+        catch (OperationCanceledException) when (clearCts?.IsCancellationRequested == true && !cancellationToken.IsCancellationRequested)
+        {
+            // Cancelled cleanly by PrepareForLinkTransitionAsync / Reset during re-pairing.
+            return;
+        }
+        finally
+        {
+            if (clearCts is not null)
+            {
+                lock (_ctsLock)
+                {
+                    if (ReferenceEquals(_activeClearCts, clearCts))
+                        _activeClearCts = null;
+                }
+
+                clearCts.Dispose();
+            }
+
+            _mutex.Release();
+        }
+
+        if (raiseExpired && appState.LinkGeneration == targetGeneration)
+        {
+            Expired?.Invoke();
         }
     }
 
-    private async Task RunClearAsync()
+    private void CancelInFlightClear()
     {
-        await ClearLocalAsync(CancellationToken.None);
-        Expired?.Invoke();
+        lock (_ctsLock)
+        {
+            try
+            {
+                _activeClearCts?.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }
     }
 }

@@ -119,7 +119,7 @@ public sealed partial class NotificationsViewModel(
         catch (Exception exception)
         {
             if (CloudErrors.IsUnauthorized(exception))
-                await session.HandleUnauthorizedAsync();
+                await session.HandleUnauthorizedAsync(exception);
 
             ErrorMessage = CloudErrors.Describe(exception);
         }
@@ -161,7 +161,7 @@ public sealed partial class NotificationsViewModel(
         catch (Exception exception)
         {
             if (CloudErrors.IsUnauthorized(exception))
-                await session.HandleUnauthorizedAsync();
+                await session.HandleUnauthorizedAsync(exception);
 
             PreferencesStatus = CloudErrors.IsUnauthorized(exception)
                 ? CloudErrors.SessionExpired
@@ -287,7 +287,7 @@ public sealed partial class NotificationsViewModel(
         catch (Exception exception)
         {
             if (CloudErrors.IsUnauthorized(exception))
-                await session.HandleUnauthorizedAsync();
+                await session.HandleUnauthorizedAsync(exception);
 
             CanEditPreferences = false;
             PreferencesStatus = CloudErrors.IsUnauthorized(exception)

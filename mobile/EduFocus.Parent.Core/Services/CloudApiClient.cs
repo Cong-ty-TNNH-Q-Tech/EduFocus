@@ -217,6 +217,9 @@ public sealed class CloudApiClient(
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutCts.CancelAfter(effectiveTimeout);
         var effectiveToken = timeoutCts.Token;
+        var observedGeneration = authenticated && bearerToken is null
+            ? (long?)appState.LinkGeneration
+            : null;
 
         try
         {
@@ -233,7 +236,7 @@ public sealed class CloudApiClient(
 
             if (!response.IsSuccessStatusCode)
             {
-                throw await CreateExceptionAsync(response, effectiveToken);
+                throw await CreateExceptionAsync(response, effectiveToken, observedGeneration);
             }
 
             if (response.StatusCode == HttpStatusCode.NoContent || response.Content.Headers.ContentLength == 0)
@@ -291,6 +294,9 @@ public sealed class CloudApiClient(
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutCts.CancelAfter(effectiveTimeout);
         var effectiveToken = timeoutCts.Token;
+        var observedGeneration = authenticated && bearerToken is null
+            ? (long?)appState.LinkGeneration
+            : null;
 
         try
         {
@@ -307,7 +313,7 @@ public sealed class CloudApiClient(
 
             if (!response.IsSuccessStatusCode)
             {
-                throw await CreateExceptionAsync(response, effectiveToken);
+                throw await CreateExceptionAsync(response, effectiveToken, observedGeneration);
             }
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && timeoutCts.IsCancellationRequested)
@@ -350,7 +356,11 @@ public sealed class CloudApiClient(
             var token = bearerToken ?? await tokenStore.GetTokenAsync(cancellationToken);
             if (string.IsNullOrWhiteSpace(token))
             {
-                throw new CloudApiException(0, "missing_token", "Chưa có mã truy cập cloud. Hãy ghép nối lại.");
+                throw new CloudApiException(
+                    0,
+                    "missing_token",
+                    "Chưa có mã truy cập cloud. Hãy ghép nối lại.",
+                    linkGeneration: appState.LinkGeneration);
             }
 
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
@@ -373,7 +383,8 @@ public sealed class CloudApiClient(
 
     private static async Task<CloudApiException> CreateExceptionAsync(
         HttpResponseMessage response,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        long? observedGeneration = null)
     {
         var statusCode = (int)response.StatusCode;
         string code = $"http_{statusCode}";
@@ -409,7 +420,13 @@ public sealed class CloudApiClient(
             message = "Cloud trả về lỗi không đọc được. Vui lòng thử lại.";
         }
 
-        return new CloudApiException(statusCode, code, Truncate(message), traceId, RetryAfterOf(response));
+        return new CloudApiException(
+            statusCode,
+            code,
+            Truncate(message),
+            traceId,
+            RetryAfterOf(response),
+            linkGeneration: observedGeneration);
     }
 
     private static TimeSpan? RetryAfterOf(HttpResponseMessage response)

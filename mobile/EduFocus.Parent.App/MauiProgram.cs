@@ -32,19 +32,19 @@ public static class MauiProgram
             client.DefaultRequestHeaders.UserAgent.ParseAdd("EduFocusParent/0.1");
         });
         builder.Services.AddSingleton<ICloudApiClient, CloudApiClient>();
+        builder.Services.AddSingleton<ParentDataCache>();
+        builder.Services.AddSingleton<SessionExpiryService>();
         builder.Services.AddSingleton<IPairingService>(sp => new PairingService(
             sp.GetRequiredService<ICloudApiClient>(),
             sp.GetRequiredService<ITokenStore>(),
             sp.GetRequiredService<AppState>(),
             sp.GetRequiredService<ParentSettingsStore>(),
             sp.GetRequiredService<ParentDataCache>(),
-            BuildConfig.AllowInsecureCloudEndpoints));
+            BuildConfig.AllowInsecureCloudEndpoints,
+            sp.GetRequiredService<SessionExpiryService>()));
         builder.Services.AddSingleton<LinkStateRestorer>();
         builder.Services.AddSingleton<PairingViewModel>();
         builder.Services.AddSingleton<SettingsViewModel>();
-
-        builder.Services.AddSingleton<ParentDataCache>();
-        builder.Services.AddSingleton<SessionExpiryService>();
         builder.Services.AddSingleton<IParentDataService, ParentDataService>();
         builder.Services.AddSingleton<IFamilyAdminService, FamilyAdminService>();
         builder.Services.AddSingleton<IRemoteProtectionAuthService, AndroidRemoteProtectionAuthService>();

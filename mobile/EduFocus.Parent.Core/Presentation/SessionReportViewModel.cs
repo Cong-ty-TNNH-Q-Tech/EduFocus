@@ -136,7 +136,7 @@ public sealed partial class SessionReportViewModel(
         {
             if (CloudErrors.IsUnauthorized(exception))
             {
-                await session.HandleUnauthorizedAsync();
+                await session.HandleUnauthorizedAsync(exception);
                 ErrorMessage = CloudErrors.Describe(exception);
             }
             else if (exception is CloudApiException { StatusCode: 404 })
@@ -230,7 +230,7 @@ public sealed partial class SessionReportViewModel(
                 return;
 
             if (CloudErrors.IsUnauthorized(exception))
-                await session.HandleUnauthorizedAsync();
+                await session.HandleUnauthorizedAsync(exception);
 
             if (generation != _loadGeneration)
                 return;

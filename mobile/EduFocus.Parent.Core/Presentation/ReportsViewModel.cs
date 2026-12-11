@@ -218,12 +218,17 @@ public sealed partial class ReportsViewModel(
                 return;
             }
 
-            var unauthorized = (daysError is not null && CloudErrors.IsUnauthorized(daysError))
-                || (sessionsError is not null && CloudErrors.IsUnauthorized(sessionsError));
-            if (unauthorized)
+            var unauthorizedException =
+                daysError is not null && CloudErrors.IsUnauthorized(daysError)
+                    ? daysError
+                    : sessionsError is not null && CloudErrors.IsUnauthorized(sessionsError)
+                        ? sessionsError
+                        : null;
+            if (unauthorizedException is not null)
             {
-                await session.HandleUnauthorizedAsync(CancellationToken.None);
-                ErrorMessage = CloudErrors.SessionExpired;
+                await session.HandleUnauthorizedAsync(unauthorizedException, CancellationToken.None);
+                if (!appState.IsLinked)
+                    ErrorMessage = CloudErrors.SessionExpired;
             }
 
             if (!appState.IsLinked || appState.FamilyId != familyId)
@@ -284,7 +289,7 @@ public sealed partial class ReportsViewModel(
                 return;
 
             if (CloudErrors.IsUnauthorized(exception))
-                await session.HandleUnauthorizedAsync(CancellationToken.None);
+                await session.HandleUnauthorizedAsync(exception, CancellationToken.None);
 
             ErrorMessage = CloudErrors.Describe(exception);
             if (appState.IsLinked && cache.TryGetDaily(out var cached, out var savedAt))

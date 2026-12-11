@@ -279,9 +279,16 @@ public sealed partial class OverviewViewModel(
         {
             if (CloudErrors.IsUnauthorized(exception))
             {
-                CancelRateLimitCountdown();
-                await session.HandleUnauthorizedAsync();
-                ResetProtectionCard();
+                await session.HandleUnauthorizedAsync(exception);
+                if (!appState.IsLinked)
+                {
+                    CancelRateLimitCountdown();
+                    ResetProtectionCard();
+                }
+                else
+                {
+                    return;
+                }
             }
 
             ErrorMessage = CloudErrors.Describe(exception);
@@ -507,10 +514,14 @@ public sealed partial class OverviewViewModel(
         {
             if (CloudErrors.IsUnauthorized(ex))
             {
-                CancelRateLimitCountdown();
-                await session.HandleUnauthorizedAsync();
-                ResetProtectionCard();
-                ErrorMessage = CloudErrors.SessionExpired;
+                await session.HandleUnauthorizedAsync(ex);
+                if (!appState.IsLinked)
+                {
+                    CancelRateLimitCountdown();
+                    ResetProtectionCard();
+                    ErrorMessage = CloudErrors.SessionExpired;
+                }
+
                 return;
             }
 
