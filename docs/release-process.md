@@ -176,7 +176,36 @@ và tải từ release chính thức. Nếu chữ ký có nhưng `Status` khác 
 theo [SECURITY.md](../SECURITY.md).
 
 Khi xoay vòng certificate: cập nhật hai secret, giữ `REQUIRE_CODE_SIGNING = true`;
-không cần sửa workflow.
+nếu dùng ghim thumbprint/SPKI tĩnh, phát hành một bản cầu nối chứa **cả hai** mã SPKI/thumbprint
+(chứng chỉ cũ và chứng chỉ mới) trong `AssemblyMetadata` (`UpdaterPinnedSpkiSha256` /
+`UpdaterPinnedThumbprints`) trước khi ngừng dùng chứng chỉ cũ.
+
+### 4.4. Chuỗi tin cậy của trình cập nhật tự động (Updater Trust Chain)
+
+`UpdaterService` trên máy người dùng xác minh tuần tự **5 lớp** trước khi gọi `msiexec.exe`:
+
+1. **Allowlist nguồn tải & chống redirect sang miền lạ:** chỉ chấp nhận HTTPS thuộc
+   `github.com`, `api.github.com`, `objects.githubusercontent.com`,
+   `release-assets.githubusercontent.com` (tối đa 5 bước redirect, kiểm tra lại mỗi hop,
+   giới hạn 250 MB cho MSI và 1 MB cho manifest).
+2. **Chỉ nhận gói `.msi` & bắt buộc `SHA256SUMS.txt`:** từ chối bản phát hành thiếu
+   `SHA256SUMS.txt` hoặc có hash SHA-256 không khớp với file MSI vừa tải.
+3. **Kiểm tra chuỗi chứng chỉ & thu hồi (Revocation):** gọi `WinVerifyTrust` với
+   `WTD_REVOKE_WHOLECHAIN` và `WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT | WTD_SAFER_FLAG`.
+   Chứng chỉ bị thu hồi (`CERT_E_REVOKED`/`CRYPT_E_REVOKED`), hết hạn không có timestamp hợp lệ
+   (`CERT_E_EXPIRED`) hoặc không truy vấn được CRL/OCSP (`CRYPT_E_REVOCATION_OFFLINE` theo chính
+   sách mặc định fail-closed) đều bị chặn trước khi cài.
+4. **Ghim nhà phát hành (Publisher/Signer Pinning):** trích xuất chứng chỉ ký lá qua
+   `CryptQueryObject`, đối chiếu SHA-256 SPKI (khóa công khai) và SHA-256/SHA-1 thumbprint với:
+   - danh sách pin cấu hình qua `AssemblyMetadata` (`UpdaterPinnedSpkiSha256`,
+     `UpdaterPinnedThumbprints`), và
+   - chữ ký hiện tại của `EduFocus.exe` cùng `EduFocus.Service.exe` đang cài trên máy
+     (yêu cầu app EXE, service EXE và gói MSI mới phải thống nhất cùng nhà phát hành).
+   Nếu bản cài không có pin cấu hình và cũng không có chữ ký gốc để đối chiếu, trình cập nhật
+   tự động từ chối chạy (fail-closed) và yêu cầu phụ huynh tải thủ công.
+5. **Minh bạch lỗi kiểm tra cập nhật:** lỗi mạng, timeout, HTTP 403/429 hoặc phản hồi hỏng từ
+   GitHub Releases luôn được ghi log cảnh báo và hiển thị rõ trên giao diện thay vì báo sai là
+   "Đang dùng phiên bản mới nhất".
 
 ---
 
