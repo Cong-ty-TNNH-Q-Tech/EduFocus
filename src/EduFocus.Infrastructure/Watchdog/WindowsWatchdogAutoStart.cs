@@ -49,18 +49,22 @@ public sealed class WindowsWatchdogAutoStart : IWatchdogAutoStartPort
             return;
         }
 
-        var executable = _options.ResolveExecutablePath();
+        if (mode == WatchdogRegistrationMode.None)
+        {
+            await DeleteTaskAsync(WatchdogNames.LogonTaskName, cancellationToken);
+            await DeleteTaskAsync(WatchdogNames.HealthTaskName, cancellationToken);
+            return;
+        }
 
+        if (mode is not (WatchdogRegistrationMode.LogonOnly or WatchdogRegistrationMode.LogonAndHealth))
+            throw new ArgumentOutOfRangeException(nameof(mode), mode, "Unknown watchdog registration mode.");
+
+        var executable = _options.ResolveExecutablePath();
         if (executable is null)
             throw new InvalidOperationException("The EduFocus executable could not be located for the watchdog tasks.");
 
         switch (mode)
         {
-            case WatchdogRegistrationMode.None:
-                await DeleteTaskAsync(WatchdogNames.LogonTaskName, cancellationToken);
-                await DeleteTaskAsync(WatchdogNames.HealthTaskName, cancellationToken);
-                break;
-
             case WatchdogRegistrationMode.LogonOnly:
                 await CreateLogonTaskAsync(executable, cancellationToken);
                 await DeleteTaskAsync(WatchdogNames.HealthTaskName, cancellationToken);
@@ -70,9 +74,6 @@ public sealed class WindowsWatchdogAutoStart : IWatchdogAutoStartPort
                 await CreateLogonTaskAsync(executable, cancellationToken);
                 await CreateHealthTaskAsync(executable, cancellationToken);
                 break;
-
-            default:
-                throw new ArgumentOutOfRangeException(nameof(mode), mode, "Unknown watchdog registration mode.");
         }
     }
 

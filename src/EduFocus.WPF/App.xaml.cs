@@ -603,17 +603,39 @@ public partial class App : Application
         var logger = provider.GetRequiredService<IAppLogger>();
         var exitCode = 0;
 
-        await provider
-            .GetRequiredService<IWatchdogAutoStartPort>()
-            .SynchronizeAsync(WatchdogRegistrationMode.None);
-
-        var stopped = await provider.GetRequiredService<IWatchdogRuntimePort>().RequestStopAsync(waitTimeout);
-        if (!stopped)
+        try
+        {
+            await provider
+                .GetRequiredService<IWatchdogAutoStartPort>()
+                .SynchronizeAsync(WatchdogRegistrationMode.None);
+        }
+        catch (Exception ex)
         {
             exitCode = 1;
-            logger.Warning(
-                LogCategories.Watchdog,
-                "The watchdog process did not stop within the wait time during uninstall.");
+            logger.Error(LogCategories.Watchdog, "Uninstall could not unregister watchdog scheduled tasks cleanly.", ex);
+            ForceDeleteWatchdogTasksBestEffort();
+        }
+
+        var stopped = false;
+        try
+        {
+            stopped = await provider.GetRequiredService<IWatchdogRuntimePort>().RequestStopAsync(waitTimeout);
+        }
+        catch (Exception ex)
+        {
+            logger.Warning(LogCategories.Watchdog, $"Graceful watchdog stop threw {ex.GetType().Name}.");
+        }
+
+        if (!stopped)
+        {
+            stopped = ForceTerminateOtherEduFocusProcesses(logger);
+            if (!stopped)
+            {
+                exitCode = 1;
+                logger.Warning(
+                    LogCategories.Watchdog,
+                    "The watchdog process did not stop within the wait time during uninstall.");
+            }
         }
 
         var runtimeFiles = provider.GetRequiredService<WatchdogRuntimeFiles>();
@@ -693,6 +715,80 @@ public partial class App : Application
                 : "Watchdog uninstalled: scheduled tasks removed, process stopped, runtime files and hosts backup cleared. User data kept.");
 
         return exitCode;
+    }
+
+    private static void ForceDeleteWatchdogTasksBestEffort()
+    {
+        var schtasks = Path.Combine(Environment.SystemDirectory, "schtasks.exe");
+        foreach (var taskName in new[] { WatchdogNames.LogonTaskName, WatchdogNames.HealthTaskName })
+        {
+            try
+            {
+                using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = schtasks,
+                    Arguments = $"/Delete /TN \"{taskName}\" /F",
+                    CreateNoWindow = true,
+                    UseShellExecute = false,
+                });
+                process?.WaitForExit(3_000);
+            }
+            catch
+            {
+            }
+        }
+    }
+
+    private static bool ForceTerminateOtherEduFocusProcesses(IAppLogger logger)
+    {
+        var selfPid = Environment.ProcessId;
+        var allStopped = true;
+
+        foreach (var name in new[] { "EduFocus", "EduFocus.WPF" })
+        {
+            System.Diagnostics.Process[] processes;
+            try
+            {
+                processes = System.Diagnostics.Process.GetProcessesByName(name);
+            }
+            catch
+            {
+                continue;
+            }
+
+            foreach (var proc in processes)
+            {
+                using (proc)
+                {
+                    if (proc.Id == selfPid)
+                    {
+                        continue;
+                    }
+
+                    try
+                    {
+                        proc.Kill(entireProcessTree: true);
+                        if (!proc.WaitForExit(3_000))
+                        {
+                            allStopped = false;
+                        }
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        // Process already exited.
+                    }
+                    catch (Exception ex)
+                    {
+                        allStopped = false;
+                        logger.Warning(
+                            LogCategories.Watchdog,
+                            $"Could not terminate residual EduFocus process {proc.Id} ({ex.GetType().Name}).");
+                    }
+                }
+            }
+        }
+
+        return allStopped;
     }
 
     /// <summary>

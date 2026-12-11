@@ -197,11 +197,6 @@ public sealed class PairingFlowTests
         return client;
     }
 
-    private static async Task ResetDatabaseAsync(string connectionString)
-    {
-        await using var db = new CloudDbContext(
-            new DbContextOptionsBuilder<CloudDbContext>().UseSqlite(connectionString).Options);
-        await db.Database.EnsureDeletedAsync();
-        await db.Database.MigrateAsync();
-    }
+    private static Task ResetDatabaseAsync(string connectionString) =>
+        TestDatabase.ResetAsync(connectionString);
 }

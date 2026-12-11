@@ -91,17 +91,33 @@
 
     <!-- Uninstall cleanup runs after the protection service has been stopped
          (ServiceControl in the generated ServiceExe component), so the hosts
-         section can be restored and the database deleted without a lock. -->
+         section can be restored and the database deleted without a lock.
+         Direct schtasks fallback actions run after RemoveFiles so scheduled
+         tasks are never left behind even if EduFocus.exe cleanup fails (#161). -->
     <CustomAction Id="UninstallWatchdogKeepData"
                   FileRef="MainExeFile"
-                  ExeCommand="--uninstall-watchdog --wait-ms 5000"
+                  ExeCommand="--uninstall-watchdog --wait-ms 15000"
                   Execute="deferred"
                   Impersonate="no"
                   Return="ignore"/>
 
     <CustomAction Id="UninstallWatchdogDeleteData"
                   FileRef="MainExeFile"
-                  ExeCommand="--uninstall-watchdog --delete-user-data --wait-ms 5000"
+                  ExeCommand="--uninstall-watchdog --delete-user-data --wait-ms 15000"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="ignore"/>
+
+    <CustomAction Id="DeleteLogonScheduledTaskFallback"
+                  Directory="System64Folder"
+                  ExeCommand='"[System64Folder]schtasks.exe" /Delete /TN "EduFocusLogon" /F'
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="ignore"/>
+
+    <CustomAction Id="DeleteHealthScheduledTaskFallback"
+                  Directory="System64Folder"
+                  ExeCommand='"[System64Folder]schtasks.exe" /Delete /TN "EduFocusWatchdog" /F'
                   Execute="deferred"
                   Impersonate="no"
                   Return="ignore"/>
@@ -116,6 +132,12 @@
       <Custom Action="UninstallWatchdogDeleteData"
               After="StopServices"
               Condition='REMOVE~="ALL" AND (NOT UPGRADINGPRODUCTCODE) AND DELETEUSERDATA="1"'/>
+      <Custom Action="DeleteLogonScheduledTaskFallback"
+              After="RemoveFiles"
+              Condition='REMOVE~="ALL" AND (NOT UPGRADINGPRODUCTCODE)'/>
+      <Custom Action="DeleteHealthScheduledTaskFallback"
+              After="DeleteLogonScheduledTaskFallback"
+              Condition='REMOVE~="ALL" AND (NOT UPGRADINGPRODUCTCODE)'/>
     </InstallExecuteSequence>
 
     <!-- First install shows the privacy notice before any files are copied.
@@ -227,6 +249,8 @@
     <StandardDirectory Id="ProgramMenuFolder">
       <Directory Id="CommonProgramsEduFocus" Name="EduFocus"/>
     </StandardDirectory>
+
+    <StandardDirectory Id="System64Folder"/>
   </Fragment>
 
   <!-- Install location metadata for support and uninstall cleanup. -->

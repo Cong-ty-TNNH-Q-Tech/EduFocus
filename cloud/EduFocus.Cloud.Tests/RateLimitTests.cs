@@ -33,12 +33,7 @@ public sealed class RateLimitTests
             return;
         }
 
-        await using (var db = new CloudDbContext(
-            new DbContextOptionsBuilder<CloudDbContext>().UseSqlite(connectionString).Options))
-        {
-            await db.Database.EnsureDeletedAsync();
-            await db.Database.MigrateAsync();
-        }
+        await TestDatabase.ResetAsync(connectionString);
 
         await using var factory = new CloudApiFactory(connectionString, new Dictionary<string, string>
         {

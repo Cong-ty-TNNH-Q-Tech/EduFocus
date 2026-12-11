@@ -531,12 +531,8 @@ public sealed class MaintenanceJobTests
             ? value
             : null;
 
-    private static async Task ResetDatabaseAsync(string connectionString)
-    {
-        await using var db = CreateContext(connectionString);
-        await db.Database.EnsureDeletedAsync();
-        await db.Database.MigrateAsync();
-    }
+    private static Task ResetDatabaseAsync(string connectionString) =>
+        TestDatabase.ResetAsync(connectionString);
 
     private static CloudDbContext CreateContext(string connectionString) =>
             new(new DbContextOptionsBuilder<CloudDbContext>().UseSqlite(connectionString).Options);

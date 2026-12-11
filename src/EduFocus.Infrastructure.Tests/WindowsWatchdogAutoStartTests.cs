@@ -135,6 +135,24 @@ public sealed class WindowsWatchdogAutoStartTests : IDisposable
     }
 
     [Fact]
+    public async Task None_mode_still_deletes_tasks_even_when_executable_is_missing_during_uninstall()
+    {
+        var options = new WatchdogRuntimeOptions
+        {
+            RuntimeDirectory = _root,
+            ExecutablePath = Path.Combine(_root, "missing", "EduFocus.exe")
+        };
+        var autoStart = new WindowsWatchdogAutoStart(options, _runner, new FakeElevationProbe(true), _logger);
+
+        await autoStart.SynchronizeAsync(WatchdogRegistrationMode.None);
+
+        _runner.Calls.Should().HaveCount(2);
+        _runner.Calls.Select(call => call.Arguments[2]).Should().Equal(
+            WatchdogNames.LogonTaskName,
+            WatchdogNames.HealthTaskName);
+    }
+
+    [Fact]
     public async Task An_unknown_mode_is_rejected()
     {
         var autoStart = CreateAutoStart(elevated: true);

@@ -18,9 +18,8 @@ public sealed class CloudSchemaTests
             return;
         }
 
+        await TestDatabase.ResetAsync(connectionString);
         await using var db = CreateContext(connectionString);
-        await db.Database.EnsureDeletedAsync();
-        await db.Database.MigrateAsync();
 
         var now = DateTimeOffset.UtcNow;
         var family = new Family
