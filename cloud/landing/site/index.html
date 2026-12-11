@@ -13,9 +13,9 @@
   <link rel="alternate" hreflang="en" href="/en/" />
   <link rel="alternate" hreflang="x-default" href="/" />
 
-  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
+  <link rel="icon" href="/assets/favicon.svg?v=2.7.0" type="image/svg+xml" />
   <link rel="manifest" href="/site.webmanifest" />
-  <link rel="stylesheet" href="/assets/styles.css" />
+  <link rel="stylesheet" href="/assets/styles.css?v=2.7.0" />
 
   <meta property="og:type" content="website" />
   <meta property="og:locale" content="vi_VN" />
@@ -198,9 +198,9 @@
 
               <div class="mock-hero-card">
                 <div>
-                  <div style="font-size: 0.78rem; opacity: 0.9; font-weight: 600;">Phiên học đang hoạt động</div>
+                  <div class="mock-hero-kicker">Phiên học đang hoạt động</div>
                   <div class="mock-timer">01:24:18</div>
-                  <div style="font-size: 0.76rem; opacity: 0.88;">Khung giờ lịch: 19:30 – 21:00 · Lưu cục bộ SQLCipher</div>
+                  <div class="mock-hero-sub">Khung giờ lịch: 19:30 – 21:00 · Lưu cục bộ SQLCipher</div>
                 </div>
                 <span class="mock-pill">Lớp học: Google Meet</span>
               </div>
@@ -232,8 +232,8 @@
             </div>
             <div class="phone-card">
               <div>
-                <div style="font-size: 0.88rem; font-weight: 700;">Máy tính bàn học · Đang bật bảo vệ</div>
-                <div style="font-size: 0.75rem; color: #b7c0de;">Nguồn: Từ xa · Lệnh TTL 5 phút · Không lưu PIN trên cloud</div>
+                <div class="phone-card-title">Máy tính bàn học · Đang bật bảo vệ</div>
+                <div class="phone-card-sub">Nguồn: Từ xa · Lệnh TTL 5 phút · Không lưu PIN trên cloud</div>
               </div>
               <span class="phone-btn">Tắt (Sinh trắc học)</span>
             </div>
@@ -487,13 +487,13 @@
             <p>Hiển thị thời lượng học theo ngày, luôn đặt độ phủ camera ngay cạnh tỷ lệ tập trung để phụ huynh đọc đúng ngữ cảnh.</p>
 
             <div class="chart-bars" role="img" aria-label="Biểu đồ cột mẫu thời gian học 7 ngày từ Thứ Hai đến Chủ Nhật">
-              <div class="bar-col"><div class="bar-fill" style="height: 62%;"></div><span class="bar-day">T2</span></div>
-              <div class="bar-col"><div class="bar-fill" style="height: 78%;"></div><span class="bar-day">T3</span></div>
-              <div class="bar-col"><div class="bar-fill" style="height: 54%;"></div><span class="bar-day">T4</span></div>
-              <div class="bar-col"><div class="bar-fill" style="height: 88%;"></div><span class="bar-day">T5</span></div>
-              <div class="bar-col"><div class="bar-fill" style="height: 70%;"></div><span class="bar-day">T6</span></div>
-              <div class="bar-col"><div class="bar-fill" style="height: 45%;"></div><span class="bar-day">T7</span></div>
-              <div class="bar-col"><div class="bar-fill" style="height: 82%;"></div><span class="bar-day">CN</span></div>
+              <div class="bar-col"><div class="bar-fill bar-h-62"></div><span class="bar-day">T2</span></div>
+              <div class="bar-col"><div class="bar-fill bar-h-78"></div><span class="bar-day">T3</span></div>
+              <div class="bar-col"><div class="bar-fill bar-h-54"></div><span class="bar-day">T4</span></div>
+              <div class="bar-col"><div class="bar-fill bar-h-88"></div><span class="bar-day">T5</span></div>
+              <div class="bar-col"><div class="bar-fill bar-h-70"></div><span class="bar-day">T6</span></div>
+              <div class="bar-col"><div class="bar-fill bar-h-45"></div><span class="bar-day">T7</span></div>
+              <div class="bar-col"><div class="bar-fill bar-h-82"></div><span class="bar-day">CN</span></div>
             </div>
 
             <div class="session-rows">
@@ -512,32 +512,32 @@
             <h3>2. Ứng dụng EduFocus Phụ huynh trên Android</h3>
             <p>Xem tóm tắt 7/31 ngày, danh sách tên ứng dụng/trang web theo phiên (không URL đầy đủ) và quản lý thiết bị gia đình.</p>
 
-            <div class="session-rows" style="margin-top: 0;">
+            <div class="session-rows session-rows-flush">
               <div class="session-row">
                 <div>
                   <strong>Trạng thái máy tính: Đang bật bảo vệ</strong>
-                  <div style="font-size: 0.76rem; color: var(--ink-500);">Đồng bộ gần nhất: vừa xong · Kênh WSS trực tiếp</div>
+                  <div class="session-row-sub">Đồng bộ gần nhất: vừa xong · Kênh WSS trực tiếp</div>
                 </div>
                 <span class="badge-ok">Online</span>
               </div>
               <div class="session-row">
                 <div>
                   <strong>Báo cáo hoạt động phiên #24 (dữ liệu mẫu)</strong>
-                  <div style="font-size: 0.76rem; color: var(--ink-500);">meet.google.com (45p) · code.visualstudio (30p) · wikipedia.org (10p)</div>
+                  <div class="session-row-sub">meet.google.com (45p) · code.visualstudio (30p) · wikipedia.org (10p)</div>
                 </div>
                 <span class="badge-ok">Chỉ tên miền/app</span>
               </div>
               <div class="session-row">
                 <div>
                   <strong>Khung giờ yên lặng (Quiet Hours)</strong>
-                  <div style="font-size: 0.76rem; color: var(--ink-500);">22:00 – 06:00 · Tự động hoãn thông báo tổng kết tới sáng hôm sau</div>
+                  <div class="session-row-sub">22:00 – 06:00 · Tự động hoãn thông báo tổng kết tới sáng hôm sau</div>
                 </div>
                 <span class="badge-warn">Đang bật</span>
               </div>
               <div class="session-row">
                 <div>
                   <strong>Quyền kiểm soát dữ liệu Cloud</strong>
-                  <div style="font-size: 0.76rem; color: var(--ink-500);">Xóa từng báo cáo phiên hoặc xóa toàn bộ gia đình bằng xác nhận XÓA</div>
+                  <div class="session-row-sub">Xóa từng báo cáo phiên hoặc xóa toàn bộ gia đình bằng xác nhận XÓA</div>
                 </div>
                 <span class="badge-ok">Tự chủ 100%</span>
               </div>
@@ -546,7 +546,7 @@
         </div>
 
         <!-- Platforms & Status -->
-        <div class="platform-strip" style="margin-top: 28px;" aria-label="Nền tảng hỗ trợ">
+        <div class="platform-strip platform-strip-spaced" aria-label="Nền tảng hỗ trợ">
           <div class="platform-box">
             <h3>Windows 11 23H2+ (64-bit)</h3>
             <p>Nền tảng chính thức cho máy tính học tập (gói cài MSI có Windows Service &amp; bản ZIP portable).</p>
@@ -629,17 +629,17 @@
     <div class="container">
       <div class="footer-grid">
         <div>
-          <div class="brand" style="color: #ffffff; margin-bottom: 10px;">
+          <div class="brand brand-footer">
             <span class="brand-mark" aria-hidden="true">E</span>
             <span>EduFocus</span>
           </div>
-          <p style="margin: 0; font-size: 0.92rem; max-width: 46ch; color: #b7c0de;">
+          <p class="footer-blurb">
             Phần mềm mã nguồn mở hỗ trợ thói quen tự học tập trung trên máy tính cho học sinh — thiết kế ưu tiên quyền riêng tư, mã hóa cục bộ và sự đồng thuận trong gia đình.
           </p>
         </div>
 
         <div>
-          <strong style="color: #ffffff; font-size: 0.95rem;">Dự án &amp; Mã nguồn</strong>
+          <strong class="footer-heading">Dự án &amp; Mã nguồn</strong>
           <ul class="footer-links">
             <li><a href="https://github.com/Cong-ty-TNNH-Q-Tech/EduFocus" rel="noopener noreferrer">Kho mã nguồn GitHub</a></li>
             <li><a href="https://github.com/Cong-ty-TNNH-Q-Tech/EduFocus/releases" rel="noopener noreferrer">Tải bản phát hành (Releases)</a></li>
@@ -649,7 +649,7 @@
         </div>
 
         <div>
-          <strong style="color: #ffffff; font-size: 0.95rem;">Pháp lý &amp; Quyền riêng tư</strong>
+          <strong class="footer-heading">Pháp lý &amp; Quyền riêng tư</strong>
           <ul class="footer-links">
             <li><a href="https://github.com/Cong-ty-TNNH-Q-Tech/EduFocus/blob/master/docs/privacy-notice.md" rel="noopener noreferrer">Thông báo quyền riêng tư (privacy-notice.md)</a></li>
             <li><a href="https://github.com/Cong-ty-TNNH-Q-Tech/EduFocus/blob/master/docs/dpia.md" rel="noopener noreferrer">Đánh giá tác động DPIA</a></li>
@@ -666,6 +666,6 @@
     </div>
   </footer>
 
-  <script src="/assets/app.js" defer></script>
+  <script src="/assets/app.js?v=2.7.0" defer></script>
 </body>
 </html>

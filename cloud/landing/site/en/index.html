@@ -13,9 +13,9 @@
   <link rel="alternate" hreflang="en" href="/en/" />
   <link rel="alternate" hreflang="x-default" href="/" />
 
-  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml" />
-  <link rel="manifest" href="/site.webmanifest" />
-  <link rel="stylesheet" href="/assets/styles.css" />
+  <link rel="icon" href="/assets/favicon.svg?v=2.7.0" type="image/svg+xml" />
+  <link rel="manifest" href="/en/site.webmanifest" />
+  <link rel="stylesheet" href="/assets/styles.css?v=2.7.0" />
 
   <meta property="og:type" content="website" />
   <meta property="og:locale" content="en_US" />
@@ -186,9 +186,9 @@
 
               <div class="mock-hero-card">
                 <div>
-                  <div style="font-size: 0.78rem; opacity: 0.9; font-weight: 600;">Active Study Session</div>
+                  <div class="mock-hero-kicker">Active Study Session</div>
                   <div class="mock-timer">01:24:18</div>
-                  <div style="font-size: 0.76rem; opacity: 0.88;">Schedule: 19:30 – 21:00 · Local SQLCipher DB</div>
+                  <div class="mock-hero-sub">Schedule: 19:30 – 21:00 · Local SQLCipher DB</div>
                 </div>
                 <span class="mock-pill">Online class: Google Meet</span>
               </div>
@@ -220,8 +220,8 @@
             </div>
             <div class="phone-card">
               <div>
-                <div style="font-size: 0.88rem; font-weight: 700;">Study Desk PC · Protection Active</div>
-                <div style="font-size: 0.75rem; color: #b7c0de;">Source: Remote · 5-min command TTL · Zero PIN on cloud</div>
+                <div class="phone-card-title">Study Desk PC · Protection Active</div>
+                <div class="phone-card-sub">Source: Remote · 5-min command TTL · Zero PIN on cloud</div>
               </div>
               <span class="phone-btn">Disable (Biometric)</span>
             </div>
@@ -423,20 +423,20 @@
             <h3>1. Windows Parent Mode Report</h3>
             <p>Pairs daily study minutes with camera coverage warnings so low-visibility sessions are never misread.</p>
             <div class="chart-bars" role="img" aria-label="Sample 7-day study duration bar chart from Monday to Sunday">
-              <div class="bar-col"><div class="bar-fill" style="height: 62%;"></div><span class="bar-day">Mon</span></div>
-              <div class="bar-col"><div class="bar-fill" style="height: 78%;"></div><span class="bar-day">Tue</span></div>
-              <div class="bar-col"><div class="bar-fill" style="height: 54%;"></div><span class="bar-day">Wed</span></div>
-              <div class="bar-col"><div class="bar-fill" style="height: 88%;"></div><span class="bar-day">Thu</span></div>
-              <div class="bar-col"><div class="bar-fill" style="height: 70%;"></div><span class="bar-day">Fri</span></div>
-              <div class="bar-col"><div class="bar-fill" style="height: 45%;"></div><span class="bar-day">Sat</span></div>
-              <div class="bar-col"><div class="bar-fill" style="height: 82%;"></div><span class="bar-day">Sun</span></div>
+              <div class="bar-col"><div class="bar-fill bar-h-62"></div><span class="bar-day">Mon</span></div>
+              <div class="bar-col"><div class="bar-fill bar-h-78"></div><span class="bar-day">Tue</span></div>
+              <div class="bar-col"><div class="bar-fill bar-h-54"></div><span class="bar-day">Wed</span></div>
+              <div class="bar-col"><div class="bar-fill bar-h-88"></div><span class="bar-day">Thu</span></div>
+              <div class="bar-col"><div class="bar-fill bar-h-70"></div><span class="bar-day">Fri</span></div>
+              <div class="bar-col"><div class="bar-fill bar-h-45"></div><span class="bar-day">Sat</span></div>
+              <div class="bar-col"><div class="bar-fill bar-h-82"></div><span class="bar-day">Sun</span></div>
             </div>
           </article>
 
           <article class="mockup-card">
             <h3>2. Android Parent Companion</h3>
             <p>Displays protection state, remote toggle with biometric confirmation on disable, 7/31-day reports, and quiet hours.</p>
-            <div class="session-rows" style="margin-top: 0;">
+            <div class="session-rows session-rows-flush">
               <div class="session-row">
                 <span><strong>Desktop Status: Protection ON</strong> · Native WSS</span>
                 <span class="badge-ok">Online</span>
@@ -490,17 +490,17 @@
     <div class="container">
       <div class="footer-grid">
         <div>
-          <div class="brand" style="color: #ffffff; margin-bottom: 10px;">
+          <div class="brand brand-footer">
             <span class="brand-mark" aria-hidden="true">E</span>
             <span>EduFocus</span>
           </div>
-          <p style="margin: 0; font-size: 0.92rem; max-width: 46ch; color: #b7c0de;">
+          <p class="footer-blurb">
             Open-source study focus software for families — local-first, SQLCipher-encrypted, and transparent by design.
           </p>
         </div>
 
         <div>
-          <strong style="color: #ffffff; font-size: 0.95rem;">Project</strong>
+          <strong class="footer-heading">Project</strong>
           <ul class="footer-links">
             <li><a href="https://github.com/Cong-ty-TNNH-Q-Tech/EduFocus" rel="noopener noreferrer">GitHub Repository</a></li>
             <li><a href="https://github.com/Cong-ty-TNNH-Q-Tech/EduFocus/releases" rel="noopener noreferrer">GitHub Releases</a></li>
@@ -509,7 +509,7 @@
         </div>
 
         <div>
-          <strong style="color: #ffffff; font-size: 0.95rem;">Privacy &amp; Legal</strong>
+          <strong class="footer-heading">Privacy &amp; Legal</strong>
           <ul class="footer-links">
             <li><a href="https://github.com/Cong-ty-TNNH-Q-Tech/EduFocus/blob/master/docs/privacy-notice.md" rel="noopener noreferrer">Privacy Notice (privacy-notice.md)</a></li>
             <li><a href="https://github.com/Cong-ty-TNNH-Q-Tech/EduFocus/blob/master/docs/dpia.md" rel="noopener noreferrer">DPIA Assessment</a></li>
@@ -526,6 +526,6 @@
     </div>
   </footer>
 
-  <script src="/assets/app.js" defer></script>
+  <script src="/assets/app.js?v=2.7.0" defer></script>
 </body>
 </html>

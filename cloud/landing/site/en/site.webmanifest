@@ -1,0 +1,17 @@
+{
+  "name": "EduFocus — Responsible Study Focus for Windows",
+  "short_name": "EduFocus",
+  "description": "Local-first Windows study focus assistant with AI chatbot blocking, SQLCipher encryption, and RAM-only attention estimation.",
+  "lang": "en",
+  "start_url": "/en/",
+  "display": "standalone",
+  "background_color": "#F6F7FC",
+  "theme_color": "#5B5CE2",
+  "icons": [
+    {
+      "src": "/assets/favicon.svg?v=2.7.0",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

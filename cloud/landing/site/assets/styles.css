@@ -59,6 +59,7 @@
 
 html {
   scroll-behavior: smooth;
+  scroll-padding-top: 84px;
   -webkit-text-size-adjust: 100%;
 }
 
@@ -466,6 +467,17 @@ a:hover {
   gap: 12px;
 }
 
+.mock-hero-kicker {
+  font-size: 0.78rem;
+  opacity: 0.9;
+  font-weight: 600;
+}
+
+.mock-hero-sub {
+  font-size: 0.76rem;
+  opacity: 0.88;
+}
+
 .mock-timer {
   font-family: var(--font-mono);
   font-size: 1.65rem;
@@ -553,6 +565,16 @@ a:hover {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+}
+
+.phone-card-title {
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.phone-card-sub {
+  font-size: 0.75rem;
+  color: #b7c0de;
 }
 
 .phone-btn {
@@ -937,6 +959,14 @@ a:hover {
   background: linear-gradient(180deg, var(--indigo-600) 0%, var(--teal-600) 100%);
 }
 
+.bar-h-45 { height: 45%; }
+.bar-h-54 { height: 54%; }
+.bar-h-62 { height: 62%; }
+.bar-h-70 { height: 70%; }
+.bar-h-78 { height: 78%; }
+.bar-h-82 { height: 82%; }
+.bar-h-88 { height: 88%; }
+
 .bar-day {
   font-size: 0.72rem;
   font-weight: 700;
@@ -947,6 +977,15 @@ a:hover {
   margin-top: 14px;
   display: grid;
   gap: 8px;
+}
+
+.session-rows-flush {
+  margin-top: 0;
+}
+
+.session-row-sub {
+  font-size: 0.76rem;
+  color: var(--ink-500);
 }
 
 .session-row {
@@ -984,6 +1023,10 @@ a:hover {
   display: grid;
   grid-template-columns: 1fr;
   gap: 16px;
+}
+
+.platform-strip-spaced {
+  margin-top: 28px;
 }
 
 .platform-box {
@@ -1068,6 +1111,23 @@ a:hover {
   gap: 28px;
   padding-bottom: 28px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.site-footer .brand-footer {
+  color: #ffffff;
+  margin-bottom: 10px;
+}
+
+.footer-blurb {
+  margin: 0;
+  font-size: 0.92rem;
+  max-width: 46ch;
+  color: #b7c0de;
+}
+
+.footer-heading {
+  color: #ffffff;
+  font-size: 0.95rem;
 }
 
 .site-footer a {
