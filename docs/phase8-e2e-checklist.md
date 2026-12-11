@@ -170,6 +170,19 @@ Chuẩn bị: một điện thoại đã ghép nối; với test nhiều thiết
       sau khi người dùng bật lại).
 - [ ] Service desktop restart giữa lúc sync → outbox không mất, app mobile không nhận dữ liệu trùng.
 
+### 3.8. Điều khiển bảo vệ từ xa (UC19–UC20)
+
+- [ ] **Bật từ xa khi đang tắt:** bấm **Bật bảo vệ** trên tab Tổng quan → không hỏi sinh trắc học, desktop áp dụng bảo vệ trong vài giây, mobile cập nhật trạng thái `Đang bật (Từ xa)`.
+- [ ] **Tắt từ xa khi đang bật:** bấm **Tắt bảo vệ** → hộp thoại sinh trắc học/khóa màn hình Android xuất hiện → xác thực thành công → desktop gỡ bảo vệ, tạo `ScheduleOverrideUntilUtc` (lịch không tự bật lại ngay), mobile cập nhật `Đang tắt`.
+- [ ] **Tắt từ xa trong cửa sổ lịch học:** xác nhận trong cùng khung giờ lịch không tự bật lại; sau khi `ScheduleOverrideUntilUtc` hết hạn và sang khung giờ lịch kế tiếp, lịch tự bật bảo vệ trở lại bình thường.
+- [ ] **Desktop offline quá TTL 5 phút:** ngắt mạng desktop, gửi lệnh từ mobile → sau 5 phút lệnh chuyển `expired`; bật mạng desktop trở lại → lệnh cũ **không** được áp dụng trễ.
+- [ ] **Chế độ Windows Service và Standalone + chống lặp khi crash:** kiểm tra bật/tắt từ xa trên cả bản cài MSI (`EduFocusProtection` service) lẫn bản chạy standalone; giả lập restart tiến trình ngay sau khi thực thi → nhờ `CloudExecutedCommands`, lệnh không bao giờ chạy lặp lần hai.
+- [ ] **Hủy xác thực sinh trắc học / chưa cài khóa màn hình:** bấm Hủy trên `BiometricPrompt` (hoặc thử trên máy tắt khóa màn hình) → không có HTTP request `POST /v1/commands` nào được gửi, trạng thái bảo vệ giữ nguyên.
+- [ ] **Thu hồi token mobile:** thu hồi thiết bị trên desktop (hoặc điện thoại khác) rồi bấm bật/tắt bảo vệ → API trả `401`, app xóa phiên một lần và quay về màn hình Welcome.
+- [ ] **Hai điện thoại cùng gia đình:** khi desktop tạm chưa nhận lệnh (`Pending`), điện thoại 2 gửi lệnh mới → lệnh `Pending` của điện thoại 1 chuyển `Cancelled` (`superseded`); khi lệnh hoàn tất, cả hai điện thoại đồng bộ cùng trạng thái và cùng nhận push `protection_off` khi tắt.
+- [ ] **Minh bạch với học sinh (Student transparency):** khi bảo vệ được bật hoặc tắt từ xa, `MainWindow` trên máy tính học sinh hiển thị banner thông báo rõ ràng kèm thông báo ở khay hệ thống (tray).
+- [ ] **Không rò rỉ bí mật:** kiểm tra log/SQLite trên desktop, mobile (`adb logcat`) và cloud — hoàn toàn không chứa mã PIN, mã khôi phục, dữ liệu sinh trắc học, token `efd_`/`efm_` hay nội dung màn hình.
+
 ---
 
 ## 4. Kiểm tra dữ liệu và quyền riêng tư
@@ -202,9 +215,9 @@ Chuẩn bị: một điện thoại đã ghép nối; với test nhiều thiết
 ### 4.4. Tài liệu và APK
 
 - [ ] Privacy notice hiển thị/link **trước khi bật cloud lần đầu**; onboarding yêu cầu xác nhận.
-- [ ] Nội dung privacy notice và DPIA khớp dữ liệu thực tế (bảy loại sự kiện, chia sẻ hoạt động bật
-      mặc định khi ghép nối và có thể tắt, retention,
-      UnifiedPush/ntfy, quyền xóa).
+- [ ] Nội dung privacy notice và DPIA (bản 2.4) khớp dữ liệu thực tế (tám loại sự kiện gồm `protection_state`,
+      chia sẻ hoạt động bật mặc định khi ghép nối và có thể tắt, metadata lệnh điều khiển từ xa 30 ngày, retention,
+      kênh đẩy WSS/UnifiedPush, quyền xóa).
 - [ ] APK/repo không chứa keystore, mật khẩu hay VAPID private key:
       `git ls-files | grep -Ei "keystore|jks|vapid"` không trả kết quả;
       `unzip -l <apk> | grep -Ei "keystore|jks"` không có.
@@ -241,8 +254,7 @@ Chuẩn bị: một điện thoại đã ghép nối; với test nhiều thiết
    cập nhật; outbox gửi lại không trùng.
 8. **8:30–9:30 — Xóa dữ liệu:** mobile → Cài đặt → Xóa dữ liệu trên cloud → gõ `XÓA`; app về Welcome;
    thử token cũ (hoặc mở lại app) → 401/không còn dữ liệu.
-9. **9:30–10:00 — Kết luận:** nhắc lại giới hạn (UnifiedPush/ntfy, cần mạng, chỉ dữ liệu tổng hợp,
-   không điều khiển từ xa) và cách tự host/xóa dữ liệu.
+9. **9:30–10:00 — Kết luận:** nhắc lại giới hạn (cần mạng, lệnh điều khiển từ xa chỉ bật/tắt bảo vệ với TTL 5 phút và sinh trắc học khi tắt, chỉ dữ liệu tổng hợp, không sửa blocklist/xem màn hình) và cách tự host/xóa dữ liệu.
 
 ### Dự phòng khi sự cố
 
@@ -263,6 +275,7 @@ Chuẩn bị: một điện thoại đã ghép nối; với test nhiều thiết
 | 3.5 Bảo mật | 8 | | | |
 | 3.6 Xóa dữ liệu | 6 | | | |
 | 3.7 Desktop | 4 | | | |
+| 3.8 Điều khiển bảo vệ từ xa | 10 | | | |
 | 4. Dữ liệu/quyền riêng tư | 14 | | | |
 
 ### Defect log
@@ -287,7 +300,7 @@ Chuẩn bị: một điện thoại đã ghép nối; với test nhiều thiết
 - Độ trễ push do mạng và chính sách pin Android; cảnh báo có thể đến muộn vài phút.
 - App mobile chỉ có dữ liệu desktop đã đồng bộ; mất mạng thì xem cache. Báo cáo hoạt động phiên chỉ
   có tên app/website + số giây (không URL/title), chỉ khi chia sẻ hoạt động đang bật (mặc định sau khi ghép nối) và còn trong 30 ngày.
-- Không điều khiển từ xa: không sửa blocklist, không bật/tắt Protection, không xem màn hình.
+- Điều khiển từ xa chỉ giới hạn ở bật/tắt bảo vệ với TTL **5 phút** (cần máy tính online và yêu cầu sinh trắc học/khóa màn hình điện thoại khi tắt); không sửa blocklist, không xem màn hình.
 - Desktop là nguồn sự thật; cloud không đồng bộ hai chiều và không thay thế dữ liệu cục bộ.
 - Xóa cloud không thể hoàn tác; gỡ app không tự xóa dữ liệu cloud — phải dùng **Xóa dữ liệu trên cloud**.
 
@@ -299,10 +312,10 @@ Các mục sau được unit test chạy trong CI, không cần lặp lại th�
 staging):
 
 - Parser QR/mã ghép nối, token storage, push payload parser/dedupe phía mobile.
-- API client, view model Tổng quan/Báo cáo/Thông báo/Cài đặt (loading, lỗi, cache, 401, định dạng
-  tiếng Việt), `ParentDataCache`, `SessionExpiryService`, `FamilyAdminService` — 174 test.
-- Backend: claim pairing, auth scope, idempotent ingest, read APIs, preferences/quiet hours, Web Push
-  payload/endpoint validation, cascade delete — `cloud/EduFocus.Cloud.Tests`.
+- API client, điều khiển bảo vệ từ xa (`RemoteProtectionController`, `OverviewViewModel`), view model Tổng quan/Báo cáo/Thông báo/Cài đặt (loading, lỗi, cache, 401, định dạng
+  tiếng Việt), `ParentDataCache`, `SessionExpiryService`, `FamilyAdminService` — 242 test (`mobile/EduFocus.Parent.Tests`).
+- Backend: claim pairing, auth scope, idempotent ingest, `protection_state`, hàng đợi lệnh `/v1/commands` (TTL 5 phút, `replacePending`, long-poll, idempotent `/result`), read APIs, preferences/quiet hours, WSS + Web Push
+  payload/endpoint validation, cascade delete — 173 test (`cloud/EduFocus.Cloud.Tests`).
 - Release: `apksigner verify` + `aapt2 dump badging` + SHA-256 trong workflow mobile release.
 
 Phần **bắt buộc thủ công**: mọi mục trong §3 chạy trên staging + thiết bị thật, §4 chụp mạng/DB/log,

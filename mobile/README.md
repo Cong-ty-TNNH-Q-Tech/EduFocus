@@ -1,12 +1,16 @@
 # EduFocus Phụ huynh (mobile)
 
-App .NET MAUI cho phụ huynh, **Android trước**. App nhận thông báo đẩy, xem báo cáo tổng hợp và —
-khi chia sẻ hoạt động đang bật (mặc định sau khi ghép nối) — xem tên ứng dụng/website theo từng
-phiên; không điều khiển từ xa bảo vệ của máy học sinh trong phase này.
+App .NET MAUI cho phụ huynh, **Android trước**. App nhận thông báo đẩy, xem báo cáo tổng hợp,
+**bật/tắt bảo vệ từ xa** trên máy tính học sinh đã ghép nối (yêu cầu xác thực sinh trắc học hoặc khóa
+màn hình điện thoại mỗi lần tắt) và — khi chia sẻ hoạt động đang bật (mặc định sau khi ghép nối) —
+xem tên ứng dụng/website theo từng phiên.
 
 - Kiến trúc và API: [../docs/cloud-backend.md](../docs/cloud-backend.md)
-- Quyết định cloud: [../docs/adr/ADR-20-optional-cloud-relay.md](../docs/adr/ADR-20-optional-cloud-relay.md)
-- Luồng ghép nối: [../docs/use_cases.md](../docs/use_cases.md) (UC15–UC18)
+- Quyết định cloud & điều khiển từ xa:
+  [../docs/adr/ADR-20-optional-cloud-relay.md](../docs/adr/ADR-20-optional-cloud-relay.md),
+  [../docs/adr/ADR-21-session-activity-sharing.md](../docs/adr/ADR-21-session-activity-sharing.md),
+  [../docs/adr/ADR-22-remote-protection-control.md](../docs/adr/ADR-22-remote-protection-control.md)
+- Luồng nghiệp vụ: [../docs/use_cases.md](../docs/use_cases.md) (UC15–UC20)
 - Kiểm thử E2E và demo: [../docs/phase8-e2e-checklist.md](../docs/phase8-e2e-checklist.md)
 
 ## Cấu trúc
@@ -50,7 +54,11 @@ nhập mã thủ công và có nút mở Cài đặt quyền của hệ thống.
 View model của ba tab dữ liệu nằm trong `EduFocus.Parent.Core/Presentation` (net10.0) để unit test
 được toàn bộ luồng tải/lỗi/cache mà không cần thiết bị Android; App chỉ giữ view XAML.
 
-1. **Tổng quan** — gọi `GET /v1/reports/daily` cho hôm nay: thời gian học, thời gian máy đang dùng,
+1. **Tổng quan** — hiển thị thẻ **Trạng thái bảo vệ máy tính** (`GET /v1/protection/state`: đang bật/tắt,
+   nguồn `Thủ công`/`Theo lịch`/`Từ xa`, thời điểm tạm hoãn lịch nếu có, lần kết nối cuối) kèm nút
+   **Bật bảo vệ** / **Tắt bảo vệ** từ xa (`POST /v1/commands` → theo dõi `GET /v1/commands/{id}`, TTL 5 phút;
+   riêng thao tác tắt bắt buộc xác thực `BiometricPrompt` / khóa màn hình Android mỗi lần); đồng thời gọi
+   `GET /v1/reports/daily` cho hôm nay: thời gian học, thời gian máy đang dùng,
    số phiên online class, số phiên bị chặn, cảnh báo tỷ lệ thấp (chỉ khi phụ huynh bật). Kéo để làm
    mới. Không có dữ liệu hiển thị "—"/trạng thái trống, không giả số 0.
 2. **Báo cáo** — biểu đồ 7 ngày, danh sách từng ngày và danh sách phiên học gần đây; chạm một ngày
@@ -243,7 +251,10 @@ APK ký nằm trong `publish/` với tên `com.qtech.edufocus.parent-Signed.apk`
 - App xem dữ liệu desktop đã đồng bộ; mất mạng thì dùng cache 7 ngày. Báo cáo hoạt động phiên chỉ có
   tên app/website và số giây (không URL/title) và chỉ tồn tại khi chia sẻ hoạt động đang bật (mặc
   định sau khi ghép nối); cloud giữ report 30 ngày.
-- Không điều khiển từ xa: không sửa blocklist, không bật/tắt Protection, không xem màn hình.
+- Điều khiển từ xa chỉ hỗ trợ bật/tắt bảo vệ (`enable_protection` / `disable_protection`): lệnh có
+  TTL **5 phút**, yêu cầu máy tính đang mở và có kết nối mạng (lệnh quá hạn bị hủy `expired`, không áp
+  dụng trễ khi máy online lại); tắt bảo vệ bắt buộc thiết bị Android đã bật khóa màn hình/sinh trắc học.
+  App không sửa blocklist và không xem màn hình từ xa.
 - Gỡ app không tự xóa dữ liệu cloud; phải dùng **Xóa dữ liệu trên cloud** trên app.
 
 ## Bảo mật

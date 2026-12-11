@@ -7,6 +7,46 @@ và dự án tuân theo [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [Unreleased] — EduFocus 2.7.0 (2026-12-11)
+
+### Added (Điều khiển bảo vệ từ xa — Epic #146)
+
+- **Cloud Relay (`#147`):** bổ sung sự kiện đồng bộ thứ 8 `protection_state` (upsert **latest-wins** vào
+  `DeviceProtectionStates`), nguồn `source: "remote"` cho thông báo `protection_off`, và nhóm API điều
+  khiển từ xa (`POST /v1/commands`, `GET /v1/commands/pending?wait=0..25`, `POST /v1/commands/{id}/result`,
+  `GET /v1/commands/{id}`, `GET /v1/protection/state`). Mỗi máy tính chỉ giữ tối đa một lệnh đang chờ
+  (`replacePending` tự hủy lệnh `Pending` cũ, trả `409 command_pending` nếu đang `Delivered`), TTL cứng
+  **5 phút**, giới hạn 10 lệnh/giờ/thiết bị mobile và retention 30 ngày.
+- **Desktop & Windows Service (`#148`):** bổ sung `CloudCommandWorker` long-poll lệnh từ xa, kiểm tra hạn
+  dùng bằng đồng hồ đơn điệu neo theo `serverTimeUtc`, chống thực thi lặp qua bảng cục bộ
+  `CloudExecutedCommands`, ủy quyền ngắn hạn `BeginRemoteCommand` qua cả named pipe IPC
+  (`remote-enable` / `remote-disable`) tới Windows Service `EduFocusProtection` lẫn chế độ standalone,
+  tạo `ScheduleOverrideUntilUtc` khi tắt trong khung giờ lịch học, ghi audit `RemoteProtectionCommand`
+  và hiển thị banner trên `MainWindow` + thông báo khay hệ thống minh bạch cho học sinh.
+- **Mobile Android (`#149`):** tab **Tổng quan** hiển thị thẻ trạng thái bảo vệ máy tính kèm nút
+  **Bật bảo vệ** / **Tắt bảo vệ** từ xa; thao tác tắt bắt buộc xác thực hệ điều hành mới mỗi lần qua
+  `BiometricPrompt` (vân tay/khuôn mặt hoặc khóa màn hình điện thoại — hoàn toàn cục bộ, không gửi hay
+  lưu mã PIN phụ huynh lên cloud).
+- **Tài liệu & Quyền riêng tư (`#150`):** ban hành `ADR-22`, nâng Thông báo quyền riêng tư và DPIA lên
+  **phiên bản 2.4**, bổ sung `UC19`–`UC20` và ma trận kiểm thử E2E §3.8.
+
+### Limitations & Rollback (Giới hạn và đường lùi)
+
+- **Giới hạn:** tính năng chỉ hoạt động khi phụ huynh chủ động bật Cloud Relay và cả máy tính lẫn điện
+  thoại đều có kết nối mạng; lệnh không được máy tính nhận trong **5 phút** sẽ hết hạn (`expired`) và
+  không bao giờ áp dụng trễ khi máy online lại; chỉ hỗ trợ bật/tắt bảo vệ (không sửa blocklist, không xem
+  màn hình từ xa).
+- **Đường lùi (Rollback):** liên kết ghép nối cũ chưa có scope `control` vẫn đọc báo cáo/nhận thông báo
+  bình thường (chỉ cần ghép nối lại nếu muốn bật điều khiển từ xa); phụ huynh có thể thu hồi từng điện
+  thoại, ngắt kết nối Cloud Relay trên máy tính hoặc xóa toàn bộ dữ liệu gia đình trên cloud bất kỳ lúc
+  nào mà không ảnh hưởng đến bảo vệ cục bộ.
+
+### Breaking changes
+
+- Không phá vỡ tương thích ngược. Liên kết cloud đã ghép nối trước bản này tiếp tục đồng bộ báo cáo và
+  thông báo đẩy bình thường; để dùng nút bật/tắt bảo vệ từ xa trên thiết bị ghép nối cũ chưa có scope
+  `control`, phụ huynh chỉ cần ghép nối lại điện thoại một lần.
+
 ## [2.6.3] - 2026-12-07
 
 ### Fixed (Mobile)

@@ -108,7 +108,11 @@ Tham chiếu: [release-process.md](./release-process.md),
 - [ ] Backend production bật `PUSH_WEBSOCKET_ENABLED=true`; kiểm tra fallback UnifiedPush/ntfy nếu bật
       `PUSH_ENABLED=true`.
 - [ ] App release chỉ dùng HTTPS (cleartext tắt) và kết nối backend staging/production thành công.
-- [ ] Đã chạy [phase8-e2e-checklist.md](./phase8-e2e-checklist.md) trên staging + thiết bị thật và
+- [ ] Điều khiển bảo vệ từ xa hoạt động hai chiều: bật từ xa 1 chạm, tắt từ xa bắt buộc xác thực
+      `BiometricPrompt` / khóa màn hình Android mỗi lần (hủy sinh trắc học không phát sinh request);
+      tắt trong giờ học tạo `ScheduleOverrideUntilUtc`; lệnh khi desktop offline hết hạn sau 5 phút và
+      không áp dụng trễ; desktop hiển thị banner/tray minh bạch cho học sinh.
+- [ ] Đã chạy [phase8-e2e-checklist.md](./phase8-e2e-checklist.md) (gồm §3.8 điều khiển bảo vệ từ xa) trên staging + thiết bị thật và
       đính kèm biên bản (ngày, phiên bản, thiết bị).
 - [ ] Privacy notice hiển thị trước khi bật cloud; known limitations có trong README và privacy notice.
 
