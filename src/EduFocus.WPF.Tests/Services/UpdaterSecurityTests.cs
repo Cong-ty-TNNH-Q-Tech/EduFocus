@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.IO;
 using System.Net;
 using System.Net.Http;
@@ -5,7 +6,10 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using EduFocus.Domain.Entities;
+using EduFocus.Ports.DTOs;
+using EduFocus.Ports.Inbound;
 using EduFocus.Ports.Outbound.Persistence;
+using EduFocus.Ports.Outbound.Services;
 using EduFocus.WPF.Services;
 using EduFocus.WPF.Tests.TestSupport;
 using EduFocus.WPF.ViewModels;
@@ -342,6 +346,133 @@ public sealed class UpdaterSecurityTests : IDisposable
         Directory.Exists(otherDir).Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Installer_launch_failure_or_uac_cancel_keeps_protection_enabled_and_exit_unapproved(
+        bool throwUacCancelled)
+    {
+        var msiBytes = Encoding.UTF8.GetBytes("signed-msi-payload-v99.0.0");
+        var releaseJson = BuildGitHubReleaseListJson("v99.0.0", msiBytes.Length);
+        var exitState = new AppExitState();
+        var protection = new RecordingProtectionUseCase();
+        var shutdownCalled = false;
+
+        using var updater = CreateFullFlowUpdater(
+            releaseJson,
+            msiBytes,
+            BuildManifest(msiBytes, "EduFocus-99.0.0-win-x64.msi"),
+            exitState,
+            _ =>
+            {
+                if (throwUacCancelled)
+                    throw new Win32Exception(1223, "The operation was canceled by the user.");
+                return false;
+            },
+            () => shutdownCalled = true);
+
+        var settings = CreateProtectionAndUpdateEnabledSettings();
+        var vm = new UpdateViewModel(
+            updater,
+            new StubSettingsRepo(settings),
+            new AuthenticatedParentStub(),
+            protection,
+            exitState,
+            new RecordingLogger());
+
+        await vm.CheckForUpdateAsync();
+        vm.IsUpdateAvailable.Should().BeTrue();
+
+        await vm.DownloadAndInstallAsync();
+
+        protection.DisableForExitCalls.Should().Be(0);
+        exitState.IsExitApproved.Should().BeFalse();
+        shutdownCalled.Should().BeFalse();
+        vm.HasError.Should().BeTrue();
+        vm.IsDownloading.Should().BeFalse();
+        vm.CanInteract.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Successful_installer_launch_runs_before_disabling_protection_and_approving_exit()
+    {
+        var msiBytes = Encoding.UTF8.GetBytes("signed-msi-payload-v99.0.0");
+        var releaseJson = BuildGitHubReleaseListJson("v99.0.0", msiBytes.Length);
+        var exitState = new AppExitState();
+        var timeline = new List<string>();
+        var protection = new RecordingProtectionUseCase(
+            onDisableForExit: () => timeline.Add("disable_for_exit"));
+
+        using var updater = CreateFullFlowUpdater(
+            releaseJson,
+            msiBytes,
+            BuildManifest(msiBytes, "EduFocus-99.0.0-win-x64.msi"),
+            exitState,
+            _ =>
+            {
+                exitState.IsExitApproved.Should().BeFalse();
+                timeline.Add("launch_msi");
+                return true;
+            },
+            () =>
+            {
+                exitState.IsExitApproved.Should().BeTrue();
+                timeline.Add("shutdown");
+            });
+
+        var settings = CreateProtectionAndUpdateEnabledSettings();
+        var vm = new UpdateViewModel(
+            updater,
+            new StubSettingsRepo(settings),
+            new AuthenticatedParentStub(),
+            protection,
+            exitState,
+            new RecordingLogger());
+
+        await vm.CheckForUpdateAsync();
+        await vm.DownloadAndInstallAsync();
+
+        timeline.Should().Equal("launch_msi", "disable_for_exit", "shutdown");
+        protection.DisableForExitCalls.Should().Be(1);
+        exitState.IsExitApproved.Should().BeTrue();
+        vm.HasError.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Post_launch_shutdown_exception_revokes_exit_approval_and_restores_protection()
+    {
+        var msiBytes = Encoding.UTF8.GetBytes("signed-msi-payload-v99.0.0");
+        var releaseJson = BuildGitHubReleaseListJson("v99.0.0", msiBytes.Length);
+        var exitState = new AppExitState();
+        var protection = new RecordingProtectionUseCase();
+
+        using var updater = CreateFullFlowUpdater(
+            releaseJson,
+            msiBytes,
+            BuildManifest(msiBytes, "EduFocus-99.0.0-win-x64.msi"),
+            exitState,
+            _ => true,
+            () => throw new InvalidOperationException("Simulated shutdown failure"));
+
+        var settings = CreateProtectionAndUpdateEnabledSettings();
+        var vm = new UpdateViewModel(
+            updater,
+            new StubSettingsRepo(settings),
+            new AuthenticatedParentStub(),
+            protection,
+            exitState,
+            new RecordingLogger());
+
+        await vm.CheckForUpdateAsync();
+        await vm.DownloadAndInstallAsync();
+
+        exitState.IsExitApproved.Should().BeFalse();
+        protection.DisableForExitCalls.Should().Be(1);
+        protection.EnableCalls.Should().Be(1);
+        vm.HasError.Should().BeTrue();
+        vm.IsDownloading.Should().BeFalse();
+    }
+
     private UpdaterTrustOptions CreatePinnedTrustOptions() => new()
     {
         PinnedPublicKeySpkiSha256 = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -439,5 +570,137 @@ public sealed class UpdaterSecurityTests : IDisposable
 
         public Task UpdateAsync(AppSettings settings, CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
+    }
+
+    private UpdaterService CreateFullFlowUpdater(
+        string releaseJson,
+        byte[] msiBytes,
+        string manifestContent,
+        AppExitState exitState,
+        Func<string, bool> launcher,
+        Action onShutdown)
+    {
+        var verifier = new StubPackageVerifier
+        {
+            MsiResult = new AuthenticodeVerificationResult(
+                AuthenticodeTrustStatus.Valid,
+                0,
+                UsedCachedRevocationFallback: false,
+                _trustedPublisher),
+            InstalledSigners =
+            {
+                [_appExePath] = _trustedPublisher,
+                [_serviceExePath] = _trustedPublisher,
+            },
+        };
+
+        var handler = new StubHttpHandler(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/releases", StringComparison.OrdinalIgnoreCase))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(releaseJson, Encoding.UTF8, "application/json"),
+                };
+            }
+
+            if (path.EndsWith("SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(manifestContent, Encoding.UTF8, "text/plain"),
+                };
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(msiBytes),
+            };
+        });
+
+        return new UpdaterService(
+            exitState: exitState,
+            trustOptions: CreatePinnedTrustOptions(),
+            verifier: verifier,
+            stagingRootDirectory: _tempRoot,
+            messageHandler: handler,
+            installerLauncher: launcher,
+            requestApplicationShutdown: onShutdown);
+    }
+
+    private static string BuildGitHubReleaseListJson(string tag, int sizeBytes) =>
+        $$"""
+        [
+          {
+            "tag_name": "{{tag}}",
+            "body": "Test release",
+            "draft": false,
+            "prerelease": false,
+            "assets": [
+              {
+                "name": "EduFocus-99.0.0-win-x64.msi",
+                "browser_download_url": "https://github.com/Cong-ty-TNNH-Q-Tech/EduFocus/releases/download/{{tag}}/EduFocus-99.0.0-win-x64.msi",
+                "size": {{sizeBytes}}
+              },
+              {
+                "name": "SHA256SUMS.txt",
+                "browser_download_url": "https://github.com/Cong-ty-TNNH-Q-Tech/EduFocus/releases/download/{{tag}}/SHA256SUMS.txt",
+                "size": 128
+              }
+            ]
+          }
+        ]
+        """;
+
+    private static AppSettings CreateProtectionAndUpdateEnabledSettings()
+    {
+        var now = new DateTime(2026, 12, 11, 0, 0, 0, DateTimeKind.Utc);
+        var settings = AppSettings.CreateDefault(now);
+        settings.UpdateUpdateCheck(true, now);
+        settings.EnableProtection(now);
+        return settings;
+    }
+
+    private sealed class AuthenticatedParentStub : IParentAuthorizer
+    {
+        public bool IsAuthenticated => true;
+        public void EnsureAuthorized(string operation) { }
+        public void RecordActivity() { }
+        public void Lock() { }
+    }
+
+    private sealed class RecordingProtectionUseCase(Action? onDisableForExit = null) : IProtectionUseCase
+    {
+        public int DisableForExitCalls { get; private set; }
+        public int EnableCalls { get; private set; }
+
+        public Task<ProtectionStatus> GetStatusAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(new ProtectionStatus(true, DateTime.UtcNow, true));
+
+        public Task<ProtectionOperationResult> EnableAsync(CancellationToken cancellationToken = default)
+        {
+            EnableCalls++;
+            return Task.FromResult(new ProtectionOperationResult(new ProtectionStatus(true, DateTime.UtcNow, true), true, []));
+        }
+
+        public Task<ProtectionOperationResult> DisableAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(new ProtectionOperationResult(new ProtectionStatus(false, null, true), true, []));
+
+        public Task<ProtectionOperationResult> DisableForExitAsync(CancellationToken cancellationToken = default)
+        {
+            DisableForExitCalls++;
+            onDisableForExit?.Invoke();
+            return Task.FromResult(new ProtectionOperationResult(new ProtectionStatus(false, null, true), true, []));
+        }
+
+        public Task<ProtectionOperationResult> ReconcileAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(new ProtectionOperationResult(new ProtectionStatus(true, DateTime.UtcNow, true), false, []));
+
+        public Task<ProtectionOperationResult> EnableForScheduleAsync(CancellationToken cancellationToken = default) =>
+            EnableAsync(cancellationToken);
+
+        public Task<ProtectionOperationResult> DisableForScheduleAsync(CancellationToken cancellationToken = default) =>
+            DisableAsync(cancellationToken);
     }
 }
