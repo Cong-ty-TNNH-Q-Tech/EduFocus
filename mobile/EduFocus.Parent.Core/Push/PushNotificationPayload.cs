@@ -12,6 +12,7 @@ public enum PushNotificationType
     ActivityAlert,
     SessionActivityReport,
     SubscriptionUpdated,
+    CommandCompleted,
 }
 
 public sealed record PushNotificationPayload(
@@ -20,7 +21,8 @@ public sealed record PushNotificationPayload(
     DateOnly? LocalDate,
     string DedupeKey,
     string? NotificationId = null,
-    string? Reason = null);
+    string? Reason = null,
+    Guid? CommandId = null);
 
 /// <summary>
 /// Parses push messages delivered over the primary WSS stream or optional Web Push
@@ -34,6 +36,7 @@ public static class PushNotificationPayloadParser
     public const string DateKeyName = "date";
     public const string NotificationIdKeyName = "notificationId";
     public const string ReasonKeyName = "reason";
+    public const string CommandIdKeyName = "commandId";
     private const int MaxNotificationIdLength = 64;
 
     public static bool TryParse(
@@ -63,9 +66,16 @@ public static class PushNotificationPayloadParser
             data.TryGetValue(NotificationIdKeyName, out var rawId) ? rawId : null);
         var reason = NormalizeReason(
             data.TryGetValue(ReasonKeyName, out var rawReason) ? rawReason : null);
-        var dedupeKey = notificationId is null
-            ? $"{TypeKeyOf(type)}:{localDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "unknown"}"
-            : $"{TypeKeyOf(type)}:{notificationId}";
+        Guid? commandId = data.TryGetValue(CommandIdKeyName, out var rawCommandId)
+            && Guid.TryParse(rawCommandId?.Trim(), out var parsedCommandId)
+            && parsedCommandId != Guid.Empty
+                ? parsedCommandId
+                : null;
+        var dedupeSuffix = notificationId
+            ?? commandId?.ToString("D")
+            ?? localDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
+            ?? "unknown";
+        var dedupeKey = $"{TypeKeyOf(type)}:{dedupeSuffix}";
 
         payload = new PushNotificationPayload(
             type,
@@ -73,7 +83,8 @@ public static class PushNotificationPayloadParser
             localDate,
             dedupeKey,
             notificationId,
-            reason);
+            reason,
+            commandId);
         return true;
     }
 
@@ -105,6 +116,9 @@ public static class PushNotificationPayloadParser
             case "subscription_updated":
                 type = PushNotificationType.SubscriptionUpdated;
                 return true;
+            case "command_completed":
+                type = PushNotificationType.CommandCompleted;
+                return true;
             default:
                 type = default;
                 return false;
@@ -121,6 +135,7 @@ public static class PushNotificationPayloadParser
         PushNotificationType.ActivityAlert => "activity_alert",
         PushNotificationType.SessionActivityReport => "session_activity_report",
         PushNotificationType.SubscriptionUpdated => "subscription_updated",
+        PushNotificationType.CommandCompleted => "command_completed",
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
 

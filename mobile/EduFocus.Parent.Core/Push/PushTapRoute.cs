@@ -52,6 +52,8 @@ public static class PushTapRoute
                     : "//notifications",
             PushNotificationType.SubscriptionUpdated
                 => "//settings",
+            PushNotificationType.CommandCompleted
+                => "//overview",
             _ => null,
         };
 

@@ -32,6 +32,9 @@ public static class PushNotificationContentFactory
         PushNotificationType.SubscriptionUpdated => new PushNotificationContent(
             "Gói thuê bao cập nhật",
             "Trạng thái gói bản quyền gia đình vừa được cập nhật. Mở ứng dụng để kiểm tra."),
+        PushNotificationType.CommandCompleted => new PushNotificationContent(
+            "Lệnh từ xa hoàn tất",
+            "Máy tính vừa phản hồi yêu cầu điều khiển từ xa. Mở ứng dụng để xem kết quả."),
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
 

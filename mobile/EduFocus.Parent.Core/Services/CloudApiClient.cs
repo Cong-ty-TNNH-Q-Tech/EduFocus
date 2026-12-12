@@ -7,6 +7,7 @@ using EduFocus.Cloud.Contracts.Commands;
 using EduFocus.Cloud.Contracts.Common;
 using EduFocus.Cloud.Contracts.Json;
 using EduFocus.Cloud.Contracts.Protection;
+using EduFocus.Cloud.Contracts.Snapshots;
 
 namespace EduFocus.Parent.Core.Services;
 
@@ -124,6 +125,27 @@ public interface ICloudApiClient
             "/v1/billing/redeem-voucher",
             request,
             cancellationToken: cancellationToken);
+
+    Task<byte[]> GetBinaryAsync(
+        string relativePath,
+        bool authenticated = true,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(Array.Empty<byte>());
+
+    Task<DeviceSnapshotKeyDto> RegisterSnapshotKeyAsync(
+        RegisterSnapshotKeyRequest request,
+        CancellationToken cancellationToken = default) =>
+        PutAsync<RegisterSnapshotKeyRequest, DeviceSnapshotKeyDto>(
+            "/v1/devices/me/snapshot-key",
+            request,
+            cancellationToken: cancellationToken);
+
+    Task<byte[]> DownloadSnapshotCiphertextAsync(
+        Guid commandId,
+        CancellationToken cancellationToken = default) =>
+        GetBinaryAsync(
+            $"/v1/snapshots/{commandId:D}/blob",
+            cancellationToken: cancellationToken);
 }
 
 public sealed class CloudApiClient(
@@ -236,6 +258,93 @@ public sealed class CloudApiClient(
         return GetAsync<CommandDto>(
             $"/v1/commands/{commandId:D}",
             cancellationToken: cancellationToken);
+    }
+
+    public Task<byte[]> DownloadSnapshotCiphertextAsync(
+        Guid commandId,
+        CancellationToken cancellationToken = default)
+    {
+        if (commandId == Guid.Empty)
+            throw new ArgumentException("CommandId is required.", nameof(commandId));
+
+        return GetBinaryAsync(
+            $"/v1/snapshots/{commandId:D}/blob",
+            authenticated: true,
+            cancellationToken);
+    }
+
+    public async Task<byte[]> GetBinaryAsync(
+        string relativePath,
+        bool authenticated = true,
+        CancellationToken cancellationToken = default)
+    {
+        var client = httpClientFactory.CreateClient(HttpClientName);
+        var effectiveTimeout = client.Timeout > TimeSpan.Zero && client.Timeout < _requestTimeout
+            ? client.Timeout
+            : _requestTimeout;
+
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(effectiveTimeout);
+        var effectiveToken = timeoutCts.Token;
+        var observedGeneration = authenticated
+            ? (long?)appState.LinkGeneration
+            : null;
+
+        try
+        {
+            using var request = await CreateRequestAsync(
+                HttpMethod.Get,
+                relativePath,
+                body: null,
+                authenticated,
+                effectiveToken);
+            using var response = await client
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, effectiveToken);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                throw await CreateExceptionAsync(response, effectiveToken, observedGeneration);
+            }
+
+            if (response.Content.Headers.ContentLength is { } contentLen
+                && contentLen > SnapshotEnvelopeCrypto.MaxEnvelopeBytes)
+            {
+                throw new CloudApiException(
+                    (int)response.StatusCode,
+                    "snapshot_payload_too_large",
+                    "Dữ liệu ảnh mã hóa vượt quá giới hạn an toàn 512 KB.");
+            }
+
+            await using var stream = await response.Content.ReadAsStreamAsync(effectiveToken);
+            using var memory = new MemoryStream();
+            var chunk = new byte[16 * 1024];
+            var totalRead = 0;
+            while (true)
+            {
+                var read = await stream.ReadAsync(chunk, effectiveToken);
+                if (read == 0)
+                    break;
+
+                totalRead += read;
+                if (totalRead > SnapshotEnvelopeCrypto.MaxEnvelopeBytes)
+                {
+                    throw new CloudApiException(
+                        (int)response.StatusCode,
+                        "snapshot_payload_too_large",
+                        "Dữ liệu ảnh mã hóa vượt quá giới hạn an toàn 512 KB.");
+                }
+
+                memory.Write(chunk, 0, read);
+            }
+
+            return memory.ToArray();
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && timeoutCts.IsCancellationRequested)
+        {
+            throw new TaskCanceledException(
+                "Kết nối cloud quá thời gian chờ.",
+                new TimeoutException($"Cloud request exceeded {effectiveTimeout.TotalSeconds:0.#}s."));
+        }
     }
 
     private async Task<TResponse> SendAsync<TResponse>(
