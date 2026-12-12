@@ -130,4 +130,27 @@ public class AttentionClassifierTests
         AttentionClassifier.Classify(offCenter, 120, Thresholds).State
             .Should().Be(RawAttentionState.Distracted);
     }
+
+    [Fact]
+    public void Classify_CombinedSingleYawnIn5MinAndModeratePerclos_ReturnsFrequentYawningDrowsy()
+    {
+        var temporal = new TemporalAttentionSnapshot(
+            EarClosedThreshold: 0.19,
+            IsSustainedEyeClosure: false,
+            Perclos60: 0.27,
+            YawnCount5m: 1,
+            YawnCount10m: 1,
+            Fatigue: FatigueIndicator.HighFatigue);
+
+        var classification = AttentionClassifier.Classify(Frontal, luminance: 120, Thresholds, temporal);
+
+        classification.State.Should().Be(RawAttentionState.Drowsy);
+        classification.Reason.Should().Be(AttentionReasons.FrequentYawning);
+
+        var machine = new AttentionStateMachine(Thresholds);
+        machine.Update(AttentionClassifier.Classify(Frontal, 120, Thresholds), DateTimeOffset.UtcNow);
+        machine.Update(classification, DateTimeOffset.UtcNow.AddSeconds(0.5));
+        machine.CurrentState.Should().Be(AttentionState.Drowsy);
+        machine.CurrentReason.Should().Be(AttentionReasons.FrequentYawning);
+    }
 }
