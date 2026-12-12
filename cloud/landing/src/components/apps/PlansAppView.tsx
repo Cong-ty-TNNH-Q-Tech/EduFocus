@@ -14,7 +14,7 @@ export function PlansAppView({ content }: PlansAppViewProps) {
           <Building2 className="h-4 w-4" />
           <span>{content.headerKicker}</span>
         </p>
-        <h1 className="mt-2 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+        <h1 className="mt-2 text-balance text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
           {content.headerTitle}
         </h1>
         <p className="mt-2 max-w-4xl text-sm leading-relaxed text-slate-300">

@@ -124,13 +124,13 @@ export function MacDesktopSurface({
 
               <div className="mt-3 border-t border-white/12 pt-2.5">
                 {!hasVisibleWindow ? (
-                  <h1 className="text-sm font-extrabold tracking-tight text-white">
+                  <h1 className="text-balance text-sm font-extrabold tracking-tight text-white">
                     {isVi
                       ? 'EduFocus — Hệ sinh thái Tập trung Học tập Số'
                       : 'EduFocus — Intelligent Study-Focus Ecosystem'}
                   </h1>
                 ) : (
-                  <p className="text-sm font-extrabold tracking-tight text-white">
+                  <p className="text-balance text-sm font-extrabold tracking-tight text-white">
                     {isVi
                       ? 'EduFocus — Hệ sinh thái Tập trung Học tập Số'
                       : 'EduFocus — Intelligent Study-Focus Ecosystem'}
@@ -304,7 +304,7 @@ export function MacDesktopSurface({
       {hasVisibleWindow ? (
         <div
           onClick={(e) => e.stopPropagation()}
-          className="relative z-20 mx-auto flex w-full max-w-7xl flex-1 items-center justify-center gap-3"
+          className="relative z-20 mx-auto flex w-full max-w-7xl flex-1 items-center justify-center gap-3 min-[1400px]:max-w-[1440px]"
         >
           {/* macOS Stage Manager Side Strip */}
           {stageManagerOn && !isWindowFullscreen && stageApps.length > 0 ? (

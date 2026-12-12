@@ -85,7 +85,7 @@ export function MacWindow({
         className={`macos-window animate-window-open relative z-10 flex w-full flex-col overflow-hidden ${
           isWindowFullscreen
             ? 'fixed bottom-0 left-0 right-0 top-8 z-30 h-[calc(100vh-2rem)] max-w-none rounded-none'
-            : 'h-[calc(100vh-8.4rem)] max-h-[46rem] max-w-6xl rounded-2xl'
+            : 'h-[calc(100vh-8.4rem)] max-h-[46rem] max-w-6xl rounded-2xl min-[1400px]:max-w-7xl'
         }`}
       >
         {/* macOS Translucent Window Title Bar (Double-click toggles full screen like real macOS!) */}

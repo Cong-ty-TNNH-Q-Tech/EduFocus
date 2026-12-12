@@ -170,22 +170,22 @@ export function MacMenuBar({
   return (
     <header
       ref={headerRef}
-      className="macos-menubar relative z-50 flex h-8 w-full shrink-0 select-none items-center justify-between px-2.5 text-[12px] text-slate-100 sm:px-3.5"
+      className="macos-menubar relative z-50 flex h-8 w-full shrink-0 select-none items-center justify-between gap-2 px-2.5 text-[12px] text-slate-100 sm:px-3.5 min-[1400px]:px-5"
     >
       {/* Left macOS System & Active Application Menu Bar */}
-      <div className="flex items-center gap-0.5 sm:gap-1">
+      <div className="flex min-w-0 shrink-0 items-center gap-0.5 sm:gap-1">
         {/* Top-Left System Crest Menu (like Apple menu ) */}
-        <div className="relative">
+        <div className="relative shrink-0">
           <button
             type="button"
             onClick={() => setOpenMenu(openMenu === 'system' ? null : 'system')}
             aria-expanded={openMenu === 'system'}
             aria-label={menuBar.aboutProjectTitle}
-            className={`inline-flex items-center gap-1 rounded px-2 py-0.5 font-bold text-white transition ${
+            className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-2 py-0.5 font-bold text-white transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 ${
               openMenu === 'system' ? 'bg-white/20' : 'hover:bg-white/14'
             }`}
           >
-            <GraduationCap className="h-4 w-4 text-white" />
+            <GraduationCap className="h-4 w-4 shrink-0 text-white" />
           </button>
 
           {openMenu === 'system' ? (
@@ -292,18 +292,19 @@ export function MacMenuBar({
               onOpenFinder();
             }
           }}
-          className="rounded px-2 py-0.5 font-bold tracking-tight text-white transition hover:bg-white/12"
+          className="max-w-[9.5rem] shrink-0 truncate whitespace-nowrap rounded px-2 py-0.5 font-bold tracking-tight text-white transition hover:bg-white/12 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 sm:max-w-none"
         >
           {activeMenuTitle}
         </button>
 
-        {/* File / Project Apps Dropdown */}
-        <div className="relative">
+        {/* File / Project Apps Dropdown (acts as quick menu below desktop breakpoint too) */}
+        <div className="relative shrink-0">
           <button
             type="button"
             onClick={() => setOpenMenu(openMenu === 'file' ? null : 'file')}
             aria-expanded={openMenu === 'file'}
-            className={`rounded px-2 py-0.5 font-medium text-slate-100 transition ${
+            aria-controls="macos-file-apps-menu"
+            className={`shrink-0 whitespace-nowrap rounded px-2 py-0.5 font-medium text-slate-100 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 ${
               openMenu === 'file' ? 'bg-white/20' : 'hover:bg-white/12'
             }`}
           >
@@ -311,7 +312,10 @@ export function MacMenuBar({
           </button>
 
           {openMenu === 'file' ? (
-            <div className="macos-popover absolute left-0 top-7 z-50 w-72 rounded-xl p-1.5 text-left text-xs">
+            <div
+              id="macos-file-apps-menu"
+              className="macos-popover absolute left-0 top-7 z-50 w-72 rounded-xl p-1.5 text-left text-xs"
+            >
               <button
                 type="button"
                 onClick={() => {
@@ -325,6 +329,18 @@ export function MacMenuBar({
                   {isVi ? 'Mở Finder (Thư mục Ứng dụng)' : 'Open Finder (Applications)'}
                 </span>
                 <span className="font-mono text-[10px] opacity-75">⌘N</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenApp('authors');
+                  setOpenMenu(null);
+                }}
+                className="mt-1 flex w-full items-center justify-between gap-2 rounded-lg border border-indigo-400/35 bg-indigo-500/20 px-2.5 py-1.5 text-left font-semibold text-indigo-100 transition hover:bg-indigo-500 hover:text-white min-[1240px]:hidden"
+              >
+                <span>{isVi ? 'Hồ sơ 2 tác giả' : '2 Student Authors'}</span>
+                <span className="font-mono text-[10px] opacity-80">11B5 · 10C1</span>
               </button>
 
               <div className="my-1 h-px bg-white/12" />
@@ -370,13 +386,13 @@ export function MacMenuBar({
           ) : null}
         </div>
 
-        {/* View Menu */}
-        <div className="relative hidden md:block">
+        {/* View Menu — enabled from 1240px+ to prevent mid-desktop crowding */}
+        <div className="relative hidden shrink-0 min-[1240px]:block">
           <button
             type="button"
             onClick={() => setOpenMenu(openMenu === 'view' ? null : 'view')}
             aria-expanded={openMenu === 'view'}
-            className={`rounded px-2 py-0.5 font-medium text-slate-100 transition ${
+            className={`shrink-0 whitespace-nowrap rounded px-2 py-0.5 font-medium text-slate-100 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 ${
               openMenu === 'view' ? 'bg-white/20' : 'hover:bg-white/12'
             }`}
           >
@@ -453,13 +469,13 @@ export function MacMenuBar({
           ) : null}
         </div>
 
-        {/* Window Menu */}
-        <div className="relative hidden lg:block">
+        {/* Window Menu — enabled from 1240px+ */}
+        <div className="relative hidden shrink-0 min-[1240px]:block">
           <button
             type="button"
             onClick={() => setOpenMenu(openMenu === 'window' ? null : 'window')}
             aria-expanded={openMenu === 'window'}
-            className={`rounded px-2 py-0.5 font-medium text-slate-100 transition ${
+            className={`shrink-0 whitespace-nowrap rounded px-2 py-0.5 font-medium text-slate-100 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 ${
               openMenu === 'window' ? 'bg-white/20' : 'hover:bg-white/12'
             }`}
           >
@@ -516,17 +532,17 @@ export function MacMenuBar({
           ) : null}
         </div>
 
-        {/* Jury Q&A Menu */}
+        {/* Jury Q&A Menu — shown from 1400px+ so 1024–1399px viewports never crowd or wrap */}
         <button
           type="button"
           onClick={() => onOpenApp('faq')}
-          className="hidden rounded px-2 py-0.5 font-medium text-slate-200 transition hover:bg-white/12 hover:text-white lg:inline-flex"
+          className="hidden shrink-0 whitespace-nowrap rounded px-2 py-0.5 font-medium text-slate-200 transition hover:bg-white/12 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 min-[1400px]:inline-flex"
         >
           {menuBar.helpMenu}
         </button>
       </div>
 
-      {/* Center Authentic MacBook Pro 16" Camera Notch + Green Privacy LED */}
+      {/* Center Authentic MacBook Pro 16" Camera Notch + Green Privacy LED (shown from 1400px+ to avoid colliding with menus) */}
       <div
         aria-hidden="true"
         title={
@@ -536,7 +552,7 @@ export function MacMenuBar({
               : 'MacBook Privacy LED: In-RAM Gaze AI Simulation Active'
             : 'FaceTime HD Camera'
         }
-        className="macos-notch pointer-events-auto absolute left-1/2 top-0 hidden h-6 w-40 -translate-x-1/2 items-center justify-center gap-2.5 rounded-b-xl xl:flex"
+        className="macos-notch pointer-events-auto absolute left-1/2 top-0 hidden h-6 w-40 -translate-x-1/2 items-center justify-center gap-2.5 rounded-b-xl min-[1400px]:flex"
       >
         <span className="h-2.5 w-2.5 rounded-full bg-slate-900 ring-1 ring-indigo-500/35" />
         <span
@@ -549,19 +565,19 @@ export function MacMenuBar({
       </div>
 
       {/* Right macOS Status Icons, Full Screen Toggle, Control Center & Clock */}
-      <div className="flex items-center gap-1 sm:gap-1.5">
+      <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
         {focusModeOn ? (
           <span
             title={isVi ? 'Chế độ Tập trung Giờ học đang bật' : 'Study Focus On'}
-            className="hidden items-center gap-1 rounded-full bg-indigo-500/25 px-2 py-0.5 text-[10px] font-semibold text-indigo-200 md:inline-flex"
+            className="hidden shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-indigo-500/25 px-2 py-0.5 text-[10px] font-semibold text-indigo-200 min-[1240px]:inline-flex"
           >
-            <Moon className="h-3 w-3 text-indigo-300" />
-            <span className="hidden 2xl:inline">Focus</span>
+            <Moon className="h-3 w-3 shrink-0 text-indigo-300" />
+            <span className="hidden min-[1536px]:inline">Focus</span>
           </span>
         ) : null}
 
-        <span className="hidden items-center gap-1 rounded-full border border-emerald-400/25 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-200 2xl:inline-flex">
-          <ShieldCheck className="h-3 w-3 text-emerald-300" />
+        <span className="hidden shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-emerald-400/25 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-200 min-[1536px]:inline-flex">
+          <ShieldCheck className="h-3 w-3 shrink-0 text-emerald-300" />
           <span>Local-first · SQLCipher</span>
         </span>
 
@@ -569,7 +585,7 @@ export function MacMenuBar({
         <button
           type="button"
           onClick={onToggleBrowserFullscreen}
-          className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-semibold transition ${
+          className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 ${
             isBrowserFullscreen
               ? 'border-emerald-400/45 bg-emerald-500/25 text-emerald-100 hover:bg-emerald-500/35'
               : 'border-white/20 bg-white/10 text-white hover:bg-white/20'
@@ -585,11 +601,11 @@ export function MacMenuBar({
           }
         >
           {isBrowserFullscreen ? (
-            <Minimize className="h-3 w-3 text-emerald-300" />
+            <Minimize className="h-3 w-3 shrink-0 text-emerald-300" />
           ) : (
-            <Maximize className="h-3 w-3 text-cyan-300" />
+            <Maximize className="h-3 w-3 shrink-0 text-cyan-300" />
           )}
-          <span>
+          <span className="sr-only sm:not-sr-only">
             {isBrowserFullscreen
               ? isVi
                 ? 'Thoát Full'
@@ -604,26 +620,26 @@ export function MacMenuBar({
         <button
           type="button"
           onClick={onOpenSpotlight}
-          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-slate-100 transition hover:bg-white/15"
+          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 text-slate-100 transition hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
           aria-label={menuBar.spotlightHint}
           title={`${menuBar.spotlightHint} (⌘K)`}
         >
-          <Search className="h-3.5 w-3.5" />
+          <Search className="h-3.5 w-3.5 shrink-0" />
         </button>
 
         {/* macOS Control Center Button */}
-        <div className="relative">
+        <div className="relative shrink-0">
           <button
             type="button"
             onClick={() => setOpenMenu(openMenu === 'control' ? null : 'control')}
             aria-expanded={openMenu === 'control'}
             aria-label="Control Center"
             title="Control Center"
-            className={`inline-flex items-center rounded px-1.5 py-0.5 text-slate-100 transition ${
+            className={`inline-flex shrink-0 items-center whitespace-nowrap rounded px-1.5 py-0.5 text-slate-100 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 ${
               openMenu === 'control' ? 'bg-white/22' : 'hover:bg-white/15'
             }`}
           >
-            <SlidersHorizontal className="h-3.5 w-3.5" />
+            <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
           </button>
 
           {openMenu === 'control' ? (
@@ -647,13 +663,13 @@ export function MacMenuBar({
         <div
           role="group"
           aria-label="Language switcher"
-          className="inline-flex items-center rounded border border-white/18 bg-slate-950/45 p-0.5 text-[10px] font-bold"
+          className="inline-flex shrink-0 items-center whitespace-nowrap rounded border border-white/18 bg-slate-950/45 p-0.5 text-[10px] font-bold"
         >
           <a
             href="/"
             onClick={handleLocaleClick('vi')}
             aria-current={locale === 'vi' ? 'page' : undefined}
-            className={`rounded-[3px] px-1.5 py-0.2 transition ${
+            className={`shrink-0 whitespace-nowrap rounded-[3px] px-1.5 py-0.2 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 ${
               locale === 'vi' ? 'bg-white text-slate-950' : 'text-slate-300 hover:text-white'
             }`}
           >
@@ -663,7 +679,7 @@ export function MacMenuBar({
             href="/en/"
             onClick={handleLocaleClick('en')}
             aria-current={locale === 'en' ? 'page' : undefined}
-            className={`rounded-[3px] px-1.5 py-0.2 transition ${
+            className={`shrink-0 whitespace-nowrap rounded-[3px] px-1.5 py-0.2 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 ${
               locale === 'en' ? 'bg-white text-slate-950' : 'text-slate-300 hover:text-white'
             }`}
           >
@@ -673,14 +689,16 @@ export function MacMenuBar({
 
         <span
           aria-hidden="true"
-          className="hidden items-center gap-1.5 px-1 text-slate-200 md:inline-flex"
+          className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap px-1 text-slate-200 min-[1240px]:inline-flex"
         >
-          <Wifi className="h-3.5 w-3.5" />
+          <Wifi className="h-3.5 w-3.5 shrink-0" />
           <span className="font-mono text-[10px] text-slate-300">100%</span>
-          <BatteryCharging className="h-4 w-4 text-emerald-300" />
+          <BatteryCharging className="h-4 w-4 shrink-0 text-emerald-300" />
         </span>
 
-        <span className="px-1 font-medium tracking-tight text-white">{clockText}</span>
+        <span className="hidden shrink-0 whitespace-nowrap px-1 font-medium tracking-tight text-white sm:inline-block">
+          {clockText}
+        </span>
       </div>
     </header>
   );
