@@ -18,7 +18,7 @@ public sealed class InitializationTests
         var result = await db.CreateInitializer().InitializeAsync();
 
         result.WasCreated.Should().BeTrue();
-        result.AppliedMigrations.Should().HaveCount(11)
+        result.AppliedMigrations.Should().HaveCount(12)
             .And.Contain(migration => migration.EndsWith("_InitialEduFocusSchema"))
             .And.Contain(migration => migration.EndsWith("_AddOnboardingConsent"))
             .And.Contain(migration => migration.EndsWith("_AddProtectionSource"))
@@ -29,7 +29,8 @@ public sealed class InitializationTests
             .And.Contain(migration => migration.EndsWith("_AddCloudActivitySharing"))
             .And.Contain(migration => migration.EndsWith("_AddCloudExecutedCommands"))
             .And.Contain(migration => migration.EndsWith("_AddCloudConsentVersions"))
-            .And.Contain(migration => migration.EndsWith("_AddGazeAndYawnAttentionMetrics"));
+            .And.Contain(migration => migration.EndsWith("_AddGazeAndYawnAttentionMetrics"))
+            .And.Contain(migration => migration.EndsWith("_AddLocalLicenseLease"));
         result.BackupPath.Should().BeNull();
         File.Exists(db.DatabasePath).Should().BeTrue();
         db.Logger.Errors.Should().BeEmpty();
@@ -204,8 +205,8 @@ public sealed class InitializationTests
 
         var result = await db.CreateInitializer().InitializeAsync();
 
-        result.AppliedMigrations.Should().HaveCount(10);
-        result.AppliedMigrations[result.AppliedMigrations.Count - 1].Should().EndWith("_AddGazeAndYawnAttentionMetrics");
+        result.AppliedMigrations.Should().HaveCount(11);
+        result.AppliedMigrations[result.AppliedMigrations.Count - 1].Should().EndWith("_AddLocalLicenseLease");
         result.BackupPath.Should().NotBeNullOrEmpty();
         File.Exists(result.BackupPath!).Should().BeTrue();
 

@@ -19,6 +19,7 @@ public sealed class SchemaTests
         "CloudExecutedCommands",
         "CloudLink",
         "CloudOutbox",
+        "LicenseLeases",
         "ParentCredentials",
         "ScheduleWindows",
         "StudySessions"
@@ -49,6 +50,7 @@ public sealed class SchemaTests
         "IX_StudySessions_Status",
         "UX_BlockRules_RuleType_MatchType_NormalizedValue_Effect",
         "UX_CloudOutbox_ClientEventId",
+        "UX_LicenseLeases_DesktopDeviceId",
         "UX_StudySessions_Active"
     ];
 
@@ -103,7 +105,7 @@ public sealed class SchemaTests
             connection,
             "SELECT MigrationId FROM __EFMigrationsHistory ORDER BY MigrationId;");
 
-        migrations.Should().HaveCount(11)
+        migrations.Should().HaveCount(12)
             .And.Contain(migration => migration.EndsWith("_InitialEduFocusSchema"))
             .And.Contain(migration => migration.EndsWith("_AddOnboardingConsent"))
             .And.Contain(migration => migration.EndsWith("_AddProtectionSource"))
@@ -114,7 +116,8 @@ public sealed class SchemaTests
             .And.Contain(migration => migration.EndsWith("_AddCloudActivitySharing"))
             .And.Contain(migration => migration.EndsWith("_AddCloudExecutedCommands"))
             .And.Contain(migration => migration.EndsWith("_AddCloudConsentVersions"))
-            .And.Contain(migration => migration.EndsWith("_AddGazeAndYawnAttentionMetrics"));
+            .And.Contain(migration => migration.EndsWith("_AddGazeAndYawnAttentionMetrics"))
+            .And.Contain(migration => migration.EndsWith("_AddLocalLicenseLease"));
     }
 
     [Fact]

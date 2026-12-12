@@ -45,5 +45,7 @@ public enum AuditEventType
     CloudSyncFailed,
     CloudActivitySharingChanged,
     RemoteProtectionCommand,
-    ProtectionDegraded
+    ProtectionDegraded,
+    LicenseTamperDetected,
+    LicenseRefreshed
 }

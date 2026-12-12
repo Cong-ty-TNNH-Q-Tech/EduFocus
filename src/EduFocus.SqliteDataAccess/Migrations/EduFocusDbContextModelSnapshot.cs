@@ -679,6 +679,77 @@ namespace EduFocus.SqliteDataAccess.Migrations
                     b.ToTable("CloudOutbox", (string)null);
                 });
 
+            modelBuilder.Entity("EduFocus.Domain.Entities.LicenseLease", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT(36)");
+
+                    b.Property<Guid>("DesktopDeviceId")
+                        .HasColumnType("TEXT(36)");
+
+                    b.Property<string>("EntitlementsCsv")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("TEXT(512)");
+
+                    b.Property<Guid>("FamilyId")
+                        .HasColumnType("TEXT(36)");
+
+                    b.Property<string>("GraceExpiresAtUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT(28)");
+
+                    b.Property<string>("IssuedAtUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT(28)");
+
+                    b.Property<string>("LeaseExpiresAtUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT(28)");
+
+                    b.Property<string>("PlanCode")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT(64)");
+
+                    b.Property<string>("SchoolOrganizationName")
+                        .HasMaxLength(256)
+                        .HasColumnType("TEXT(256)");
+
+                    b.Property<string>("SignedToken")
+                        .IsRequired()
+                        .HasMaxLength(4096)
+                        .HasColumnType("TEXT(4096)");
+
+                    b.Property<string>("SubscriptionExpiresAtUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT(28)");
+
+                    b.Property<string>("UpdatedAtUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT(28)");
+
+                    b.Property<long>("VerifiedMonotonicTicks")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(0L);
+
+                    b.Property<string>("VerifiedWallClockUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT(28)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DesktopDeviceId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_LicenseLeases_DesktopDeviceId");
+
+                    b.ToTable("LicenseLeases", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_LicenseLeases_VerifiedMonotonicTicks", "\"VerifiedMonotonicTicks\" >= 0");
+                        });
+                });
+
             modelBuilder.Entity("EduFocus.Domain.Entities.ParentCredential", b =>
                 {
                     b.Property<Guid>("Id")
