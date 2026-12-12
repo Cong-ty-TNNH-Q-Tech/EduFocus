@@ -1,10 +1,13 @@
+using EduFocus.Domain.Attention;
+
 namespace EduFocus.UseCases.Attention;
 
 /// <summary>
-/// Sampling cadence for UC08. One second (1 FPS) sits inside the 1–2 FPS
-/// target from the architecture; the pipeline validates the value at startup.
+/// Sampling cadence and temporal feature thresholds for UC08 / UC21.
 /// </summary>
-public sealed record AttentionPipelineOptions(TimeSpan SampleInterval)
+public sealed record AttentionPipelineOptions(
+    TimeSpan SampleInterval,
+    AttentionThresholds? Thresholds = null)
 {
     public static AttentionPipelineOptions Default { get; } = new(TimeSpan.FromSeconds(1));
 }

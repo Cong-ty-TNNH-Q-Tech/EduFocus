@@ -7,10 +7,9 @@ using EduFocus.Ports.Outbound.Services;
 namespace EduFocus.UseCases.Attention;
 
 /// <summary>
-/// Attention sampling loop (UC08, issue #31): captures through the camera
-/// supervisor, runs inference on the managed frame, disposes the frame before
-/// publishing the sample and never persists image data. Classification,
-/// aggregation and session coverage belong to issues #32/#33.
+/// Attention sampling loop (UC08 / UC21, issues #31, #183): captures through the camera
+/// supervisor, runs inference on the managed frame, evaluates session temporal EAR/PERCLOS
+/// and yawn windows, disposes the frame before publishing the sample, and never persists image data.
 /// </summary>
 public sealed class AttentionPipelineService : IAttentionPipelineUseCase, IAsyncDisposable
 {
@@ -21,6 +20,8 @@ public sealed class AttentionPipelineService : IAttentionPipelineUseCase, IAsync
     private readonly IAppLogger _logger;
     private readonly TimeProvider _timeProvider;
     private readonly AttentionPipelineOptions _options;
+    private readonly AttentionThresholds _thresholds;
+    private readonly FatigueWindowTracker _fatigueTracker = new();
     private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
     private readonly SemaphoreSlim _sampleGate = new(1, 1);
 
@@ -42,16 +43,22 @@ public sealed class AttentionPipelineService : IAttentionPipelineUseCase, IAsync
         _analyzer = analyzer ?? throw new ArgumentNullException(nameof(analyzer));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
+        ArgumentNullException.ThrowIfNull(options);
 
-        if (options is null)
-            throw new ArgumentNullException(nameof(options));
         if (options.SampleInterval <= TimeSpan.Zero || options.SampleInterval > TimeSpan.FromSeconds(5))
             throw new ArgumentOutOfRangeException(nameof(options), "Sample interval must be between 0 and 5 seconds.");
 
         _options = options;
+        _thresholds = options.Thresholds ?? new AttentionThresholds();
     }
 
     public bool IsRunning => _running;
+
+    public int TotalSessionYawns => _fatigueTracker.TotalSessionYawns;
+
+    public double? BaselineOpenEar => _fatigueTracker.BaselineOpenEar;
+
+    public void ResetSessionMetrics() => _fatigueTracker.Reset();
 
     internal SemaphoreSlim LifecycleGate => _lifecycleGate;
 
@@ -67,6 +74,7 @@ public sealed class AttentionPipelineService : IAttentionPipelineUseCase, IAsync
 
             await StopCoreAsync().ConfigureAwait(false);
 
+            _fatigueTracker.Reset();
             _cameraOwned = true;
             _lastCameraFailure = CameraFailureKind.None;
             _lastAnalysisError = null;
@@ -314,6 +322,7 @@ public sealed class AttentionPipelineService : IAttentionPipelineUseCase, IAsync
         }
 
         _lastAnalysisError = null;
+        var temporal = _fatigueTracker.Evaluate(result.Face, sampledAt, _thresholds);
 
         return new AttentionSample(
             sampledAt,
@@ -322,7 +331,8 @@ public sealed class AttentionPipelineService : IAttentionPipelineUseCase, IAsync
             Luminance: result.Luminance,
             CaptureMs: captureMs,
             DetectMs: result.DetectMs,
-            Error: null);
+            Error: null,
+            Temporal: temporal);
     }
 
     private AttentionSample BuildCameraFailure(

@@ -35,6 +35,7 @@ public sealed class AttentionMonitorService : IAttentionMonitorUseCase, IAsyncDi
     private readonly AttentionMonitoringOptions _options;
     private readonly AttentionThresholds _baseThresholds;
     private volatile AttentionThresholds _activeThresholds;
+    private readonly FatigueWindowTracker _fallbackFatigueTracker = new();
     private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
     private readonly SemaphoreSlim _pipelineSyncGate = new(1, 1);
 
@@ -153,6 +154,7 @@ public sealed class AttentionMonitorService : IAttentionMonitorUseCase, IAsyncDi
 
             _sessionId = sessionId;
             _activeThresholds = thresholds;
+            _fallbackFatigueTracker.Reset();
             _machine = new AttentionStateMachine(thresholds);
             _window = new AttentionStateWindow(
                 _options.WindowDuration,
@@ -394,7 +396,13 @@ public sealed class AttentionMonitorService : IAttentionMonitorUseCase, IAsyncDi
             return false;
         }
 
-        var classification = AttentionClassifier.Classify(observation, sample.Luminance, _activeThresholds);
+        var temporal = sample.Temporal;
+        if (temporal is null && (observation.EyeAspectRatio.HasValue || observation.MouthAspectRatio.HasValue))
+        {
+            temporal = _fallbackFatigueTracker.Evaluate(observation, sampledAt, _activeThresholds);
+        }
+
+        var classification = AttentionClassifier.Classify(observation, sample.Luminance, _activeThresholds, temporal);
         var smoothed = window.Observe(classification, sampledAt);
 
         if (smoothed is null)
