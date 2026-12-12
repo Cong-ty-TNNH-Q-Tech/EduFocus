@@ -79,6 +79,26 @@ public sealed class SnapshotRateLimiter
         }
     }
 
+    public void ReleaseReservation(Guid familyId, DateTimeOffset reservedAtUtc)
+    {
+        if (!_windows.TryGetValue(familyId, out var bucket))
+        {
+            return;
+        }
+
+        lock (bucket.Gate)
+        {
+            for (var i = bucket.Timestamps.Count - 1; i >= 0; i--)
+            {
+                if (bucket.Timestamps[i] == reservedAtUtc)
+                {
+                    bucket.Timestamps.RemoveAt(i);
+                    break;
+                }
+            }
+        }
+    }
+
     private sealed class FamilyWindow
     {
         public object Gate { get; } = new();

@@ -326,6 +326,7 @@ public sealed class CloudMaintenanceService(
         CancellationToken cancellationToken)
     {
         var overdue = await db.Commands
+            .AsNoTracking()
             .Where(c => (c.Status == RemoteCommandStatus.Pending
                     || c.Status == RemoteCommandStatus.Delivered)
                 && c.ExpiresAtUtc <= now)
@@ -335,11 +336,18 @@ public sealed class CloudMaintenanceService(
             return;
         }
 
+        var anyExpired = false;
         foreach (var command in overdue)
         {
-            CommandEndpoints.MarkExpired(db, command, now);
+            if (await CommandEndpoints.TryExpireCommandAtomicallyAsync(db, command, now, cancellationToken))
+            {
+                anyExpired = true;
+            }
         }
 
-        await db.SaveChangesAsync(cancellationToken);
+        if (anyExpired)
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
     }
 }

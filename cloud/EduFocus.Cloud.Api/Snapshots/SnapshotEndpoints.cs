@@ -257,6 +257,41 @@ public static class SnapshotEndpoints
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
+        // Re-verify inside the transaction that the command is still Delivered & unexpired AND recipient device is not revoked.
+        var activeCommand = await db.Commands
+            .FirstOrDefaultAsync(
+                c => c.Id == commandId
+                    && c.FamilyId == familyId
+                    && c.DesktopDeviceId == desktopDeviceId,
+                cancellationToken);
+        if (activeCommand is null
+            || activeCommand.Kind != RemoteCommandKind.CaptureSnapshot
+            || activeCommand.Status != RemoteCommandStatus.Delivered
+            || activeCommand.ExpiresAtUtc <= now)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return ApiResults.Error(
+                StatusCodes.Status409Conflict,
+                "command_not_accepting_payload",
+                "Lệnh chụp không còn ở trạng thái đang thực thi hoặc đã hết hạn 60 giây.");
+        }
+
+        var recipientActive = await db.Devices
+            .AsNoTracking()
+            .AnyAsync(
+                d => d.Id == activeCommand.RequestedByDeviceId
+                    && d.FamilyId == familyId
+                    && d.RevokedAtUtc == null,
+                cancellationToken);
+        if (!recipientActive)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return ApiResults.Error(
+                StatusCodes.Status409Conflict,
+                "command_not_accepting_payload",
+                "Thiết bị phụ huynh yêu cầu lệnh chụp đã bị thu hồi.");
+        }
+
         await db.EncryptedSnapshots
             .Where(s => s.CommandId == commandId || s.ExpiresAtUtc <= now)
             .ExecuteDeleteAsync(cancellationToken);
@@ -266,14 +301,14 @@ public static class SnapshotEndpoints
             CommandId = commandId,
             FamilyId = familyId,
             DesktopDeviceId = desktopDeviceId,
-            RecipientDeviceId = command.RequestedByDeviceId,
+            RecipientDeviceId = activeCommand.RequestedByDeviceId,
             Ciphertext = buffer,
             ByteLength = buffer.Length,
             CreatedAtUtc = now,
             ExpiresAtUtc = expiresAt,
         });
 
-        command.PayloadReadyAtUtc = now;
+        activeCommand.PayloadReadyAtUtc = now;
 
         db.CloudAuditLogs.Add(CloudAudit.Create(
             familyId,

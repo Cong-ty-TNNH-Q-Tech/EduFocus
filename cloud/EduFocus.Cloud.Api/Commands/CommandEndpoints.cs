@@ -126,7 +126,9 @@ public static class CommandEndpoints
         }
 
         var now = timeProvider.GetUtcNow();
-        if (request.Kind == ContractCommandKind.CaptureSnapshot)
+        var isSnapshot = request.Kind == ContractCommandKind.CaptureSnapshot;
+        var snapshotReserved = false;
+        if (isSnapshot)
         {
             var subscription = await entitlementEvaluator.EvaluateFamilyAsync(familyId, cancellationToken);
             if (subscription is null
@@ -142,28 +144,44 @@ public static class CommandEndpoints
             {
                 return snapRejected;
             }
+
+            snapshotReserved = true;
         }
 
         RemoteCommand command;
+        var committed = false;
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         try
         {
             var active = await db.Commands
                 .Where(c => c.DesktopDeviceId == desktop.Id
+                    && (isSnapshot
+                        ? c.Kind == EntityCommandKind.CaptureSnapshot
+                        : c.Kind != EntityCommandKind.CaptureSnapshot)
                     && (c.Status == EntityCommandStatus.Pending
                         || c.Status == EntityCommandStatus.Delivered))
                 .ToListAsync(cancellationToken);
 
+            List<Guid>? terminatedSnapshotIds = null;
             foreach (var existing in active)
             {
                 if (existing.ExpiresAtUtc <= now)
                 {
                     MarkExpired(db, existing, now);
+                    if (existing.Kind == EntityCommandKind.CaptureSnapshot)
+                    {
+                        (terminatedSnapshotIds ??= []).Add(existing.Id);
+                    }
                 }
                 else if (existing.Status == EntityCommandStatus.Delivered || !request.ReplacePending)
                 {
                     await transaction.RollbackAsync(cancellationToken);
+                    if (snapshotReserved)
+                    {
+                        snapshotRateLimiter.ReleaseReservation(familyId, now);
+                    }
+
                     return CommandPendingConflict();
                 }
                 else
@@ -171,6 +189,11 @@ public static class CommandEndpoints
                     existing.Status = EntityCommandStatus.Cancelled;
                     existing.CompletedAtUtc = now;
                     existing.ResultCode = "superseded";
+                    if (existing.Kind == EntityCommandKind.CaptureSnapshot)
+                    {
+                        (terminatedSnapshotIds ??= []).Add(existing.Id);
+                    }
+
                     db.CloudAuditLogs.Add(CloudAudit.Create(
                         familyId,
                         mobileDeviceId,
@@ -186,12 +209,18 @@ public static class CommandEndpoints
                 }
             }
 
+            if (terminatedSnapshotIds is { Count: > 0 })
+            {
+                await db.EncryptedSnapshots
+                    .Where(s => terminatedSnapshotIds.Contains(s.CommandId))
+                    .ExecuteDeleteAsync(cancellationToken);
+            }
+
             if (active.Count > 0)
             {
                 await db.SaveChangesAsync(cancellationToken);
             }
 
-            var isSnapshot = request.Kind == ContractCommandKind.CaptureSnapshot;
             command = new RemoteCommand
             {
                 Id = Guid.NewGuid(),
@@ -224,11 +253,24 @@ public static class CommandEndpoints
 
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
+            committed = true;
         }
         catch (DbUpdateException)
         {
             await transaction.RollbackAsync(cancellationToken);
+            if (snapshotReserved)
+            {
+                snapshotRateLimiter.ReleaseReservation(familyId, now);
+            }
+
             return CommandPendingConflict();
+        }
+        finally
+        {
+            if (!committed && snapshotReserved)
+            {
+                snapshotRateLimiter.ReleaseReservation(familyId, now);
+            }
         }
 
         waitRegistry.Notify(desktop.Id);
@@ -334,12 +376,18 @@ public static class CommandEndpoints
 
         RemoteCommand? chosen = null;
         var mutated = false;
+        List<Guid>? expiredSnapshotIds = null;
 
         foreach (var candidate in active)
         {
             if (candidate.ExpiresAtUtc <= now)
             {
                 MarkExpired(db, candidate, now);
+                if (candidate.Kind == EntityCommandKind.CaptureSnapshot)
+                {
+                    (expiredSnapshotIds ??= []).Add(candidate.Id);
+                }
+
                 mutated = true;
                 continue;
             }
@@ -392,6 +440,13 @@ public static class CommandEndpoints
                     mutated = true;
                 }
             }
+        }
+
+        if (expiredSnapshotIds is { Count: > 0 })
+        {
+            await db.EncryptedSnapshots
+                .Where(s => expiredSnapshotIds.Contains(s.CommandId))
+                .ExecuteDeleteAsync(cancellationToken);
         }
 
         if (mutated)
@@ -457,6 +512,7 @@ public static class CommandEndpoints
         var now = timeProvider.GetUtcNow();
 
         var command = await db.Commands
+            .AsNoTracking()
             .FirstOrDefaultAsync(
                 c => c.Id == commandId
                     && c.FamilyId == familyId
@@ -472,16 +528,49 @@ public static class CommandEndpoints
             return Results.Ok(ToDto(command, now));
         }
 
-        command.Status = request.Status switch
+        var targetStatus = request.Status switch
         {
             ContractCommandOutcome.Succeeded => EntityCommandStatus.Succeeded,
             ContractCommandOutcome.Failed => EntityCommandStatus.Failed,
             _ => EntityCommandStatus.Expired,
         };
-        command.DeliveredAtUtc ??= now;
-        command.CompletedAtUtc = now;
-        command.ResultCode = code ?? DefaultCode(request.Status);
-        command.ResultMessage = message;
+        var finalCode = code ?? DefaultCode(request.Status);
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var updated = await db.Commands
+            .Where(c => c.Id == commandId
+                && c.FamilyId == familyId
+                && c.DesktopDeviceId == desktopDeviceId
+                && (c.Status == EntityCommandStatus.Pending || c.Status == EntityCommandStatus.Delivered))
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(c => c.Status, targetStatus)
+                    .SetProperty(c => c.DeliveredAtUtc, c => c.DeliveredAtUtc ?? now)
+                    .SetProperty(c => c.CompletedAtUtc, now)
+                    .SetProperty(c => c.ResultCode, finalCode)
+                    .SetProperty(c => c.ResultMessage, message),
+                cancellationToken);
+
+        if (updated == 0)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            var latest = await db.Commands
+                .AsNoTracking()
+                .FirstOrDefaultAsync(
+                    c => c.Id == commandId
+                        && c.FamilyId == familyId
+                        && c.DesktopDeviceId == desktopDeviceId,
+                    cancellationToken);
+            return latest is null ? ApiResults.NotFound() : Results.Ok(ToDto(latest, now));
+        }
+
+        if (command.Kind == EntityCommandKind.CaptureSnapshot
+            && targetStatus != EntityCommandStatus.Succeeded)
+        {
+            await db.EncryptedSnapshots
+                .Where(s => s.CommandId == commandId)
+                .ExecuteDeleteAsync(cancellationToken);
+        }
 
         var auditAction = request.Status == ContractCommandOutcome.Expired
             ? "CommandExpired"
@@ -496,11 +585,16 @@ public static class CommandEndpoints
                 commandId = command.Id,
                 desktopDeviceId,
                 kind = WireName(command.Kind),
-                status = WireStatus(command.Status),
-                code = command.ResultCode,
+                status = WireStatus(targetStatus),
+                code = finalCode,
             }));
 
         await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        var completedCommand = await db.Commands
+            .AsNoTracking()
+            .FirstAsync(c => c.Id == commandId, cancellationToken);
 
         _ = await pushStreams.SendAsync(
             familyId,
@@ -509,11 +603,11 @@ public static class CommandEndpoints
                 ["type"] = "command_completed",
                 ["commandId"] = command.Id.ToString("D"),
                 ["kind"] = WireName(command.Kind),
-                ["status"] = WireStatus(command.Status),
+                ["status"] = WireStatus(targetStatus),
             },
-            cancellationToken);
+            CancellationToken.None);
 
-        return Results.Ok(ToDto(command, now));
+        return Results.Ok(ToDto(completedCommand, now));
     }
 
     private static async Task<IResult> GetCommandAsync(
@@ -538,6 +632,7 @@ public static class CommandEndpoints
         }
 
         var command = await db.Commands
+            .AsNoTracking()
             .FirstOrDefaultAsync(
                 c => c.Id == commandId && c.FamilyId == familyId,
                 cancellationToken);
@@ -549,11 +644,67 @@ public static class CommandEndpoints
         var now = timeProvider.GetUtcNow();
         if (!IsTerminal(command.Status) && command.ExpiresAtUtc <= now)
         {
-            MarkExpired(db, command, now);
-            await db.SaveChangesAsync(cancellationToken);
+            if (await TryExpireCommandAtomicallyAsync(db, command, now, cancellationToken))
+            {
+                await db.SaveChangesAsync(cancellationToken);
+            }
+
+            command = await db.Commands
+                .AsNoTracking()
+                .FirstOrDefaultAsync(
+                    c => c.Id == commandId && c.FamilyId == familyId,
+                    cancellationToken);
+            if (command is null)
+            {
+                return ApiResults.NotFound();
+            }
         }
 
         return Results.Ok(ToDto(command, now));
+    }
+
+    public static async Task<bool> TryExpireCommandAtomicallyAsync(
+        CloudDbContext db,
+        RemoteCommand command,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var updated = await db.Commands
+            .Where(c => c.Id == command.Id
+                && (c.Status == EntityCommandStatus.Pending || c.Status == EntityCommandStatus.Delivered)
+                && c.ExpiresAtUtc <= now)
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(c => c.Status, EntityCommandStatus.Expired)
+                    .SetProperty(c => c.CompletedAtUtc, now)
+                    .SetProperty(c => c.ResultCode, c => c.ResultCode ?? "expired"),
+                cancellationToken);
+
+        if (updated == 0)
+        {
+            return false;
+        }
+
+        if (command.Kind == EntityCommandKind.CaptureSnapshot)
+        {
+            await db.EncryptedSnapshots
+                .Where(s => s.CommandId == command.Id)
+                .ExecuteDeleteAsync(cancellationToken);
+        }
+
+        db.CloudAuditLogs.Add(CloudAudit.Create(
+            command.FamilyId,
+            null,
+            "CommandExpired",
+            now,
+            new
+            {
+                commandId = command.Id,
+                desktopDeviceId = command.DesktopDeviceId,
+                kind = WireName(command.Kind),
+            }));
+
+        return true;
     }
 
     internal static void MarkExpired(CloudDbContext db, RemoteCommand command, DateTimeOffset now)
