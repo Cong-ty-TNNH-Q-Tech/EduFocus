@@ -90,14 +90,18 @@ public sealed class SqliteCloudOutboxRepository : ICloudOutboxRepository
         var cutoff = utcNow - maxAge;
 
         await using var context = _contextFactory.CreateDbContext();
+        await using var transaction = await context
+            .BeginImmediateTransactionAsync(cancellationToken)
+            .ConfigureAwait(false);
 
         var removed = await context.CloudOutbox
             .Where(e => e.CreatedAtUtc < cutoff)
-            .ExecuteDeleteAsync(cancellationToken);
+            .ExecuteDeleteAsync(cancellationToken)
+            .ConfigureAwait(false);
 
         var pendingQuery = context.CloudOutbox
             .Where(e => e.SentAtUtc == null && e.FailedAtUtc == null);
-        var excess = await pendingQuery.CountAsync(cancellationToken) - maxPendingEvents;
+        var excess = await pendingQuery.CountAsync(cancellationToken).ConfigureAwait(false) - maxPendingEvents;
         if (excess > 0)
         {
             var oldestIds = await pendingQuery
@@ -105,13 +109,16 @@ public sealed class SqliteCloudOutboxRepository : ICloudOutboxRepository
                 .ThenBy(e => e.Id)
                 .Take(excess)
                 .Select(e => e.Id)
-                .ToListAsync(cancellationToken);
+                .ToListAsync(cancellationToken)
+                .ConfigureAwait(false);
 
             removed += await context.CloudOutbox
                 .Where(e => oldestIds.Contains(e.Id))
-                .ExecuteDeleteAsync(cancellationToken);
+                .ExecuteDeleteAsync(cancellationToken)
+                .ConfigureAwait(false);
         }
 
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         return removed;
     }
 
@@ -156,13 +163,18 @@ public sealed class SqliteCloudOutboxRepository : ICloudOutboxRepository
             return;
 
         await using var context = _contextFactory.CreateDbContext();
+        await using var transaction = await context
+            .BeginImmediateTransactionAsync(cancellationToken)
+            .ConfigureAwait(false);
         var items = await context.CloudOutbox
             .Where(e => ids.Contains(e.Id))
-            .ToListAsync(cancellationToken);
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
 
         foreach (var item in items)
             update(item);
 
-        await context.SaveChangesAsync(cancellationToken);
+        await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 }

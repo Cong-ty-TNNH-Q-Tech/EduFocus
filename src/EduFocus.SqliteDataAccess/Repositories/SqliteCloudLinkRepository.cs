@@ -33,13 +33,15 @@ public sealed class SqliteCloudLinkRepository : ICloudLinkRepository
         ArgumentNullException.ThrowIfNull(link);
 
         await using var context = _contextFactory.CreateDbContext();
-        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
-        if (await context.CloudLinks.AnyAsync(cancellationToken))
+        await using var transaction = await context
+            .BeginImmediateTransactionAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if (await context.CloudLinks.AnyAsync(cancellationToken).ConfigureAwait(false))
             throw new InvalidOperationException("Cloud link row already exists.");
 
         context.CloudLinks.Add(link);
-        await context.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+        await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     public async Task UpdateAsync(CloudLink link, CancellationToken cancellationToken = default)

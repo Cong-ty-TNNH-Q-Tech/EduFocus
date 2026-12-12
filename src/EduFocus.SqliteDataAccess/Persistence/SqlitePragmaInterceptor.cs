@@ -13,7 +13,8 @@ namespace EduFocus.SqliteDataAccess.Persistence;
 /// </summary>
 public sealed class SqlitePragmaInterceptor : DbConnectionInterceptor
 {
-    private const string PragmaSql = "PRAGMA foreign_keys = ON;";
+    public const int DefaultBusyTimeoutMs = 5000;
+    private const string PragmaSql = "PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;";
 
     private readonly IDatabaseKeyStore _keyStore;
 

@@ -47,8 +47,8 @@ public sealed class SqliteCloudTrustedDeviceRepository : ICloudTrustedDeviceRepo
         ArgumentNullException.ThrowIfNull(device);
 
         await using var context = _contextFactory.CreateDbContext();
-        await using var transaction = await context.Database
-            .BeginTransactionAsync(cancellationToken)
+        await using var transaction = await context
+            .BeginImmediateTransactionAsync(cancellationToken)
             .ConfigureAwait(false);
 
         await context.CloudTrustedDevices

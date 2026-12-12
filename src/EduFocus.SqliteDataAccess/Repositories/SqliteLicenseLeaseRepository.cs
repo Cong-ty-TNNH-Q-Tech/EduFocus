@@ -35,8 +35,8 @@ public sealed class SqliteLicenseLeaseRepository : ILicenseLeaseRepository
         ArgumentNullException.ThrowIfNull(lease);
 
         await using var context = _contextFactory.CreateDbContext();
-        await using var transaction = await context.Database
-            .BeginTransactionAsync(cancellationToken)
+        await using var transaction = await context
+            .BeginImmediateTransactionAsync(cancellationToken)
             .ConfigureAwait(false);
 
         await context.LicenseLeases.ExecuteDeleteAsync(cancellationToken).ConfigureAwait(false);

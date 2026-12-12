@@ -32,13 +32,15 @@ public sealed class SqliteParentCredentialRepository : IParentCredentialReposito
         ArgumentNullException.ThrowIfNull(credential);
 
         await using var context = _contextFactory.CreateDbContext();
-        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
-        if (await context.ParentCredentials.AnyAsync(cancellationToken))
+        await using var transaction = await context
+            .BeginImmediateTransactionAsync(cancellationToken)
+            .ConfigureAwait(false);
+        if (await context.ParentCredentials.AnyAsync(cancellationToken).ConfigureAwait(false))
             throw new InvalidOperationException("Parent credentials are already configured.");
 
         context.ParentCredentials.Add(credential);
-        await context.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+        await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     public async Task UpdateAsync(ParentCredential credential, CancellationToken cancellationToken = default)
