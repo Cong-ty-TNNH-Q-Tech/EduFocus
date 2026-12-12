@@ -95,7 +95,7 @@ public partial class NotificationsPage : ContentPage, IQueryAttributable
         }
         catch (Exception ex) when (CloudErrors.IsUnauthorized(ex))
         {
-            await _session.HandleUnauthorizedAsync();
+            await _session.HandleUnauthorizedAsync(ex);
         }
         catch (Exception ex)
         {

@@ -31,7 +31,7 @@ public sealed class PushConfigService(
         catch (CloudApiException ex) when (ex.StatusCode == 401)
         {
             if (sessionExpiry is not null)
-                await sessionExpiry.HandleUnauthorizedAsync(cancellationToken);
+                await sessionExpiry.HandleUnauthorizedAsync(ex, cancellationToken);
 
             return null;
         }

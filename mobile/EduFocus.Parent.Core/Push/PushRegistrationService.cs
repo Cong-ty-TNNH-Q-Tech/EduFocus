@@ -95,7 +95,7 @@ public sealed class PushRegistrationService(
                 if (ex.StatusCode == 401)
                 {
                     if (sessionExpiry is not null)
-                        await sessionExpiry.HandleUnauthorizedAsync(cancellationToken);
+                        await sessionExpiry.HandleUnauthorizedAsync(ex, cancellationToken);
 
                     return false;
                 }

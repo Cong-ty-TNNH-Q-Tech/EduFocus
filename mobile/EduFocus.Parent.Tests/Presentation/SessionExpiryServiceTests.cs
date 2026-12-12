@@ -141,9 +141,12 @@ public sealed class SessionExpiryServiceTests
         await clearStarted.Task;
 
         // Start re-pairing transition while ClearAsync is blocked mid-execution.
-        var transitionTask = Task.Run(async () =>
+        // Calling PrepareForLinkTransitionAsync() synchronously on this thread guarantees
+        // CancelInFlightClear() runs and queues onto _mutex BEFORE releaseClear unblocks ClearAsync.
+        var prepareTransitionTask = session.PrepareForLinkTransitionAsync();
+        async Task CommitNewPairingAsync()
         {
-            await session.PrepareForLinkTransitionAsync();
+            await prepareTransitionTask;
             await tokens.SaveTokenAsync("efm_fresh_paired_token");
             var newFam = Guid.NewGuid();
             var newDev = Guid.NewGuid();
@@ -152,8 +155,9 @@ public sealed class SessionExpiryServiceTests
             state.DeviceId = newDev;
             settings.FamilyId = newFam;
             settings.DeviceId = newDev;
-        });
+        }
 
+        var transitionTask = CommitNewPairingAsync();
         releaseClear.SetResult();
         await Task.WhenAll(inFlight401, transitionTask);
 
@@ -161,6 +165,63 @@ public sealed class SessionExpiryServiceTests
         Assert.True(state.IsLinked);
         Assert.NotNull(settings.FamilyId);
         Assert.Equal(0, expiredEvents);
+    }
+
+    [Fact]
+    public async Task PushConfig_and_PushRegistration_forward_stale_401_link_generation_without_expiring_new_session()
+    {
+        var keyValue = new FakeKeyValueStore();
+        var settings = new ParentSettingsStore(keyValue);
+        var tokens = new MemoryTokenStore("efm_old");
+        var state = new AppState { IsLinked = true, FamilyId = Guid.NewGuid(), DeviceId = Guid.NewGuid() };
+        var session = new SessionExpiryService(tokens, state, settings, new ParentDataCache(keyValue));
+        var expiredCount = 0;
+        session.Expired += () => expiredCount++;
+
+        var staleGen = state.LinkGeneration;
+        await session.PrepareForLinkTransitionAsync();
+        await tokens.SaveTokenAsync("efm_new");
+        state.IsLinked = true;
+
+        var staleApi = new Stale401CloudApiClient(staleGen);
+        var pushConfig = new EduFocus.Parent.Core.Push.PushConfigService(staleApi, session);
+        var pushReg = new EduFocus.Parent.Core.Push.PushRegistrationService(staleApi, state, settings, session);
+
+        Assert.Null(await pushConfig.GetAsync());
+        var validP256dh = "B" + new string('A', 86);
+        var validAuth = new string('A', 22);
+        Assert.False(await pushReg.RegisterAsync(
+            new EduFocus.Parent.Core.Push.PushEndpointRegistration("https://push.edufocus.test/up/1", validP256dh, validAuth),
+            "android",
+            "2.7.0",
+            force: true));
+
+        Assert.Equal(0, expiredCount);
+        Assert.True(state.IsLinked);
+        Assert.Equal("efm_new", tokens.Token);
+    }
+
+    private sealed class Stale401CloudApiClient(long staleGeneration) : EduFocus.Parent.Core.Services.ICloudApiClient
+    {
+        private Exception Stale401() =>
+            new EduFocus.Parent.Core.Services.CloudApiException(401, "unauthorized", "Stale token", linkGeneration: staleGeneration);
+
+        public Task<TResponse> GetAsync<TResponse>(string relativePath, bool authenticated = true, CancellationToken cancellationToken = default) =>
+            Task.FromException<TResponse>(Stale401());
+        public Task<TResponse> PostAsync<TBody, TResponse>(string relativePath, TBody body, bool authenticated = true, CancellationToken cancellationToken = default) =>
+            Task.FromException<TResponse>(Stale401());
+        public Task<TResponse> PostAsync<TBody, TResponse>(string relativePath, TBody body, Uri cloudBaseUrl, bool authenticated = false, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+        public Task PostAsync<TBody>(string relativePath, TBody body, bool authenticated = true, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+        public Task<TResponse> PutAsync<TBody, TResponse>(string relativePath, TBody body, bool authenticated = true, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+        public Task DeleteAsync(string relativePath, bool authenticated = true, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+        public Task DeleteAsync(string relativePath, Uri cloudBaseUrl, string bearerToken, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+        public Task DeleteAsync<TBody>(string relativePath, TBody body, bool authenticated = true, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
     }
 
     private sealed class BlockingClearTokenStore(
