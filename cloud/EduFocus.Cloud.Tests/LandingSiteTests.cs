@@ -30,6 +30,7 @@ public sealed class LandingSiteTests
         {
             Path.Combine("assets", "favicon.svg"),
             Path.Combine("assets", "og-card.png"),
+            "theme-init.js",
             "site.webmanifest",
             Path.Combine("en", "site.webmanifest"),
             "robots.txt",
@@ -59,11 +60,14 @@ public sealed class LandingSiteTests
         var cssSource = File.ReadAllText(Path.Combine(LandingRoot, "src", "styles", "index.css"));
         Assert.Contains("scroll-padding-top:", cssSource, StringComparison.Ordinal);
         Assert.Contains("@import \"tailwindcss\";", cssSource, StringComparison.Ordinal);
+        Assert.Contains("[data-theme=\"light\"]", cssSource, StringComparison.Ordinal);
+        Assert.Contains("color-scheme: light;", cssSource, StringComparison.Ordinal);
 
         if (IsCiEnvironment() || Directory.Exists(DistRoot))
         {
             Assert.True(File.Exists(Path.Combine(DistRoot, "index.html")), "Expected built dist/index.html.");
             Assert.True(File.Exists(Path.Combine(DistRoot, "en", "index.html")), "Expected built dist/en/index.html.");
+            Assert.True(File.Exists(Path.Combine(DistRoot, "theme-init.js")), "Expected built dist/theme-init.js.");
             Assert.True(File.Exists(Path.Combine(DistRoot, "assets", "styles.css")), "Expected built dist/assets/styles.css.");
         }
 
@@ -105,8 +109,10 @@ public sealed class LandingSiteTests
         Assert.DoesNotContain("open-source", html, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("opensource.org", html, StringComparison.OrdinalIgnoreCase);
 
-        // Strict CSP (style-src 'self'; script-src 'self'): zero inline style="" attributes.
+        // Strict CSP (style-src 'self'; script-src 'self'): zero inline style="" attributes, external same-origin theme init.
         Assert.DoesNotMatch("\\sstyle\\s*=", html);
+        Assert.Contains("src=\"/theme-init.js\"", html, StringComparison.Ordinal);
+        Assert.Contains("name=\"theme-color\"", html, StringComparison.Ordinal);
 
         if (useDist)
         {

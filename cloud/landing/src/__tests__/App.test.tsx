@@ -1,10 +1,16 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { App, parseRouteOrHashAppId } from '../App';
 import { MAC_DESKTOP_CONTENT } from '../data/macDesktopData';
 import { renderPage } from '../entry-server';
+import {
+  LANDING_THEME_DARK_COLOR,
+  LANDING_THEME_LIGHT_COLOR,
+  LANDING_THEME_STORAGE_KEY,
+  resetLandingThemeForTests,
+} from '../theme/landingTheme';
 
 describe('EduFocus Authentic MacBook Pro / macOS Sequoia Desktop Experience', () => {
   it('boots onto a clean MacBook Desktop (no app window open initially) with Finder Menu Bar, Dock, and both student authors', () => {
@@ -224,6 +230,111 @@ describe('EduFocus Authentic MacBook Pro / macOS Sequoia Desktop Experience', ()
       expect(container.querySelectorAll('[style]').length).toBe(0);
 
       unmount();
+    }
+  });
+
+  it('supports zero-FOUC Light/Dark theme initialization, OS prefers-color-scheme, localStorage persistence, VI/EN labels, and blocked storage fallback (#214)', () => {
+    // Ensure a meta[name="theme-color"] exists in jsdom document head
+    let metaThemeColor = document.querySelector('meta[name="theme-color"]');
+    if (!metaThemeColor) {
+      metaThemeColor = document.createElement('meta');
+      metaThemeColor.setAttribute('name', 'theme-color');
+      metaThemeColor.setAttribute('content', LANDING_THEME_DARK_COLOR);
+      document.head.appendChild(metaThemeColor);
+    }
+
+    const originalMatchMedia = window.matchMedia;
+    let systemPrefersLight = true;
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query === '(prefers-color-scheme: light)' ? systemPrefersLight : !systemPrefersLight,
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+
+    try {
+      // 1. First visit with OS prefers-color-scheme: light -> resolves to light
+      resetLandingThemeForTests();
+      const firstMount = render(<App initialLocale="vi" />);
+      expect(document.documentElement.dataset.theme).toBe('light');
+      expect(metaThemeColor.getAttribute('content')).toBe(LANDING_THEME_LIGHT_COLOR);
+
+      const desktopToggle = screen.getByTestId('menubar-theme-toggle');
+      expect(desktopToggle.className).toContain('shrink-0');
+      expect(desktopToggle.className).toContain('whitespace-nowrap');
+      expect(desktopToggle).toHaveAttribute('aria-label', 'Chuyển sang chế độ Tối');
+
+      // 2. Click desktop toggle -> switches to dark, persists to localStorage, updates meta & aria-label
+      fireEvent.click(desktopToggle);
+      expect(document.documentElement.dataset.theme).toBe('dark');
+      expect(window.localStorage.getItem(LANDING_THEME_STORAGE_KEY)).toBe('dark');
+      expect(metaThemeColor.getAttribute('content')).toBe(LANDING_THEME_DARK_COLOR);
+      expect(desktopToggle).toHaveAttribute('aria-label', 'Chuyển sang chế độ Sáng');
+      expect(firstMount.container.querySelectorAll('[style]').length).toBe(0);
+      expect(document.documentElement.getAttribute('style')).toBeNull();
+      firstMount.unmount();
+
+      // 3. Reload / remount on /en/ while OS still prefers light -> keeps saved 'dark' override
+      const enRemount = render(<App initialLocale="en" />);
+      expect(document.documentElement.dataset.theme).toBe('dark');
+      const enToggle = screen.getByTestId('menubar-theme-toggle');
+      expect(enToggle).toHaveAttribute('aria-label', 'Switch to Light mode');
+
+      // Switch to Light via Control Center segmented control
+      fireEvent.click(screen.getByRole('button', { name: 'Control Center' }));
+      const appearanceGroup = screen.getByRole('group', { name: 'Appearance Mode' });
+      fireEvent.click(within(appearanceGroup).getByRole('button', { name: 'Light' }));
+      expect(document.documentElement.dataset.theme).toBe('light');
+      expect(window.localStorage.getItem(LANDING_THEME_STORAGE_KEY)).toBe('light');
+      expect(metaThemeColor.getAttribute('content')).toBe(LANDING_THEME_LIGHT_COLOR);
+      expect(enToggle).toHaveAttribute('aria-label', 'Switch to Dark mode');
+      expect(enRemount.container.querySelectorAll('[style]').length).toBe(0);
+      enRemount.unmount();
+
+      // 4. Blocked localStorage fallback -> falls back cleanly to system dark without throwing
+      systemPrefersLight = false;
+      resetLandingThemeForTests();
+      const getItemSpy = vi
+        .spyOn(Storage.prototype, 'getItem')
+        .mockImplementation(() => {
+          throw new DOMException('Blocked', 'SecurityError');
+        });
+      const setItemSpy = vi
+        .spyOn(Storage.prototype, 'setItem')
+        .mockImplementation(() => {
+          throw new DOMException('Blocked', 'SecurityError');
+        });
+
+      const fallbackMount = render(<App initialLocale="vi" />);
+      expect(document.documentElement.dataset.theme).toBe('dark');
+      fireEvent.click(screen.getByTestId('menubar-theme-toggle'));
+      expect(document.documentElement.dataset.theme).toBe('light');
+      fallbackMount.unmount();
+
+      getItemSpy.mockRestore();
+      setItemSpy.mockRestore();
+
+      // 5. Static HTML templates & public init script verification (CSP script-src 'self', zero unsafe-inline)
+      const rootIndex = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8');
+      const enIndex = readFileSync(resolve(process.cwd(), 'en/index.html'), 'utf8');
+      const initScript = readFileSync(resolve(process.cwd(), 'public/theme-init.js'), 'utf8');
+      const stylesCss = readFileSync(resolve(process.cwd(), 'src/styles/index.css'), 'utf8');
+
+      expect(rootIndex).toContain('<script src="/theme-init.js"></script>');
+      expect(enIndex).toContain('<script src="/theme-init.js"></script>');
+      expect(rootIndex).toContain('name="theme-color"');
+      expect(enIndex).toContain('name="theme-color"');
+      expect(initScript).toContain(LANDING_THEME_STORAGE_KEY);
+      expect(initScript).toContain('prefers-color-scheme: light');
+      expect(stylesCss).toContain('[data-theme="light"]');
+      expect(stylesCss).toContain('color-scheme: light;');
+      expect(stylesCss).toContain('color-scheme: dark;');
+    } finally {
+      window.matchMedia = originalMatchMedia;
     }
   });
 });
