@@ -3,17 +3,22 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using EduFocus.Cloud.Api.Auth;
 using EduFocus.Cloud.Api.Commands;
 using EduFocus.Cloud.Api.Jobs;
 using EduFocus.Cloud.Api.Options;
 using EduFocus.Cloud.Api.Push;
+using EduFocus.Cloud.Api.Snapshots;
+using EduFocus.Cloud.Contracts.Billing;
 using EduFocus.Cloud.Contracts.Commands;
 using EduFocus.Cloud.Contracts.Common;
 using EduFocus.Cloud.Contracts.Pairing;
 using EduFocus.Cloud.Contracts.Protection;
+using EduFocus.Cloud.Contracts.Snapshots;
 using EduFocus.Cloud.Contracts.Sync;
 using EduFocus.Cloud.Data;
 using EduFocus.Cloud.Data.Entities;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -595,6 +600,181 @@ public sealed class RemoteCommandAndStateTests
             Assert.False(await waitTask);
             Assert.Equal(0, registry.ActiveBucketCount);
         }
+    }
+
+    [Fact]
+    public async Task Dual_channel_commands_revoked_requester_cancellation_and_failed_snapshot_cleanup_work_end_to_end()
+    {
+        var connectionString = Environment.GetEnvironmentVariable(TestDbVariable);
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            return;
+        }
+
+        await TestDatabase.ResetAsync(connectionString);
+        var clock = new AdvanceableTimeProvider(DateTimeOffset.Parse("2026-12-12T10:00:00Z"));
+        await using var factory = new CloudApiFactory(
+            connectionString,
+            configureServices: services =>
+            {
+                services.RemoveAll<TimeProvider>();
+                services.AddSingleton<TimeProvider>(clock);
+            });
+
+        var (desktop, mobileA, desktopDeviceId, _, familyId) = await PairFamilyAsync(factory);
+        using var _d = desktop;
+        using var _ma = mobileA;
+
+        // 1. SnapshotRateLimiter.ReleaseReservation rolls back reserved cooldown & trial quota cleanly
+        var limiter = new SnapshotRateLimiter();
+        var t0 = clock.GetUtcNow();
+        Assert.Null(limiter.TryAcquireOrReject(new DefaultHttpContext(), familyId, SubscriptionPlanCodes.TrialFamily, t0));
+        limiter.ReleaseReservation(familyId, t0);
+        Assert.Null(limiter.TryAcquireOrReject(new DefaultHttpContext(), familyId, SubscriptionPlanCodes.TrialFamily, t0.AddSeconds(1)));
+
+        // 2. Dual-channel coexistence: Pending EnableProtection + Pending CaptureSnapshot coexist without cancelling each other!
+        var protCreate = await mobileA.PostAsJsonAsync(
+            "/v1/commands",
+            new CreateCommandRequest(ContractCommandKind.EnableProtection, desktopDeviceId),
+            Json);
+        Assert.Equal(HttpStatusCode.Created, protCreate.StatusCode);
+        var protCmd = (await protCreate.Content.ReadFromJsonAsync<CommandDto>(Json))!;
+
+        var snapCreate = await mobileA.PostAsJsonAsync(
+            "/v1/commands",
+            new CreateCommandRequest(
+                ContractCommandKind.CaptureSnapshot,
+                desktopDeviceId,
+                ReplacePending: true,
+                SnapshotMode: SnapshotCaptureMode.Both),
+            Json);
+        Assert.Equal(HttpStatusCode.Created, snapCreate.StatusCode);
+        var snapCmd = (await snapCreate.Content.ReadFromJsonAsync<CommandDto>(Json))!;
+
+        var protStillPending = await mobileA.GetFromJsonAsync<CommandDto>($"/v1/commands/{protCmd.Id}", Json);
+        Assert.Equal(ContractCommandStatus.Pending, protStillPending!.Status);
+
+        // Windows Service (?kind=protection) receives EnableProtection; WPF (?kind=snapshot) receives CaptureSnapshot independently
+        var deliveredProt = await (await desktop.GetAsync("/v1/commands/pending?kind=protection"))
+            .Content.ReadFromJsonAsync<CommandDto>(Json);
+        Assert.Equal(protCmd.Id, deliveredProt!.Id);
+
+        var deliveredSnap = await (await desktop.GetAsync("/v1/commands/pending?kind=snapshot"))
+            .Content.ReadFromJsonAsync<CommandDto>(Json);
+        Assert.Equal(snapCmd.Id, deliveredSnap!.Id);
+
+        // 3. If Desktop uploads a ciphertext blob and then reports Failed, the EncryptedSnapshot blob is purged immediately,
+        // and TryExpireCommandAtomicallyAsync never overwrites a terminal command!
+        var validEnvelope = new byte[SnapshotEnvelopeCrypto.MinEnvelopeBytes + 16];
+        validEnvelope[0] = SnapshotEnvelopeCrypto.CurrentEnvelopeVersion;
+        using (var payloadContent = new ByteArrayContent(validEnvelope))
+        {
+            payloadContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+            var uploadResp = await desktop.PutAsync($"/v1/snapshots/{snapCmd.Id}/blob", payloadContent);
+            Assert.Equal(HttpStatusCode.OK, uploadResp.StatusCode);
+        }
+
+        var failReport = await desktop.PostAsJsonAsync(
+            $"/v1/commands/{snapCmd.Id}/result",
+            new ReportCommandResultRequest(ContractCommandOutcome.Failed, "camera_unavailable"),
+            Json);
+        Assert.Equal(HttpStatusCode.OK, failReport.StatusCode);
+
+        await using (var verifyDb = TestDatabase.CreateContext(connectionString))
+        {
+            Assert.False(await verifyDb.EncryptedSnapshots.AnyAsync(s => s.CommandId == snapCmd.Id));
+
+            var succeedProt = await desktop.PostAsJsonAsync(
+                $"/v1/commands/{protCmd.Id}/result",
+                new ReportCommandResultRequest(ContractCommandOutcome.Succeeded, "ok"),
+                Json);
+            Assert.Equal(HttpStatusCode.OK, succeedProt.StatusCode);
+
+            clock.Advance(TimeSpan.FromMinutes(10));
+            var staleTracked = new RemoteCommand
+            {
+                Id = protCmd.Id,
+                FamilyId = familyId,
+                DesktopDeviceId = desktopDeviceId,
+                Kind = EntityCommandKind.EnableProtection,
+                Status = EntityCommandStatus.Delivered,
+                ExpiresAtUtc = clock.GetUtcNow().AddMinutes(-5),
+            };
+            Assert.False(await CommandEndpoints.TryExpireCommandAtomicallyAsync(
+                verifyDb,
+                staleTracked,
+                clock.GetUtcNow(),
+                CancellationToken.None));
+            var persistedProt = await verifyDb.Commands.AsNoTracking().SingleAsync(c => c.Id == protCmd.Id);
+            Assert.Equal(EntityCommandStatus.Succeeded, persistedProt.Status);
+        }
+
+        // 4. Revoking a secondary parent phone cancels commands requested by that phone and blocks snapshot upload
+        Guid phoneBId;
+        string phoneBToken;
+        await using (var seedDb = TestDatabase.CreateContext(connectionString))
+        {
+            phoneBId = Guid.NewGuid();
+            var (rawToken, tokenHash) = DeviceTokenService.Create(DeviceKind.Mobile);
+            phoneBToken = rawToken;
+            var now = clock.GetUtcNow();
+            seedDb.Devices.Add(new Device
+            {
+                Id = phoneBId,
+                FamilyId = familyId,
+                Kind = DeviceKind.Mobile,
+                DisplayName = "Secondary Phone",
+                Platform = "android",
+                AppVersion = "2.6.3",
+                CreatedAtUtc = now,
+                LastSeenAtUtc = now,
+            });
+            seedDb.DeviceTokens.Add(new DeviceToken
+            {
+                Id = Guid.NewGuid(),
+                DeviceId = phoneBId,
+                TokenHash = tokenHash,
+                Scopes = "read,prefs,family:admin,control",
+                CreatedAtUtc = now,
+            });
+            await seedDb.SaveChangesAsync();
+        }
+
+        using var mobileB = factory.CreateClient();
+        mobileB.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", phoneBToken);
+
+        var phoneBSnap = (await (await mobileB.PostAsJsonAsync(
+                "/v1/commands",
+                new CreateCommandRequest(ContractCommandKind.CaptureSnapshot, desktopDeviceId, SnapshotMode: SnapshotCaptureMode.Screen),
+                Json))
+            .Content.ReadFromJsonAsync<CommandDto>(Json))!;
+        var phoneBDisable = (await (await mobileB.PostAsJsonAsync(
+                "/v1/commands",
+                new CreateCommandRequest(ContractCommandKind.DisableProtection, desktopDeviceId),
+                Json))
+            .Content.ReadFromJsonAsync<CommandDto>(Json))!;
+
+        // Deliver phoneBSnap to desktop BEFORE Phone A revokes Phone B
+        var deliveredPhoneBSnap = await (await desktop.GetAsync("/v1/commands/pending?kind=snapshot"))
+            .Content.ReadFromJsonAsync<CommandDto>(Json);
+        Assert.Equal(phoneBSnap.Id, deliveredPhoneBSnap!.Id);
+
+        var revokeResp = await mobileA.DeleteAsync($"/v1/devices/{phoneBId}");
+        Assert.Equal(HttpStatusCode.OK, revokeResp.StatusCode);
+
+        // Both Phone B's Pending DisableProtection AND Delivered CaptureSnapshot are immediately Cancelled!
+        var snapAfterRevoke = await mobileA.GetFromJsonAsync<CommandDto>($"/v1/commands/{phoneBSnap.Id}", Json);
+        var disableAfterRevoke = await mobileA.GetFromJsonAsync<CommandDto>($"/v1/commands/{phoneBDisable.Id}", Json);
+        Assert.Equal(ContractCommandStatus.Cancelled, snapAfterRevoke!.Status);
+        Assert.Equal("device_revoked", snapAfterRevoke.ResultCode);
+        Assert.Equal(ContractCommandStatus.Cancelled, disableAfterRevoke!.Status);
+        Assert.Equal("device_revoked", disableAfterRevoke.ResultCode);
+
+        // Desktop attempting to upload ciphertext for the revoked requester's command is rejected with 409!
+        using var latePayload = new ByteArrayContent(validEnvelope);
+        latePayload.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        var lateUpload = await desktop.PutAsync($"/v1/snapshots/{phoneBSnap.Id}/blob", latePayload);
+        Assert.Equal(HttpStatusCode.Conflict, lateUpload.StatusCode);
     }
 
     private static async Task<(
