@@ -71,12 +71,7 @@ public static class SnapshotEnvelopeCrypto
         if (decoded.Length != PublicKeySizeBytes)
             return false;
 
-        // Reject all-zero low-order public key
-        byte acc = 0;
-        for (var i = 0; i < decoded.Length; i++)
-            acc |= decoded[i];
-
-        if (acc == 0)
+        if (!Curve25519Crypto.IsValidX25519PublicKey(decoded))
             return false;
 
         publicKey = decoded;

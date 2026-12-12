@@ -1,3 +1,5 @@
+using System.Numerics;
+using System.Security.Cryptography;
 using EduFocus.Domain.Common;
 
 namespace EduFocus.Domain.Entities;
@@ -136,5 +138,69 @@ public sealed class CloudTrustedDevice
             approvedByParentAtUtc: nowUtc,
             revokedAtUtc: null,
             updatedAtUtc: nowUtc);
+    }
+
+    public static bool IsValidX25519PublicKey(ReadOnlySpan<byte> publicKey)
+    {
+        if (publicKey.Length != 32)
+            return false;
+
+        var p = (BigInteger.One << 255) - 19;
+        var a24 = new BigInteger(121665);
+
+        Span<byte> uMasked = stackalloc byte[32];
+        publicKey.CopyTo(uMasked);
+        uMasked[31] &= 0x7F;
+
+        var k = (BigInteger.One << 254) + new BigInteger(8);
+        var x1 = ModField(new BigInteger(uMasked, isUnsigned: true, isBigEndian: false), p);
+        var x2 = BigInteger.One;
+        var z2 = BigInteger.Zero;
+        var x3 = x1;
+        var z3 = BigInteger.One;
+        var swap = 0;
+
+        for (var t = 254; t >= 0; t--)
+        {
+            var kt = (int)((k >> t) & BigInteger.One);
+            swap ^= kt;
+            if (swap != 0)
+            {
+                (x2, x3) = (x3, x2);
+                (z2, z3) = (z3, z2);
+            }
+
+            swap = kt;
+            var a = ModField(x2 + z2, p);
+            var aa = ModField(a * a, p);
+            var b = ModField(x2 - z2, p);
+            var bb = ModField(b * b, p);
+            var e = ModField(aa - bb, p);
+            var c = ModField(x3 + z3, p);
+            var d = ModField(x3 - z3, p);
+            var da = ModField(d * a, p);
+            var cb = ModField(c * b, p);
+            var sum = ModField(da + cb, p);
+            var diff = ModField(da - cb, p);
+            x3 = ModField(sum * sum, p);
+            z3 = ModField(x1 * ModField(diff * diff, p), p);
+            x2 = ModField(aa * bb, p);
+            z2 = ModField(e * ModField(aa + ModField(a24 * e, p), p), p);
+        }
+
+        if (swap != 0)
+        {
+            (x2, x3) = (x3, x2);
+            (z2, z3) = (z3, z2);
+        }
+
+        var shared = ModField(x2 * BigInteger.ModPow(z2, p - 2, p), p);
+        return !shared.IsZero;
+    }
+
+    private static BigInteger ModField(BigInteger value, BigInteger p)
+    {
+        var rem = value % p;
+        return rem.Sign < 0 ? rem + p : rem;
     }
 }

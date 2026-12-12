@@ -199,6 +199,35 @@ public static class Curve25519Crypto
         return X25519Ladder(privateKey, peerPublicKey, rejectLowOrder: true);
     }
 
+    /// <summary>
+    /// Verifies that <paramref name="publicKey"/> is 32 bytes and is NOT a low-order
+    /// torsion point on Curve25519 or its quadratic twist (RFC 7748 §6.1).
+    /// Multiplying by the fixed clamped cofactor-multiple scalar <c>2^254 + 8 = 8 * (2^251 + 1)</c>
+    /// (where <c>1 &lt; 2^251 + 1 &lt; L, L'</c>) yields <c>0</c> if and only if <c>[8]P == O</c>.
+    /// </summary>
+    public static bool IsValidX25519PublicKey(ReadOnlySpan<byte> publicKey)
+    {
+        if (publicKey.Length != KeySizeBytes)
+        {
+            return false;
+        }
+
+        Span<byte> validationScalar = stackalloc byte[KeySizeBytes];
+        validationScalar[0] = 8;
+        validationScalar[31] = 64;
+
+        var probe = X25519Ladder(validationScalar, publicKey, rejectLowOrder: false);
+        try
+        {
+            Span<byte> zeros = stackalloc byte[KeySizeBytes];
+            return !CryptographicOperations.FixedTimeEquals(probe, zeros);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(probe);
+        }
+    }
+
     private static byte[] X25519Ladder(
         ReadOnlySpan<byte> scalarBytes,
         ReadOnlySpan<byte> uBytes,
