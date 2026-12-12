@@ -7,7 +7,51 @@ và dự án tuân theo [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
-## [Unreleased] — EduFocus 2.7.0 (2026-12-11)
+## [2.7.0-rc.1] — 2026-12-12
+
+> **Bản demo dự thi (release candidate):** phát hành dưới dạng GitHub **pre-release** để demo/dự thi,
+> **không phải bản thương mại**. Không dùng cho triển khai thật với trẻ em khi chưa hoàn tất tư vấn
+> pháp lý DPIA và Thông báo quyền riêng tư v3.0 (theo dõi ở `#194`).
+
+### Added (Chấm điểm chú ý: ánh mắt & ngáp — Epic #179, ADR-23)
+
+- **Pipeline thị giác 2 tầng trên RAM (`#182`):** nâng cấp từ YuNet 5 điểm lên `FaceMeshIrisOnnxAnalyzer`
+  478 điểm (468 khuôn mặt + 10 mống mắt) chạy ONNX Runtime CPU trong RAM; model
+  `face_landmark_with_iris_int8.onnx` (~2.8 MB, Apache-2.0) được kiểm tra SHA-256 khi nạp và tự động
+  degrade an toàn về `BasicHeadPoseOnly` khi thiếu/hỏng model. Không lưu khung hình, không tạo embedding
+  nhận dạng và không gọi mạng khi phân tích.
+- **Tín hiệu chú ý nâng cao (`#183`):** EAR thích ứng theo baseline cá nhân, PERCLOS-60s (≥ 0.35 →
+  `Drowsy`), nhắm mắt liên tục ≥ 2 giây, vector gaze mống mắt ngang/dọc và `YawnBoutDetector` theo MAR,
+  hợp nhất với head-pose hiện có trong `AttentionClassifier`.
+- **Hiệu chuẩn & báo cáo (`#184`):** hiệu chuẩn 3 giây trước phiên học, nhắc học sinh nghỉ mắt, lưu
+  gaze/yawn vào SQLCipher, thống kê trong báo cáo phiên/ngày và xuất CSV.
+- **Đồng bộ cloud & app phụ huynh (`#185`):** đẩy số liệu gaze/yawn qua Cloud Relay (tương thích payload
+  cũ), hiển thị badge mệt mỏi trên app phụ huynh và copy thông báo tiếng Việt nhẹ nhàng, đúng ngữ cảnh.
+
+### Added (Thuê bao B2C, B2B trường học & bản quyền — Epic #181, ADR-25)
+
+- **Cloud schema & entitlement engine (`#186`):** thêm `SubscriptionPlans`, `FamilySubscriptions`,
+  `PaymentTransactions` (idempotent theo `ProviderTransactionId`), `SchoolOrganizations`,
+  `SchoolVouchers` và `SchoolSeatAllocations`; đánh giá quyền theo `EntitlementFlags` với gói dùng thử
+  14 ngày, grace period 72 giờ và lease 7 ngày.
+- **Thanh toán (`#187`):** checkout VietQR/PayOS + sandbox, xác minh webhook HMAC-SHA256, xử lý webhook
+  song song idempotent, gia hạn sớm và push WSS mở khóa; Google Play Billing xác minh purchase token
+  phía server (RTDN).
+- **B2B trường học (`#188`):** seat pool theo hợp đồng, mã `EDU-SCH-XXXX-XXXX` (mã đơn và mã lớp giới hạn
+  lượt), batch 500 mã + CSV export, xác thực School Admin (`INV-B2B-01`) và cấp ghế nguyên tử dưới tranh
+  chấp 20 chiều.
+- **Desktop licensing (`#189`):** bảng `LicenseLeases` trong SQLCipher, xác minh lease Ed25519 offline
+  (7 ngày + 72 giờ grace), gating tính năng Pro và thẻ trạng thái bản quyền trong Parent Mode.
+- **Mobile paywall (`#190`):** billing API client, subscription store, trang Paywall hiển thị VietQR +
+  nhập mã trường và lối thoát quyền riêng tư (ngắt kết nối/xóa dữ liệu) khi hết hạn.
+
+### Added (Backend E2EE Snapshot — Epic #180, ADR-24; chỉ backend)
+
+- **Giao thức E2EE (`#191`):** envelope `X25519 + HKDF-SHA256 + AES-256-GCM`, khóa thiết bị
+  `DeviceSnapshotKeys`, bảng `EncryptedSnapshots`; lệnh `capture_snapshot`, relay TTL 5 phút, xóa
+  ciphertext ngay sau lần đọc đầu (atomic burn-on-read) và rate limiter theo gói.
+- **Client chưa phát hành:** chụp màn hình/webcam trên desktop (`#192`) và trình xem `FLAG_SECURE` tự hủy
+  trên Android (`#193`) vẫn đang mở; bản này chỉ đưa backend vào để test/demo.
 
 ### Added (Điều khiển bảo vệ từ xa — Epic #146)
 
@@ -30,12 +74,35 @@ và dự án tuân theo [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - **Tài liệu & Quyền riêng tư (`#150`):** ban hành `ADR-22`, nâng Thông báo quyền riêng tư và DPIA lên
   **phiên bản 2.4**, bổ sung `UC19`–`UC20` và ma trận kiểm thử E2E §3.8.
 
+### Added (Landing page song ngữ — Epic #163)
+
+- **Website công khai:** React 19 + TypeScript + Vite 8 + Tailwind CSS v4, song ngữ Việt/Anh, SEO/OG card,
+  bento grid, sơ đồ kiến trúc tương tác và hồ sơ tác giả học sinh.
+- **Vận hành:** container Nginx unprivileged + Docker Compose/Caddy TLS, CSP chặt, cache asset có version,
+  smoke test trong Cloud CI và bộ test Vitest.
+
+### Fixed & hardening
+
+- **Cloud Relay:** sửa long-poll mất wakeup, rate-limit trước auth, HSTS qua proxy, unique index đăng ký
+  push, HMAC mã ghép nối, phân trang báo cáo, giữ family orphan còn dữ liệu và cô lập race khi sync.
+- **Desktop & Service:** chuỗi tin cậy updater (WinVerifyTrust revocation + publisher pinning), checkpoint
+  SCM/watchdog, trạng thái degraded + reconcile retry, clamp cửa sổ cho 1366×768, focus bàn phím/a11y,
+  dừng `CloudCommandWorker` khi thoát và dọn MSI staging.
+- **Mobile:** serialize vòng đời WSS, chống race session-expiry, staged revoke offline, giữ subpath base
+  URL, fail-closed biometric, virtualize danh sách báo cáo, cache báo cáo 35 ngày và sửa kéo-để-làm-mới.
+- **Build & CI:** hỗ trợ SemVer prerelease, ghim SHA action, bắt buộc ký số khi release chính thức, audit
+  NuGet, thêm mobile vào CodeQL và test landing page.
+
 ### Limitations & Rollback (Giới hạn và đường lùi)
 
-- **Giới hạn:** tính năng chỉ hoạt động khi phụ huynh chủ động bật Cloud Relay và cả máy tính lẫn điện
-  thoại đều có kết nối mạng; lệnh không được máy tính nhận trong **5 phút** sẽ hết hạn (`expired`) và
-  không bao giờ áp dụng trễ khi máy online lại; chỉ hỗ trợ bật/tắt bảo vệ (không sửa blocklist, không xem
-  màn hình từ xa).
+- **Bản demo:** các tính năng mới (chú ý nâng cao, thuê bao, snapshot) chưa qua đủ cổng thủ công (VM sạch,
+  soak 8 giờ, DPIA v3.0); không dùng dữ liệu thật của trẻ khi demo công khai.
+- **Thuê bao:** thanh toán chạy ở chế độ sandbox cho demo; license lease dùng khóa development nếu chưa
+  cấu hình `Billing:LicenseSigningPrivateKeyBase64`.
+- **Snapshot:** chỉ có backend; chưa có client desktop/mobile nên không thể yêu cầu hoặc chụp ảnh.
+- **Điều khiển từ xa:** chỉ hoạt động khi phụ huynh chủ động bật Cloud Relay và cả máy tính lẫn điện thoại
+  đều có kết nối mạng; lệnh không được máy tính nhận trong **5 phút** sẽ hết hạn (`expired`) và không bao
+  giờ áp dụng trễ khi máy online lại; chỉ hỗ trợ bật/tắt bảo vệ (không sửa blocklist, không xem màn hình).
 - **Đường lùi (Rollback):** liên kết ghép nối cũ chưa có scope `control` vẫn đọc báo cáo/nhận thông báo
   bình thường (chỉ cần ghép nối lại nếu muốn bật điều khiển từ xa); phụ huynh có thể thu hồi từng điện
   thoại, ngắt kết nối Cloud Relay trên máy tính hoặc xóa toàn bộ dữ liệu gia đình trên cloud bất kỳ lúc
@@ -43,9 +110,13 @@ và dự án tuân theo [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Breaking changes
 
-- Không phá vỡ tương thích ngược. Liên kết cloud đã ghép nối trước bản này tiếp tục đồng bộ báo cáo và
-  thông báo đẩy bình thường; để dùng nút bật/tắt bảo vệ từ xa trên thiết bị ghép nối cũ chưa có scope
-  `control`, phụ huynh chỉ cần ghép nối lại điện thoại một lần.
+- Không phá vỡ API/tương thích ngược: liên kết cloud đã ghép nối trước bản này tiếp tục đồng bộ báo cáo và
+  nhận thông báo đẩy; để dùng nút bật/tắt bảo vệ từ xa trên thiết bị ghép nối cũ chưa có scope `control`,
+  phụ huynh chỉ cần ghép nối lại điện thoại một lần.
+- Tính năng nâng cao (AI ánh mắt/ngáp, xem nhanh E2EE) đi qua entitlement engine và cần gói dùng thử hoặc
+  lease hợp lệ; máy chưa có lease vẫn dùng bảo vệ cơ bản và head-pose như trước.
+- Định dạng sync bổ sung trường gaze/yawn và sự kiện `protection_state`; client cũ bỏ qua trường mới nên
+  không lỗi.
 
 ## [2.6.3] - 2026-12-07
 
