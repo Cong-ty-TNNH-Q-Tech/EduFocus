@@ -26,17 +26,17 @@ public static class BillingCheckoutEndpoints
     public static IEndpointRouteBuilder MapBillingCheckoutEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapPost("/billing/checkout", CreateCheckoutAsync)
-            .RequireAuthorization(AuthorizationPolicies.Read)
+            .RequireAuthorization(AuthorizationPolicies.FamilyAdmin)
             .RequireRateLimiting(RateLimitPolicies.Token);
 
         endpoints.MapPost("/billing/webhooks/{provider}", HandleWebhookAsync);
 
         endpoints.MapPost("/billing/google-play/verify", VerifyGooglePlayAsync)
-            .RequireAuthorization(AuthorizationPolicies.Read)
+            .RequireAuthorization(AuthorizationPolicies.FamilyAdmin)
             .RequireRateLimiting(RateLimitPolicies.Token);
 
         endpoints.MapPost("/billing/sandbox/complete", CompleteSandboxCheckoutAsync)
-            .RequireAuthorization(AuthorizationPolicies.Read)
+            .RequireAuthorization(AuthorizationPolicies.FamilyAdmin)
             .RequireRateLimiting(RateLimitPolicies.Token);
 
         return endpoints;
@@ -50,6 +50,11 @@ public static class BillingCheckoutEndpoints
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
+        if (httpContext.User.DeviceKind() != DeviceKind.Mobile)
+        {
+            return ApiResults.Forbidden("Chỉ ứng dụng điện thoại phụ huynh mới được tạo giao dịch thuê bao.");
+        }
+
         if (!httpContext.Request.HasJsonContentType())
         {
             return ApiResults.Error(
@@ -300,6 +305,11 @@ public static class BillingCheckoutEndpoints
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
+        if (httpContext.User.DeviceKind() != DeviceKind.Mobile)
+        {
+            return ApiResults.Forbidden("Chỉ ứng dụng điện thoại phụ huynh mới được xác thực giao dịch thuê bao.");
+        }
+
         if (!httpContext.Request.HasJsonContentType())
         {
             return ApiResults.Error(
@@ -443,6 +453,11 @@ public static class BillingCheckoutEndpoints
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
+        if (httpContext.User.DeviceKind() != DeviceKind.Mobile)
+        {
+            return ApiResults.Forbidden("Chỉ ứng dụng điện thoại phụ huynh mới được xác nhận giao dịch thuê bao.");
+        }
+
         if (!gateway.IsSandbox)
         {
             return ApiResults.Error(

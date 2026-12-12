@@ -22,17 +22,19 @@ public static class SchoolAdminEndpoints
 
     public static IEndpointRouteBuilder MapSchoolAdminEndpoints(this IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapPost("/school-admin/organizations", CreateOrganizationAsync);
+        endpoints.MapPost("/school-admin/organizations", CreateOrganizationAsync)
+            .RequireRateLimiting(RateLimitPolicies.Token);
 
         var schoolGroup = endpoints.MapGroup("/school-admin")
-            .RequireAuthorization(AuthorizationPolicies.SchoolAdmin);
+            .RequireAuthorization(AuthorizationPolicies.SchoolAdmin)
+            .RequireRateLimiting(RateLimitPolicies.Token);
 
         schoolGroup.MapPost("/vouchers/batch", IssueVoucherBatchAsync);
         schoolGroup.MapGet("/vouchers/export.csv", ExportVouchersCsvAsync);
         schoolGroup.MapGet("/seats/summary", GetSeatSummaryAsync);
 
         endpoints.MapPost("/billing/redeem-voucher", RedeemVoucherAsync)
-            .RequireAuthorization(AuthorizationPolicies.Read)
+            .RequireAuthorization(AuthorizationPolicies.FamilyAdmin)
             .RequireRateLimiting(RateLimitPolicies.Token);
 
         return endpoints;
@@ -56,6 +58,7 @@ public static class SchoolAdminEndpoints
                 SHA256.HashData(Encoding.UTF8.GetBytes(configuredPlatformKey)),
                 SHA256.HashData(Encoding.UTF8.GetBytes(providedPlatformKey))))
         {
+            httpContext.Items[PreAuthGuardMiddleware.AuthFailedItemKey] = true;
             return ApiResults.Error(
                 StatusCodes.Status401Unauthorized,
                 "invalid_platform_admin_key",
@@ -224,43 +227,104 @@ public static class SchoolAdminEndpoints
         }
 
         var now = timeProvider.GetUtcNow();
-        var batchId = Guid.NewGuid();
-        var entities = new List<SchoolVoucher>(request.Count);
-        var seenHashes = new HashSet<string>(StringComparer.Ordinal);
-
-        while (entities.Count < request.Count)
+        if (school.Status == SchoolOrganizationStatus.Suspended)
         {
-            var code = SchoolVoucherCodeGenerator.Generate();
-            var hash = SchoolVoucherCodeGenerator.HashCode(code);
-            if (!seenHashes.Add(hash))
-            {
-                continue;
-            }
-
-            entities.Add(new SchoolVoucher
-            {
-                Id = Guid.NewGuid(),
-                SchoolOrganizationId = school.Id,
-                BatchId = batchId,
-                VoucherCode = code,
-                VoucherCodeHash = hash,
-                Kind = kind,
-                ClassLabel = classLabel,
-                MaxRedemptions = maxRedemptions,
-                RedeemedCount = 0,
-                RedeemExpiresAtUtc = request.RedeemExpiresAtUtc,
-                CreatedAtUtc = now,
-            });
+            return ApiResults.Error(
+                StatusCodes.Status403Forbidden,
+                "school_suspended",
+                "Hợp đồng của đơn vị trường học đang bị tạm ngưng.");
         }
 
-        db.SchoolVouchers.AddRange(entities);
-        db.CloudAuditLogs.Add(CloudAudit.Create(
-            null,
-            null,
-            "SchoolVoucherBatchIssued",
-            now,
-            new { schoolCode = school.SchoolCode, batchId, count = entities.Count, classLabel }));
-        await db.SaveChangesAsync(cancellationToken);
+        if (school.Status == SchoolOrganizationStatus.Expired || school.ContractExpiresAtUtc <= now)
+        {
+            return ApiResults.Error(
+                StatusCodes.Status410Gone,
+                "school_contract_expired",
+                "Hợp đồng bản quyền của nhà trường đã hết hạn.");
+        }
+
+        if (request.RedeemExpiresAtUtc is { } redeemExpiresAt && redeemExpiresAt <= now)
+        {
+            return ApiResults.InvalidRequest("Thời hạn đổi mã kích hoạt phải ở tương lai.");
+        }
+
+        var batchId = Guid.NewGuid();
+        List<SchoolVoucher> entities = [];
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            entities = new List<SchoolVoucher>(request.Count);
+            var seenHashes = new HashSet<string>(StringComparer.Ordinal);
+
+            while (entities.Count < request.Count)
+            {
+                var needed = request.Count - entities.Count;
+                var candidates = new List<(string Code, string Hash)>(needed);
+                while (candidates.Count < needed)
+                {
+                    var code = SchoolVoucherCodeGenerator.Generate();
+                    var hash = SchoolVoucherCodeGenerator.HashCode(code);
+                    if (seenHashes.Add(hash))
+                    {
+                        candidates.Add((code, hash));
+                    }
+                }
+
+                var candidateHashes = candidates.Select(c => c.Hash).ToList();
+                var existingInDb = (await db.SchoolVouchers
+                        .AsNoTracking()
+                        .Where(v => candidateHashes.Contains(v.VoucherCodeHash))
+                        .Select(v => v.VoucherCodeHash)
+                        .ToListAsync(cancellationToken))
+                    .ToHashSet(StringComparer.Ordinal);
+
+                foreach (var (code, hash) in candidates)
+                {
+                    if (existingInDb.Contains(hash))
+                    {
+                        continue;
+                    }
+
+                    entities.Add(new SchoolVoucher
+                    {
+                        Id = Guid.NewGuid(),
+                        SchoolOrganizationId = school.Id,
+                        BatchId = batchId,
+                        VoucherCode = code,
+                        VoucherCodeHash = hash,
+                        Kind = kind,
+                        ClassLabel = classLabel,
+                        MaxRedemptions = maxRedemptions,
+                        RedeemedCount = 0,
+                        RedeemExpiresAtUtc = request.RedeemExpiresAtUtc,
+                        CreatedAtUtc = now,
+                    });
+                }
+            }
+
+            var audit = CloudAudit.Create(
+                null,
+                null,
+                "SchoolVoucherBatchIssued",
+                now,
+                new { schoolCode = school.SchoolCode, batchId, count = entities.Count, classLabel });
+            db.SchoolVouchers.AddRange(entities);
+            db.CloudAuditLogs.Add(audit);
+
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken);
+                break;
+            }
+            catch (DbUpdateException) when (attempt < 2)
+            {
+                foreach (var entity in entities)
+                {
+                    db.Entry(entity).State = EntityState.Detached;
+                }
+
+                db.Entry(audit).State = EntityState.Detached;
+            }
+        }
 
         var kindSlug = kind == SchoolVoucherKind.SingleUse ? "single_use" : "class_pool";
         var dtos = entities
@@ -416,6 +480,11 @@ public static class SchoolAdminEndpoints
         SchoolVoucherRedemptionService redemptionService,
         CancellationToken cancellationToken)
     {
+        if (httpContext.User.DeviceKind() != DeviceKind.Mobile)
+        {
+            return ApiResults.Forbidden("Chỉ ứng dụng điện thoại phụ huynh mới được đổi mã kích hoạt trường học.");
+        }
+
         if (!httpContext.Request.HasJsonContentType())
         {
             return ApiResults.Error(
