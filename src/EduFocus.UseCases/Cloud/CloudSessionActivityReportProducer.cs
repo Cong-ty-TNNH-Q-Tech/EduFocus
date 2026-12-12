@@ -193,6 +193,9 @@ public sealed class CloudSessionActivityReportProducer
             websites = ToPayload(websites),
             appsTruncated,
             websitesTruncated,
+            yawnCount = session.YawnCount,
+            drowsySeconds = session.DrowsySeconds,
+            gazeDistractedSeconds = session.GazeDistractedSeconds,
         });
     }
 

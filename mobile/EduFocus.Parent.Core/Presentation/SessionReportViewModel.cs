@@ -50,6 +50,13 @@ public sealed partial class SessionReportViewModel(
     [ObservableProperty] private IReadOnlyList<SessionReportActivityItem> _websites = [];
     [ObservableProperty] private bool _hasApps;
     [ObservableProperty] private bool _hasWebsites;
+    [ObservableProperty] private bool _hasAttentionMetrics;
+    [ObservableProperty] private bool _hasYawns;
+    [ObservableProperty] private bool _hasGazeDistracted;
+    [ObservableProperty] private bool _hasDrowsyDuration;
+    [ObservableProperty] private string _yawnBadgeText = string.Empty;
+    [ObservableProperty] private string _gazeDistractedText = string.Empty;
+    [ObservableProperty] private string _drowsyDurationText = string.Empty;
 
     private Guid? _reportId;
     private Guid? _sessionId;
@@ -294,6 +301,17 @@ public sealed partial class SessionReportViewModel(
             .ToList();
         HasApps = Apps.Count > 0;
         HasWebsites = Websites.Count > 0;
+        HasYawns = report.YawnCount > 0;
+        HasGazeDistracted = report.GazeDistractedSeconds > 0;
+        HasDrowsyDuration = report.DrowsySeconds > 0;
+        HasAttentionMetrics = HasYawns || HasGazeDistracted || HasDrowsyDuration;
+        YawnBadgeText = HasYawns ? $"Ngáp {report.YawnCount} lần" : string.Empty;
+        GazeDistractedText = HasGazeDistracted
+            ? $"Liếc mắt {VietnameseFormat.Duration(report.GazeDistractedSeconds)}"
+            : string.Empty;
+        DrowsyDurationText = HasDrowsyDuration
+            ? $"Mỏi mắt {VietnameseFormat.Duration(report.DrowsySeconds)}"
+            : string.Empty;
         HasReport = true;
     }
 
@@ -306,6 +324,13 @@ public sealed partial class SessionReportViewModel(
         HasWebsites = false;
         HasAppsTruncated = false;
         HasWebsitesTruncated = false;
+        HasAttentionMetrics = false;
+        HasYawns = false;
+        HasGazeDistracted = false;
+        HasDrowsyDuration = false;
+        YawnBadgeText = string.Empty;
+        GazeDistractedText = string.Empty;
+        DrowsyDurationText = string.Empty;
     }
 
     private void ForgetIdentity()

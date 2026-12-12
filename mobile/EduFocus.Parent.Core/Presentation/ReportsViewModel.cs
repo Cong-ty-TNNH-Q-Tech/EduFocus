@@ -39,6 +39,10 @@ public sealed partial class ReportsViewModel(
     [ObservableProperty] private string _selectedAttentionText = "—";
     [ObservableProperty] private string _selectedCoverageText = "—";
     [ObservableProperty] private string _selectedBlockedText = "—";
+    [ObservableProperty] private string _selectedYawnText = "0 lần";
+    [ObservableProperty] private string _selectedGazeDistractedText = "—";
+    [ObservableProperty] private string _selectedDrowsyText = "—";
+    [ObservableProperty] private bool _selectedHasFatigueMetrics;
     [ObservableProperty] private double _selectedAttentionPercentValue;
     [ObservableProperty] private double _selectedCoveragePercentValue;
     [ObservableProperty] private bool _selectedShowCoverageWarning;
@@ -131,6 +135,10 @@ public sealed partial class ReportsViewModel(
         SelectedAttentionText = item.AttentionText;
         SelectedCoverageText = item.CoverageText;
         SelectedBlockedText = item.BlockedText;
+        SelectedYawnText = item.YawnText;
+        SelectedGazeDistractedText = item.GazeDistractedText;
+        SelectedDrowsyText = item.DrowsyText;
+        SelectedHasFatigueMetrics = item.HasFatigueMetrics;
         SelectedAttentionPercentValue = Fraction(item.Summary.AttentionPercent);
         SelectedCoveragePercentValue = Fraction(item.Summary.CoveragePercent);
         SelectedShowCoverageWarning = item.ShowCoverageWarning;
@@ -368,6 +376,10 @@ public sealed partial class ReportsViewModel(
             SelectedAttentionText = "—";
             SelectedCoverageText = "—";
             SelectedBlockedText = "—";
+            SelectedYawnText = "0 lần";
+            SelectedGazeDistractedText = "—";
+            SelectedDrowsyText = "—";
+            SelectedHasFatigueMetrics = false;
             SelectedAttentionPercentValue = 0;
             SelectedCoveragePercentValue = 0;
             SelectedShowCoverageWarning = false;
@@ -494,6 +506,11 @@ public sealed class RecentSessionItem
             report.WebsiteNames ?? [],
             report.WebsiteCount,
             report.WebsitesTruncated);
+        AttentionBadgesText = ReportDayItem.BuildFatigueSummary(
+            report.YawnCount,
+            report.GazeDistractedSeconds,
+            report.DrowsySeconds);
+        HasAttentionBadges = AttentionBadgesText.Length > 0;
     }
 
     public Guid ReportId { get; }
@@ -509,6 +526,10 @@ public sealed class RecentSessionItem
     public string AppsText { get; }
 
     public string WebsitesText { get; }
+
+    public string AttentionBadgesText { get; }
+
+    public bool HasAttentionBadges { get; }
 
     public string StatusText { get; }
 

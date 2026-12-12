@@ -113,6 +113,37 @@
                                     <Label Text="{Binding WebsiteSummaryText}" Style="{StaticResource MetricValueLabel}" />
                                 </VerticalStackLayout>
                             </Grid>
+
+                            <FlexLayout Wrap="Wrap"
+                                        Direction="Row"
+                                        AlignItems="Center"
+                                        IsVisible="{Binding HasAttentionMetrics}"
+                                        AutomationId="SessionReportAttentionBadges">
+                                <Border IsVisible="{Binding HasYawns}"
+                                        Style="{StaticResource PillBorder}"
+                                        Margin="0,0,8,6"
+                                        AutomationId="SessionReportYawnBadge">
+                                    <Label Text="{Binding YawnBadgeText}"
+                                           Style="{StaticResource PillLabel}"
+                                           TextColor="{AppThemeBinding Light={StaticResource Amber}, Dark=#FCD34D}" />
+                                </Border>
+                                <Border IsVisible="{Binding HasGazeDistracted}"
+                                        Style="{StaticResource PillBorder}"
+                                        Margin="0,0,8,6"
+                                        AutomationId="SessionReportGazeBadge">
+                                    <Label Text="{Binding GazeDistractedText}"
+                                           Style="{StaticResource PillLabel}"
+                                           TextColor="{AppThemeBinding Light={StaticResource Blue}, Dark=#93C5FD}" />
+                                </Border>
+                                <Border IsVisible="{Binding HasDrowsyDuration}"
+                                        Style="{StaticResource PillBorder}"
+                                        Margin="0,0,8,6"
+                                        AutomationId="SessionReportDrowsyBadge">
+                                    <Label Text="{Binding DrowsyDurationText}"
+                                           Style="{StaticResource PillLabel}"
+                                           TextColor="{AppThemeBinding Light={StaticResource Amber}, Dark=#FCD34D}" />
+                                </Border>
+                            </FlexLayout>
                         </VerticalStackLayout>
                     </Border>
 

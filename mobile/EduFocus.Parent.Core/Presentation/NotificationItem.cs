@@ -20,6 +20,16 @@ public sealed class NotificationItem
         };
         Category = notification.Category;
         ReferenceId = notification.ReferenceId;
+        Reason = notification.Reason;
+        ReasonDetailText = notification.Category == NotificationKind.AttentionAlert
+            ? notification.Reason switch
+            {
+                "frequent_yawning" => "Dấu hiệu ngáp liên tiếp — có thể gợi ý nghỉ giải lao ngắn.",
+                "drowsy_eyes" => "Dấu hiệu mỏi mắt hoặc buồn ngủ — có thể gợi ý nghỉ mắt 20 giây.",
+                "gaze_off_screen" => "Ánh mắt rời màn hình học tập kéo dài.",
+                _ => string.Empty,
+            }
+            : string.Empty;
         TimeText = VietnameseFormat.DateTimeLocal(notification.CreatedAtUtc, timeZone);
         StatusText = notification.Status switch
         {
@@ -36,6 +46,12 @@ public sealed class NotificationItem
     public NotificationKind Category { get; }
 
     public Guid? ReferenceId { get; }
+
+    public string? Reason { get; }
+
+    public string ReasonDetailText { get; }
+
+    public bool HasReasonDetail => ReasonDetailText.Length > 0;
 
     public bool CanOpenReport =>
         Category == NotificationKind.SessionActivityReport && ReferenceId is not null;

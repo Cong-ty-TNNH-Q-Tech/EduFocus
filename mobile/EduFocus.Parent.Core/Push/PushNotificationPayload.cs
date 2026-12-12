@@ -18,7 +18,8 @@ public sealed record PushNotificationPayload(
     string TypeKey,
     DateOnly? LocalDate,
     string DedupeKey,
-    string? NotificationId = null);
+    string? NotificationId = null,
+    string? Reason = null);
 
 /// <summary>
 /// Parses push messages delivered over the primary WSS stream or optional Web Push
@@ -31,6 +32,7 @@ public static class PushNotificationPayloadParser
     public const string TypeKeyName = "type";
     public const string DateKeyName = "date";
     public const string NotificationIdKeyName = "notificationId";
+    public const string ReasonKeyName = "reason";
     private const int MaxNotificationIdLength = 64;
 
     public static bool TryParse(
@@ -58,6 +60,8 @@ public static class PushNotificationPayloadParser
 
         var notificationId = NormalizeNotificationId(
             data.TryGetValue(NotificationIdKeyName, out var rawId) ? rawId : null);
+        var reason = NormalizeReason(
+            data.TryGetValue(ReasonKeyName, out var rawReason) ? rawReason : null);
         var dedupeKey = notificationId is null
             ? $"{TypeKeyOf(type)}:{localDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "unknown"}"
             : $"{TypeKeyOf(type)}:{notificationId}";
@@ -67,7 +71,8 @@ public static class PushNotificationPayloadParser
             TypeKeyOf(type),
             localDate,
             dedupeKey,
-            notificationId);
+            notificationId,
+            reason);
         return true;
     }
 
@@ -126,4 +131,13 @@ public static class PushNotificationPayloadParser
 
         return trimmed;
     }
+
+    private static string? NormalizeReason(string? value) =>
+        value?.Trim().ToLowerInvariant() switch
+        {
+            "frequent_yawning" => "frequent_yawning",
+            "drowsy_eyes" => "drowsy_eyes",
+            "gaze_off_screen" => "gaze_off_screen",
+            _ => null,
+        };
 }

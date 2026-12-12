@@ -15,4 +15,11 @@ public interface IAttentionStateObserver
         AttentionState? state,
         DateTimeOffset observedAtUtc,
         CancellationToken cancellationToken = default);
+
+    ValueTask OnStateObservedAsync(
+        AttentionState? state,
+        DateTimeOffset observedAtUtc,
+        string? reason,
+        CancellationToken cancellationToken = default) =>
+        OnStateObservedAsync(state, observedAtUtc, cancellationToken);
 }

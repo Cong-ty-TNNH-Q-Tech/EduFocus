@@ -115,6 +115,8 @@ public sealed class CloudDailySummaryProducer
             distractedSeconds = summary.DistractedSeconds,
             absentSeconds = summary.AbsentSeconds,
             drowsySeconds = summary.DrowsySeconds,
+            yawnCount = summary.YawnCount,
+            gazeDistractedSeconds = summary.GazeDistractedSeconds,
             blockedAttempts = summary.BlockedAttemptCount,
             attentionPercent = attention.AttentionPercent,
             coveragePercent = attention.CoveragePercent,

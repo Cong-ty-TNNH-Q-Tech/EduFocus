@@ -414,6 +414,10 @@
                                     <Label Text="{Binding CategoryText}"
                                            FontSize="14"
                                            FontAttributes="Bold" />
+                                    <Label Text="{Binding ReasonDetailText}"
+                                           IsVisible="{Binding HasReasonDetail}"
+                                           Style="{StaticResource CaptionLabel}"
+                                           LineBreakMode="WordWrap" />
                                     <Label Text="{Binding TimeText}"
                                            Style="{StaticResource CaptionLabel}" />
                                 </VerticalStackLayout>

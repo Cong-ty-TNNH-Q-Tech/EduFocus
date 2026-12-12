@@ -8,16 +8,17 @@ using EduFocus.Ports.Outbound.Services;
 namespace EduFocus.UseCases.Cloud;
 
 /// <summary>
-/// Turns sustained Distracted/Absent streaks into parent alerts (#88). The
-/// first alert needs five continuous minutes and every later observation is
-/// queued without throttling, while any state change or monitoring pause
-/// restarts the streak. Only the state and its duration are used; frames and
-/// images are never touched, and Focused, Drowsy, CameraUnavailable and
-/// inference errors never alert.
+/// Turns sustained Distracted/Absent streaks (and Stage-2 Drowsy fatigue streaks
+/// with an explicit eye/yawn reason) into parent alerts (#88, #185). Only the
+/// state, whitelisted reason code and duration are used; frames and images are
+/// never touched, and legacy Stage-1 Drowsy (without fatigue reason), Focused,
+/// CameraUnavailable and inference errors never alert.
 /// </summary>
 public sealed class CloudAttentionAlertProducer : IAttentionStateObserver
 {
     public static readonly TimeSpan MinimumAlertDuration = TimeSpan.FromMinutes(5);
+    public static readonly TimeSpan MinimumFatigueAlertDuration = TimeSpan.FromMinutes(1);
+    public static readonly TimeSpan FatigueAlertCooldown = TimeSpan.FromMinutes(15);
 
     private readonly ICloudEventSink _sink;
     private readonly IAppLogger _logger;
@@ -25,7 +26,9 @@ public sealed class CloudAttentionAlertProducer : IAttentionStateObserver
     private readonly object _gate = new();
 
     private AttentionState? _currentState;
+    private string? _currentReason;
     private DateTimeOffset _stateStartedAtUtc;
+    private DateTimeOffset? _lastFatigueAlertAtUtc;
 
     public CloudAttentionAlertProducer(
         ICloudEventSink sink,
@@ -37,9 +40,16 @@ public sealed class CloudAttentionAlertProducer : IAttentionStateObserver
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
     }
 
+    public ValueTask OnStateObservedAsync(
+        AttentionState? state,
+        DateTimeOffset observedAtUtc,
+        CancellationToken cancellationToken = default) =>
+        OnStateObservedAsync(state, observedAtUtc, reason: null, cancellationToken);
+
     public async ValueTask OnStateObservedAsync(
         AttentionState? state,
         DateTimeOffset observedAtUtc,
+        string? reason,
         CancellationToken cancellationToken = default)
     {
         Alert? alert;
@@ -51,21 +61,46 @@ public sealed class CloudAttentionAlertProducer : IAttentionStateObserver
                 return;
             }
 
+            var mappedReason = MapAlertReason(state.Value, reason);
             if (state != _currentState)
             {
                 _currentState = state;
+                _currentReason = mappedReason;
                 _stateStartedAtUtc = observedAtUtc;
                 return;
             }
 
-            if (state is not (AttentionState.Distracted or AttentionState.Absent))
-                return;
+            if (mappedReason is not null)
+            {
+                _currentReason = mappedReason;
+            }
 
             var duration = observedAtUtc - _stateStartedAtUtc;
-            if (duration < MinimumAlertDuration)
-                return;
+            if (state is AttentionState.Distracted or AttentionState.Absent)
+            {
+                if (duration < MinimumAlertDuration)
+                    return;
 
-            alert = new Alert(state.Value, _stateStartedAtUtc, (int)duration.TotalSeconds);
+                alert = new Alert(state.Value, _stateStartedAtUtc, (int)duration.TotalSeconds, _currentReason);
+            }
+            else if (state == AttentionState.Drowsy && _currentReason is not null)
+            {
+                if (duration < MinimumFatigueAlertDuration)
+                    return;
+
+                if (_lastFatigueAlertAtUtc is { } lastAlert
+                    && observedAtUtc - lastAlert < FatigueAlertCooldown)
+                {
+                    return;
+                }
+
+                _lastFatigueAlertAtUtc = observedAtUtc;
+                alert = new Alert(state.Value, _stateStartedAtUtc, (int)duration.TotalSeconds, _currentReason);
+            }
+            else
+            {
+                return;
+            }
         }
 
         try
@@ -73,13 +108,29 @@ public sealed class CloudAttentionAlertProducer : IAttentionStateObserver
             var localDate = DateOnly.FromDateTime(
                 TimeZoneInfo.ConvertTime(alert.StateStartedAtUtc, _timeProvider.LocalTimeZone).DateTime);
 
-            var payload = JsonSerializer.SerializeToElement(new
+            var kind = alert.State switch
             {
-                kind = alert.State == AttentionState.Distracted ? "distracted" : "absent",
-                localDate,
-                startedAtUtc = alert.StateStartedAtUtc,
-                durationSeconds = alert.DurationSeconds,
-            });
+                AttentionState.Distracted => "distracted",
+                AttentionState.Absent => "absent",
+                _ => "drowsy",
+            };
+
+            JsonElement payload = alert.Reason is null
+                ? JsonSerializer.SerializeToElement(new
+                {
+                    kind,
+                    localDate,
+                    startedAtUtc = alert.StateStartedAtUtc,
+                    durationSeconds = alert.DurationSeconds,
+                })
+                : JsonSerializer.SerializeToElement(new
+                {
+                    kind,
+                    localDate,
+                    startedAtUtc = alert.StateStartedAtUtc,
+                    durationSeconds = alert.DurationSeconds,
+                    reason = alert.Reason,
+                });
 
             await _sink
                 .TryEnqueueAsync(CloudEventTypes.AttentionAlert, payload, clientEventId: null, cancellationToken)
@@ -97,11 +148,28 @@ public sealed class CloudAttentionAlertProducer : IAttentionStateObserver
         }
     }
 
+    private static string? MapAlertReason(AttentionState state, string? domainReason) =>
+        (state, domainReason) switch
+        {
+            (AttentionState.Distracted, AttentionReasons.GazeOffScreenHorizontal or AttentionReasons.GazeDownOffScreen)
+                => "gaze_off_screen",
+            (AttentionState.Drowsy, AttentionReasons.FrequentYawning)
+                => "frequent_yawning",
+            (AttentionState.Drowsy, AttentionReasons.PerclosHigh or AttentionReasons.EyesClosedSustained)
+                => "drowsy_eyes",
+            _ => null,
+        };
+
     private void ResetCore()
     {
         _currentState = null;
+        _currentReason = null;
         _stateStartedAtUtc = default;
     }
 
-    private sealed record Alert(AttentionState State, DateTimeOffset StateStartedAtUtc, int DurationSeconds);
+    private sealed record Alert(
+        AttentionState State,
+        DateTimeOffset StateStartedAtUtc,
+        int DurationSeconds,
+        string? Reason);
 }

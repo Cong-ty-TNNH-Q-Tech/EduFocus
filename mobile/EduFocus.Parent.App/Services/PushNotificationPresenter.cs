@@ -39,7 +39,7 @@ public sealed class PushNotificationPresenter
 
     public void Present(PushNotificationPayload payload, bool foreground)
     {
-        var content = PushNotificationContentFactory.Create(payload.Type);
+        var content = PushNotificationContentFactory.Create(payload.Type, payload.Reason);
         if (foreground)
         {
             ShowInAppBanner(content);

@@ -51,6 +51,10 @@
                                    FontAttributes="Bold" />
                             <Label Text="{Binding AttentionCoverageText}"
                                    Style="{StaticResource CaptionLabel}" />
+                            <Label Text="{Binding FatigueSummaryText}"
+                                   IsVisible="{Binding HasFatigueMetrics}"
+                                   Style="{StaticResource CaptionLabel}"
+                                   TextColor="{AppThemeBinding Light={StaticResource Amber}, Dark=#FCD34D}" />
                         </VerticalStackLayout>
                         <Label Grid.Column="1"
                                Text="{Binding StudyText}"
@@ -96,6 +100,11 @@
                                    LineBreakMode="WordWrap" />
                             <Label Text="{Binding WebsitesText}"
                                    Style="{StaticResource CaptionLabel}"
+                                   LineBreakMode="WordWrap" />
+                            <Label Text="{Binding AttentionBadgesText}"
+                                   IsVisible="{Binding HasAttentionBadges}"
+                                   Style="{StaticResource CaptionLabel}"
+                                   TextColor="{AppThemeBinding Light={StaticResource Amber}, Dark=#FCD34D}"
                                    LineBreakMode="WordWrap" />
                         </VerticalStackLayout>
                         <VerticalStackLayout Grid.Column="1"
@@ -348,6 +357,34 @@
                                                      ProgressColor="{AppThemeBinding Light={StaticResource Blue}, Dark=#93C5FD}" />
                                     </VerticalStackLayout>
                                 </Grid>
+
+                                <Border IsVisible="{Binding SelectedHasFatigueMetrics}"
+                                        Style="{StaticResource SoftCardBorder}"
+                                        AutomationId="ReportsFatigueMetricsCard">
+                                    <Grid ColumnDefinitions="*,*,*" ColumnSpacing="12">
+                                        <VerticalStackLayout Spacing="3">
+                                            <Label Text="Số lần ngáp" Style="{StaticResource MetricLabel}" />
+                                            <Label Text="{Binding SelectedYawnText}"
+                                                   FontSize="15"
+                                                   FontAttributes="Bold"
+                                                   AutomationId="ReportsSelectedYawnLabel" />
+                                        </VerticalStackLayout>
+                                        <VerticalStackLayout Grid.Column="1" Spacing="3">
+                                            <Label Text="Liếc mắt" Style="{StaticResource MetricLabel}" />
+                                            <Label Text="{Binding SelectedGazeDistractedText}"
+                                                   FontSize="15"
+                                                   FontAttributes="Bold"
+                                                   AutomationId="ReportsSelectedGazeLabel" />
+                                        </VerticalStackLayout>
+                                        <VerticalStackLayout Grid.Column="2" Spacing="3">
+                                            <Label Text="Mỏi mắt / buồn ngủ" Style="{StaticResource MetricLabel}" />
+                                            <Label Text="{Binding SelectedDrowsyText}"
+                                                   FontSize="15"
+                                                   FontAttributes="Bold"
+                                                   AutomationId="ReportsSelectedDrowsyLabel" />
+                                        </VerticalStackLayout>
+                                    </Grid>
+                                </Border>
 
                                 <HorizontalStackLayout Spacing="7"
                                                        IsVisible="{Binding SelectedShowCoverageWarning}">

@@ -445,7 +445,7 @@ public sealed class AttentionMonitorService : IAttentionMonitorUseCase, IAsyncDi
             if (!counted)
                 await HandleSessionEndedAsync(sampledAt).ConfigureAwait(false);
             else
-                await NotifyObserversAsync(current.Value, sampledAt).ConfigureAwait(false);
+                await NotifyObserversAsync(current.Value, sampledAt, machine.CurrentReason).ConfigureAwait(false);
 
             return counted;
         }
@@ -506,7 +506,7 @@ public sealed class AttentionMonitorService : IAttentionMonitorUseCase, IAsyncDi
             }
         }
 
-        await NotifyObserversAsync(state.Value, sampledAt).ConfigureAwait(false);
+        await NotifyObserversAsync(state.Value, sampledAt, machine.CurrentReason ?? classification.Reason).ConfigureAwait(false);
 
         if (state != _persistedState)
             return await TryTransitionAsync(sessionId, state.Value, classification, sampledAt)
@@ -802,14 +802,17 @@ public sealed class AttentionMonitorService : IAttentionMonitorUseCase, IAsyncDi
     private static double? ConfidenceFor(AttentionState state, AttentionClassification classification) =>
         state == AttentionState.CameraUnavailable ? null : classification.Confidence;
 
-    private async ValueTask NotifyObserversAsync(AttentionState? state, DateTimeOffset observedAtUtc)
+    private async ValueTask NotifyObserversAsync(
+        AttentionState? state,
+        DateTimeOffset observedAtUtc,
+        string? reason = null)
     {
         foreach (var observer in _observers)
         {
             try
             {
                 await observer
-                    .OnStateObservedAsync(state, observedAtUtc, CancellationToken.None)
+                    .OnStateObservedAsync(state, observedAtUtc, reason, CancellationToken.None)
                     .ConfigureAwait(false);
             }
             catch (Exception ex)
