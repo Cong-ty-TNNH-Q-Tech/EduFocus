@@ -50,6 +50,8 @@ public static class PushTapRoute
                 => Guid.TryParse(notificationId, out var notificationGuid)
                     ? $"//notifications?notification={notificationGuid:D}"
                     : "//notifications",
+            PushNotificationType.SubscriptionUpdated
+                => "//settings",
             _ => null,
         };
 

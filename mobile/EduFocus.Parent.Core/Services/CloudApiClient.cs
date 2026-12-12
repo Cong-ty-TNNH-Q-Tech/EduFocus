@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using EduFocus.Cloud.Contracts.Billing;
 using EduFocus.Cloud.Contracts.Commands;
 using EduFocus.Cloud.Contracts.Common;
 using EduFocus.Cloud.Contracts.Json;
@@ -85,6 +86,43 @@ public interface ICloudApiClient
         CancellationToken cancellationToken = default) =>
         GetAsync<CommandDto>(
             $"/v1/commands/{commandId:D}",
+            cancellationToken: cancellationToken);
+
+    Task<SubscriptionPlansResponseDto> GetBillingPlansAsync(
+        CancellationToken cancellationToken = default) =>
+        GetAsync<SubscriptionPlansResponseDto>(
+            "/v1/billing/plans",
+            authenticated: false,
+            cancellationToken: cancellationToken);
+
+    Task<FamilySubscriptionStatusDto> GetSubscriptionStatusAsync(
+        CancellationToken cancellationToken = default) =>
+        GetAsync<FamilySubscriptionStatusDto>(
+            "/v1/billing/subscription",
+            cancellationToken: cancellationToken);
+
+    Task<CheckoutSessionDto> CreateCheckoutAsync(
+        CreateCheckoutRequest request,
+        CancellationToken cancellationToken = default) =>
+        PostAsync<CreateCheckoutRequest, CheckoutSessionDto>(
+            "/v1/billing/checkout",
+            request,
+            cancellationToken: cancellationToken);
+
+    Task<BillingActivationResultDto> CompleteSandboxCheckoutAsync(
+        SandboxCompleteCheckoutRequest request,
+        CancellationToken cancellationToken = default) =>
+        PostAsync<SandboxCompleteCheckoutRequest, BillingActivationResultDto>(
+            "/v1/billing/sandbox/complete",
+            request,
+            cancellationToken: cancellationToken);
+
+    Task<RedeemVoucherResponse> RedeemSchoolVoucherAsync(
+        RedeemVoucherRequest request,
+        CancellationToken cancellationToken = default) =>
+        PostAsync<RedeemVoucherRequest, RedeemVoucherResponse>(
+            "/v1/billing/redeem-voucher",
+            request,
             cancellationToken: cancellationToken);
 }
 

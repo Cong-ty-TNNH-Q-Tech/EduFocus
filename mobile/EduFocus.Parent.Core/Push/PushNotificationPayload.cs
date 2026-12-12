@@ -11,6 +11,7 @@ public enum PushNotificationType
     BlockedAttempt,
     ActivityAlert,
     SessionActivityReport,
+    SubscriptionUpdated,
 }
 
 public sealed record PushNotificationPayload(
@@ -101,6 +102,9 @@ public static class PushNotificationPayloadParser
             case "session_activity_report":
                 type = PushNotificationType.SessionActivityReport;
                 return true;
+            case "subscription_updated":
+                type = PushNotificationType.SubscriptionUpdated;
+                return true;
             default:
                 type = default;
                 return false;
@@ -116,6 +120,7 @@ public static class PushNotificationPayloadParser
         PushNotificationType.BlockedAttempt => "blocked_attempt",
         PushNotificationType.ActivityAlert => "activity_alert",
         PushNotificationType.SessionActivityReport => "session_activity_report",
+        PushNotificationType.SubscriptionUpdated => "subscription_updated",
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
 

@@ -29,6 +29,9 @@ public static class PushNotificationContentFactory
         PushNotificationType.SessionActivityReport => new PushNotificationContent(
             "Báo cáo phiên học",
             "Báo cáo hoạt động của phiên học đã sẵn sàng. Mở ứng dụng để xem chi tiết."),
+        PushNotificationType.SubscriptionUpdated => new PushNotificationContent(
+            "Gói thuê bao cập nhật",
+            "Trạng thái gói bản quyền gia đình vừa được cập nhật. Mở ứng dụng để kiểm tra."),
         _ => throw new ArgumentOutOfRangeException(nameof(type)),
     };
 
