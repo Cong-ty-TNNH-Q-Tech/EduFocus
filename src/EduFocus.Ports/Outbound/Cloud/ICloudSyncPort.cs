@@ -56,6 +56,14 @@ public interface ICloudSyncPort
         CancellationToken cancellationToken = default) =>
         Task.FromResult<CloudRemoteCommand?>(null);
 
+    Task<CloudRemoteCommand?> PollPendingCommandAsync(
+        Uri cloudBaseUrl,
+        string desktopToken,
+        int waitSeconds,
+        CloudCommandPollFilter filter,
+        CancellationToken cancellationToken = default) =>
+        PollPendingCommandAsync(cloudBaseUrl, desktopToken, waitSeconds, cancellationToken);
+
     Task ReportCommandResultAsync(
         Uri cloudBaseUrl,
         string desktopToken,
@@ -69,4 +77,18 @@ public interface ICloudSyncPort
         string desktopToken,
         CancellationToken cancellationToken = default) =>
         Task.FromResult<CloudLicenseLeaseDto?>(null);
+
+    Task<IReadOnlyList<CloudRemoteSnapshotKey>> GetFamilySnapshotKeysAsync(
+        Uri cloudBaseUrl,
+        string desktopToken,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<CloudRemoteSnapshotKey>>([]);
+
+    Task UploadEncryptedSnapshotAsync(
+        Uri cloudBaseUrl,
+        string desktopToken,
+        Guid commandId,
+        byte[] encryptedEnvelope,
+        CancellationToken cancellationToken = default) =>
+        Task.CompletedTask;
 }

@@ -9,6 +9,7 @@ using EduFocus.Cloud.Contracts.Common;
 using EduFocus.Cloud.Contracts.Family;
 using EduFocus.Cloud.Contracts.Json;
 using EduFocus.Cloud.Contracts.Pairing;
+using EduFocus.Cloud.Contracts.Snapshots;
 using EduFocus.Cloud.Contracts.Sync;
 using EduFocus.Ports.DTOs;
 using EduFocus.Ports.Outbound.Cloud;
@@ -262,10 +263,18 @@ public sealed class CloudSyncClient : ICloudSyncPort
             .ConfigureAwait(false);
     }
 
+    public Task<CloudRemoteCommand?> PollPendingCommandAsync(
+        Uri cloudBaseUrl,
+        string desktopToken,
+        int waitSeconds,
+        CancellationToken cancellationToken = default) =>
+        PollPendingCommandAsync(cloudBaseUrl, desktopToken, waitSeconds, CloudCommandPollFilter.All, cancellationToken);
+
     public async Task<CloudRemoteCommand?> PollPendingCommandAsync(
         Uri cloudBaseUrl,
         string desktopToken,
         int waitSeconds,
+        CloudCommandPollFilter filter,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(cloudBaseUrl);
@@ -273,9 +282,15 @@ public sealed class CloudSyncClient : ICloudSyncPort
 
         var clampedWait = Math.Clamp(waitSeconds, 0, 25);
         var timeout = TimeSpan.FromSeconds(Math.Max(15, clampedWait + 15));
+        var relativePath = filter switch
+        {
+            CloudCommandPollFilter.ProtectionOnly => $"v1/commands/pending?wait={clampedWait}&kind=protection",
+            CloudCommandPollFilter.SnapshotOnly => $"v1/commands/pending?wait={clampedWait}&kind=snapshot",
+            _ => $"v1/commands/pending?wait={clampedWait}",
+        };
         var dto = await SendAndReadOptionalAsync<CommandDto>(
                 HttpMethod.Get,
-                BuildUri(cloudBaseUrl, $"v1/commands/pending?wait={clampedWait}"),
+                BuildUri(cloudBaseUrl, relativePath),
                 body: null,
                 desktopToken,
                 timeout,
@@ -289,7 +304,16 @@ public sealed class CloudSyncClient : ICloudSyncPort
         {
             RemoteCommandKind.EnableProtection => CloudRemoteCommandKind.EnableProtection,
             RemoteCommandKind.DisableProtection => CloudRemoteCommandKind.DisableProtection,
+            RemoteCommandKind.CaptureSnapshot => CloudRemoteCommandKind.CaptureSnapshot,
             _ => throw InvalidResponse(),
+        };
+
+        DesktopSnapshotMode? snapshotMode = dto.SnapshotMode switch
+        {
+            SnapshotCaptureMode.Screen => DesktopSnapshotMode.Screen,
+            SnapshotCaptureMode.Webcam => DesktopSnapshotMode.Webcam,
+            SnapshotCaptureMode.Both => DesktopSnapshotMode.Both,
+            _ => null,
         };
 
         return new CloudRemoteCommand(
@@ -299,7 +323,8 @@ public sealed class CloudSyncClient : ICloudSyncPort
             kind,
             dto.CreatedAtUtc,
             dto.ExpiresAtUtc,
-            dto.ServerTimeUtc);
+            dto.ServerTimeUtc,
+            snapshotMode);
     }
 
     public async Task ReportCommandResultAsync(
@@ -366,6 +391,94 @@ public sealed class CloudSyncClient : ICloudSyncPort
                 dto.Payload.LeaseExpiresUnixSeconds,
                 dto.Payload.GraceExpiresUnixSeconds),
             dto.ServerTimeUtc);
+    }
+
+    public async Task<IReadOnlyList<CloudRemoteSnapshotKey>> GetFamilySnapshotKeysAsync(
+        Uri cloudBaseUrl,
+        string desktopToken,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(cloudBaseUrl);
+        ArgumentException.ThrowIfNullOrWhiteSpace(desktopToken);
+
+        var dto = await SendAndReadOptionalAsync<DeviceSnapshotKeysResponse>(
+                HttpMethod.Get,
+                BuildUri(cloudBaseUrl, "v1/devices/snapshot-keys"),
+                body: null,
+                desktopToken,
+                RequestTimeout,
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        if (dto?.Devices is null || dto.Devices.Count == 0)
+            return [];
+
+        return dto.Devices
+            .Select(d => new CloudRemoteSnapshotKey(
+                d.DeviceId,
+                d.DisplayName,
+                d.Platform,
+                d.PublicKeyBase64,
+                d.KeyFingerprintSha256,
+                d.UpdatedAtUtc.UtcDateTime))
+            .ToList();
+    }
+
+    public async Task UploadEncryptedSnapshotAsync(
+        Uri cloudBaseUrl,
+        string desktopToken,
+        Guid commandId,
+        byte[] encryptedEnvelope,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(cloudBaseUrl);
+        ArgumentException.ThrowIfNullOrWhiteSpace(desktopToken);
+        ArgumentNullException.ThrowIfNull(encryptedEnvelope);
+        if (commandId == Guid.Empty)
+            throw new ArgumentException("CommandId is required.", nameof(commandId));
+        if (encryptedEnvelope.Length < SnapshotEnvelopeCrypto.MinEnvelopeBytes
+            || encryptedEnvelope.Length > SnapshotEnvelopeCrypto.MaxEnvelopeBytes)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(encryptedEnvelope),
+                "Snapshot envelope length must be within valid E2EE bounds (62B..512KB).");
+        }
+
+        using var request = new HttpRequestMessage(
+            HttpMethod.Put,
+            BuildUri(cloudBaseUrl, $"v1/snapshots/{commandId:D}/blob"));
+        request.Headers.UserAgent.Add(_userAgent);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", desktopToken);
+        var content = new ByteArrayContent(encryptedEnvelope);
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+        request.Content = content;
+
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(RequestTimeout);
+
+        try
+        {
+            using var response = await _httpClient
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token)
+                .ConfigureAwait(false);
+
+            _ = await ReadAsync<SnapshotUploadResponseDto>(response, timeoutCts.Token, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new CloudSyncException(
+                CloudErrorCodes.Timeout,
+                "Máy chủ cloud không phản hồi kịp khi tải lên bản chụp đã mã hóa.",
+                isNetworkError: true);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException)
+        {
+            throw new CloudSyncException(
+                CloudErrorCodes.Network,
+                "Không kết nối được tới máy chủ cloud khi tải lên bản chụp đã mã hóa.",
+                isNetworkError: true);
+        }
     }
 
     private async Task<T> SendAndReadAsync<T>(

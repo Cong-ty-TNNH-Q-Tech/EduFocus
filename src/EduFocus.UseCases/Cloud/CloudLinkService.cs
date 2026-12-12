@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using EduFocus.Domain.Entities;
@@ -35,6 +36,7 @@ public sealed class CloudLinkService : ICloudLinkUseCase
     private readonly Action? _onLinkChanged;
     private readonly ILicenseLeaseRepository? _licenseLeases;
     private readonly ILicenseEntitlementUseCase? _licenseEntitlements;
+    private readonly ICloudTrustedDeviceRepository? _trustedDevices;
 
     // LAN demos use http://<lan-ip>:8080; release builds must stay on TLS.
     private static bool AllowInsecureDevelopmentEndpoints =>
@@ -56,7 +58,8 @@ public sealed class CloudLinkService : ICloudLinkUseCase
         ICloudExecutedCommandRepository? executedCommands = null,
         Action? onLinkChanged = null,
         ILicenseLeaseRepository? licenseLeases = null,
-        ILicenseEntitlementUseCase? licenseEntitlements = null)
+        ILicenseEntitlementUseCase? licenseEntitlements = null,
+        ICloudTrustedDeviceRepository? trustedDevices = null)
     {
         _links = links ?? throw new ArgumentNullException(nameof(links));
         _outbox = outbox ?? throw new ArgumentNullException(nameof(outbox));
@@ -70,6 +73,7 @@ public sealed class CloudLinkService : ICloudLinkUseCase
         _onLinkChanged = onLinkChanged;
         _licenseLeases = licenseLeases;
         _licenseEntitlements = licenseEntitlements;
+        _trustedDevices = trustedDevices;
     }
 
     public async Task<CloudLinkStatusSnapshot> GetStatusAsync(CancellationToken cancellationToken = default)
@@ -79,12 +83,16 @@ public sealed class CloudLinkService : ICloudLinkUseCase
             return EmptySnapshot();
 
         if (!link.IsEnabled || string.IsNullOrEmpty(link.DesktopToken) || !TryGetBaseUrl(link, out var baseUrl))
-            return ToSnapshot(link, [], 0, remoteChecked: false);
+        {
+            var localTrusted = await LoadTrustedDeviceDtosAsync(remoteKeys: null, cancellationToken)
+                .ConfigureAwait(false);
+            return ToSnapshot(link, [], 0, remoteChecked: false, localTrusted);
+        }
 
         try
         {
             var remote = await RefreshAsync(link, baseUrl, cancellationToken).ConfigureAwait(false);
-            return ToSnapshot(link, remote.Devices, remote.PendingSyncEvents, remoteChecked: true);
+            return ToSnapshot(link, remote.Devices, remote.PendingSyncEvents, remoteChecked: true, remote.TrustedSnapshotDevices);
         }
         catch (CloudSyncException ex)
         {
@@ -118,7 +126,9 @@ public sealed class CloudLinkService : ICloudLinkUseCase
             }
 
             _logger.Warning(LogCategories.Cloud, $"Cloud status refresh failed with code '{ex.Code}'.");
-            return ToSnapshot(link, [], 0, remoteChecked: false);
+            var fallbackTrusted = await LoadTrustedDeviceDtosAsync(remoteKeys: null, cancellationToken)
+                .ConfigureAwait(false);
+            return ToSnapshot(link, [], 0, remoteChecked: false, fallbackTrusted);
         }
     }
 
@@ -316,6 +326,106 @@ public sealed class CloudLinkService : ICloudLinkUseCase
             .ConfigureAwait(false);
     }
 
+    public async Task SetSnapshotConsentAsync(
+        bool screenEnabled,
+        bool webcamEnabled,
+        CancellationToken cancellationToken = default)
+    {
+        _authorizer.EnsureAuthorized(
+            (screenEnabled || webcamEnabled)
+                ? "Enable remote live snapshot consent"
+                : "Disable remote live snapshot consent");
+
+        var link = await _links.GetAsync(cancellationToken).ConfigureAwait(false);
+        if (link is null || !link.IsLinked || !link.HasConsent)
+        {
+            if (!screenEnabled && !webcamEnabled)
+                return;
+
+            throw new InvalidOperationException(
+                "Hãy ghép nối điện thoại với Cloud Relay trước khi cấp quyền xem nhanh màn hình hoặc webcam.");
+        }
+
+        var now = UtcNow(link);
+        link.SetSnapshotConsent(screenEnabled, webcamEnabled, now, ConsentVersion);
+        await _links.UpdateAsync(link, cancellationToken).ConfigureAwait(false);
+        _onLinkChanged?.Invoke();
+
+        await WriteAuditAsync(
+                AuditActor.Parent,
+                AuditEventType.SnapshotConsentChanged,
+                (screenEnabled || webcamEnabled)
+                    ? "Parent updated opt-in remote live snapshot consent."
+                    : "Parent revoked all remote live snapshot consent.",
+                now,
+                new
+                {
+                    version = ConsentVersion,
+                    screenEnabled,
+                    webcamEnabled,
+                },
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    public async Task ApproveTrustedSnapshotKeyAsync(
+        Guid deviceId,
+        CancellationToken cancellationToken = default)
+    {
+        _authorizer.EnsureAuthorized("Approve rotated mobile snapshot key");
+        if (deviceId == Guid.Empty)
+            throw new ArgumentException("DeviceId is required.", nameof(deviceId));
+        if (_trustedDevices is null)
+            return;
+
+        var link = await _links.GetAsync(cancellationToken).ConfigureAwait(false);
+        if (link is null || !link.IsLinked || string.IsNullOrEmpty(link.DesktopToken) || !TryGetBaseUrl(link, out var baseUrl))
+        {
+            throw new InvalidOperationException("Chưa có liên kết Cloud Relay hợp lệ để phê duyệt khóa mã hóa.");
+        }
+
+        var remoteKeys = await _sync
+            .GetFamilySnapshotKeysAsync(baseUrl, link.DesktopToken, cancellationToken)
+            .ConfigureAwait(false);
+        var target = remoteKeys.FirstOrDefault(k => k.DeviceId == deviceId);
+        if (target is null || !TryValidateAndComputeFingerprint(target.PublicKeyBase64, out var computedFingerprint))
+        {
+            throw new InvalidOperationException("Không tìm thấy khóa mã hóa X25519 hợp lệ trên máy chủ cho thiết bị này.");
+        }
+
+        var now = UtcNow();
+        var existing = await _trustedDevices.GetByDeviceIdAsync(deviceId, cancellationToken).ConfigureAwait(false);
+        var updated = existing is null
+            ? CloudTrustedDevice.PinNew(
+                deviceId,
+                target.DisplayName,
+                target.Platform,
+                target.PublicKeyBase64,
+                computedFingerprint,
+                now,
+                approvedByParent: true)
+            : existing.ApproveRotatedKey(
+                target.PublicKeyBase64,
+                computedFingerprint,
+                target.DisplayName,
+                now);
+
+        await _trustedDevices.UpsertAsync(updated, cancellationToken).ConfigureAwait(false);
+        await WriteAuditAsync(
+                AuditActor.Parent,
+                AuditEventType.SnapshotRecipientKeyPinned,
+                "Parent explicitly approved an X25519 live snapshot public key in Parent Mode.",
+                now,
+                new
+                {
+                    deviceId,
+                    displayName = updated.DisplayName,
+                    shortFingerprint = ShortFingerprint(computedFingerprint),
+                },
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
+
     public async Task UnlinkAsync(bool deleteCloudData, CancellationToken cancellationToken = default)
     {
         _authorizer.EnsureAuthorized("Unlink the cloud relay");
@@ -487,7 +597,14 @@ public sealed class CloudLinkService : ICloudLinkUseCase
                             cancellationToken)
                         .ConfigureAwait(false);
 
-                    return new RemoteSnapshot(remote.Devices.Select(ToDto).ToList(), remote.PendingSyncEvents);
+                    var trusted = await ReconcileTrustedSnapshotKeysAsync(
+                            baseUrl,
+                            token,
+                            remote.Devices,
+                            now,
+                            cancellationToken)
+                        .ConfigureAwait(false);
+                    return new RemoteSnapshot(remote.Devices.Select(ToDto).ToList(), remote.PendingSyncEvents, trusted);
                 }
 
                 case CloudPairingStatus.Expired:
@@ -540,14 +657,22 @@ public sealed class CloudLinkService : ICloudLinkUseCase
             link.RecordError(null, now);
         }
 
-        return new RemoteSnapshot(linkStatus.Devices.Select(ToDto).ToList(), linkStatus.PendingSyncEvents);
+        var trustedDevices = await ReconcileTrustedSnapshotKeysAsync(
+                baseUrl,
+                token,
+                linkStatus.Devices,
+                now,
+                cancellationToken)
+            .ConfigureAwait(false);
+        return new RemoteSnapshot(linkStatus.Devices.Select(ToDto).ToList(), linkStatus.PendingSyncEvents, trustedDevices);
     }
 
     private CloudLinkStatusSnapshot ToSnapshot(
         CloudLink link,
         IReadOnlyList<CloudLinkedDevice> devices,
         int pendingSyncEvents,
-        bool remoteChecked)
+        bool remoteChecked,
+        IReadOnlyList<TrustedSnapshotDeviceDto>? trustedSnapshotDevices = null)
     {
         return new CloudLinkStatusSnapshot(
             link.IsEnabled,
@@ -567,7 +692,12 @@ public sealed class CloudLinkService : ICloudLinkUseCase
             link.HasActivitySharingConsent,
             link.ActivitySharingConsentAtUtc,
             link.ConsentVersion,
-            link.ActivitySharingConsentVersion);
+            link.ActivitySharingConsentVersion,
+            link.HasScreenSnapshotConsent,
+            link.HasWebcamSnapshotConsent,
+            link.ScreenSnapshotConsentAtUtc,
+            link.WebcamSnapshotConsentAtUtc,
+            trustedSnapshotDevices ?? []);
     }
 
     private static CloudLinkStatusSnapshot EmptySnapshot() =>
@@ -668,8 +798,174 @@ public sealed class CloudLinkService : ICloudLinkUseCase
             await _licenseLeases.ClearAsync(cancellationToken).ConfigureAwait(false);
         }
 
+        if (_trustedDevices is not null)
+        {
+            await _trustedDevices.ClearAsync(cancellationToken).ConfigureAwait(false);
+        }
+
         _licenseEntitlements?.InvalidateCache();
     }
+
+    private async Task<IReadOnlyList<TrustedSnapshotDeviceDto>> ReconcileTrustedSnapshotKeysAsync(
+        Uri baseUrl,
+        string desktopToken,
+        IReadOnlyList<CloudRemoteDevice> remoteDevices,
+        DateTime nowUtc,
+        CancellationToken cancellationToken)
+    {
+        if (_trustedDevices is null)
+            return [];
+
+        IReadOnlyList<CloudRemoteSnapshotKey>? remoteKeys = null;
+        try
+        {
+            var revokedIds = remoteDevices
+                .Where(d => d.IsRevoked)
+                .Select(d => d.Id)
+                .ToHashSet();
+
+            var localPinned = await _trustedDevices.ListAsync(cancellationToken).ConfigureAwait(false);
+            foreach (var pinned in localPinned)
+            {
+                if (revokedIds.Contains(pinned.DeviceId))
+                {
+                    await _trustedDevices.DeleteByDeviceIdAsync(pinned.DeviceId, cancellationToken).ConfigureAwait(false);
+                }
+            }
+
+            remoteKeys = await _sync
+                .GetFamilySnapshotKeysAsync(baseUrl, desktopToken, cancellationToken)
+                .ConfigureAwait(false);
+
+            foreach (var remoteKey in remoteKeys)
+            {
+                if (revokedIds.Contains(remoteKey.DeviceId))
+                    continue;
+
+                if (!TryValidateAndComputeFingerprint(remoteKey.PublicKeyBase64, out var fingerprint))
+                    continue;
+
+                var existing = await _trustedDevices
+                    .GetByDeviceIdAsync(remoteKey.DeviceId, cancellationToken)
+                    .ConfigureAwait(false);
+
+                // TOFU-pin brand-new mobile devices automatically; NEVER overwrite an already-pinned
+                // device whose remote X25519 key changed without explicit Parent Mode PIN approval.
+                if (existing is null)
+                {
+                    var pinned = CloudTrustedDevice.PinNew(
+                        remoteKey.DeviceId,
+                        remoteKey.DisplayName,
+                        remoteKey.Platform,
+                        remoteKey.PublicKeyBase64,
+                        fingerprint,
+                        nowUtc,
+                        approvedByParent: false);
+                    await _trustedDevices.UpsertAsync(pinned, cancellationToken).ConfigureAwait(false);
+                    await WriteAuditAsync(
+                            AuditActor.System,
+                            AuditEventType.SnapshotRecipientKeyPinned,
+                            "Pinned initial X25519 snapshot key (TOFU) for a paired parent mobile device.",
+                            nowUtc,
+                            new
+                            {
+                                deviceId = remoteKey.DeviceId,
+                                displayName = pinned.DisplayName,
+                                shortFingerprint = ShortFingerprint(fingerprint),
+                            },
+                            cancellationToken)
+                        .ConfigureAwait(false);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.Warning(
+                LogCategories.Cloud,
+                $"Could not reconcile family snapshot public keys ({ex.GetType().Name}).");
+        }
+
+        return await LoadTrustedDeviceDtosAsync(remoteKeys, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<IReadOnlyList<TrustedSnapshotDeviceDto>> LoadTrustedDeviceDtosAsync(
+        IReadOnlyList<CloudRemoteSnapshotKey>? remoteKeys,
+        CancellationToken cancellationToken)
+    {
+        if (_trustedDevices is null)
+            return [];
+
+        var local = await _trustedDevices.ListAsync(cancellationToken).ConfigureAwait(false);
+        if (local.Count == 0)
+            return [];
+
+        var remoteByDevice = remoteKeys?.ToDictionary(k => k.DeviceId)
+            ?? new Dictionary<Guid, CloudRemoteSnapshotKey>();
+
+        var list = new List<TrustedSnapshotDeviceDto>(local.Count);
+        foreach (var item in local.Where(d => d.IsActive))
+        {
+            var hasConflict = false;
+            if (remoteByDevice.TryGetValue(item.DeviceId, out var remote)
+                && TryValidateAndComputeFingerprint(remote.PublicKeyBase64, out var remoteFp))
+            {
+                hasConflict = !string.Equals(
+                    remoteFp,
+                    item.KeyFingerprintSha256,
+                    StringComparison.OrdinalIgnoreCase);
+            }
+
+            list.Add(new TrustedSnapshotDeviceDto(
+                item.DeviceId,
+                item.DisplayName,
+                item.Platform,
+                ShortFingerprint(item.KeyFingerprintSha256),
+                item.PinnedAtUtc,
+                hasConflict));
+        }
+
+        return list;
+    }
+
+    private static bool TryValidateAndComputeFingerprint(string? publicKeyBase64, out string fingerprintHex)
+    {
+        fingerprintHex = string.Empty;
+        if (string.IsNullOrWhiteSpace(publicKeyBase64))
+            return false;
+
+        var trimmed = publicKeyBase64.Trim();
+        if (trimmed.Length > CloudTrustedDevice.MaxPublicKeyBase64Length)
+            return false;
+
+        byte[] raw;
+        try
+        {
+            raw = Convert.FromBase64String(trimmed);
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+
+        if (raw.Length != 32)
+            return false;
+
+        byte acc = 0;
+        for (var i = 0; i < raw.Length; i++)
+            acc |= raw[i];
+        if (acc == 0)
+            return false;
+
+        fingerprintHex = Convert.ToHexString(SHA256.HashData(raw));
+        return true;
+    }
+
+    private static string ShortFingerprint(string fingerprintHex) =>
+        fingerprintHex.Length >= 12 ? fingerprintHex[..12].ToUpperInvariant() : fingerprintHex.ToUpperInvariant();
 
     private Task WriteAuditAsync(
         AuditActor actor,
@@ -700,8 +996,11 @@ public sealed class CloudLinkService : ICloudLinkUseCase
         return now < link.UpdatedAtUtc ? link.UpdatedAtUtc : now;
     }
 
-    private sealed record RemoteSnapshot(IReadOnlyList<CloudLinkedDevice> Devices, int PendingSyncEvents)
+    private sealed record RemoteSnapshot(
+        IReadOnlyList<CloudLinkedDevice> Devices,
+        int PendingSyncEvents,
+        IReadOnlyList<TrustedSnapshotDeviceDto>? TrustedSnapshotDevices = null)
     {
-        public static readonly RemoteSnapshot Empty = new([], 0);
+        public static readonly RemoteSnapshot Empty = new([], 0, []);
     }
 }

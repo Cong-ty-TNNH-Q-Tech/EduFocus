@@ -68,6 +68,8 @@ public sealed class CloudCommandWorker : IDisposable
     private readonly TimeProvider _timeProvider;
     private readonly Action<ProtectionOperationResult, bool>? _onRemoteCommandApplied;
     private readonly Action<Guid, ProtectionOperationResult, bool>? _onRemoteCommandExecuted;
+    private readonly ILiveSnapshotCommandExecutor? _snapshotExecutor;
+    private readonly CloudCommandPollFilter _pollFilter;
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
     private readonly int _waitSeconds;
     private readonly bool _allowInsecureDevelopmentEndpoints;
@@ -102,7 +104,9 @@ public sealed class CloudCommandWorker : IDisposable
         Func<TimeSpan, CancellationToken, Task>? delay = null,
         int waitSeconds = DefaultWaitSeconds,
         bool? allowInsecureDevelopmentEndpoints = null,
-        Action<Guid, ProtectionOperationResult, bool>? onRemoteCommandExecuted = null)
+        Action<Guid, ProtectionOperationResult, bool>? onRemoteCommandExecuted = null,
+        ILiveSnapshotCommandExecutor? snapshotExecutor = null,
+        CloudCommandPollFilter pollFilter = CloudCommandPollFilter.All)
     {
         _links = links ?? throw new ArgumentNullException(nameof(links));
         _executedCommands = executedCommands ?? throw new ArgumentNullException(nameof(executedCommands));
@@ -116,6 +120,8 @@ public sealed class CloudCommandWorker : IDisposable
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
         _onRemoteCommandApplied = onRemoteCommandApplied;
         _onRemoteCommandExecuted = onRemoteCommandExecuted;
+        _snapshotExecutor = snapshotExecutor;
+        _pollFilter = pollFilter;
         _delay = delay ?? Task.Delay;
         _waitSeconds = Math.Clamp(waitSeconds, 0, 25);
         _allowInsecureDevelopmentEndpoints = allowInsecureDevelopmentEndpoints ??
@@ -253,7 +259,7 @@ public sealed class CloudCommandWorker : IDisposable
             try
             {
                 command = await _sync
-                    .PollPendingCommandAsync(baseUrl, link.DesktopToken, _waitSeconds, cancellationToken)
+                    .PollPendingCommandAsync(baseUrl, link.DesktopToken, _waitSeconds, _pollFilter, cancellationToken)
                     .ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -486,6 +492,49 @@ public sealed class CloudCommandWorker : IDisposable
                     cancellationToken)
                 .ConfigureAwait(false);
             return CloudCommandStepStatus.RejectedOrExpired;
+        }
+
+        if (command.Kind == CloudRemoteCommandKind.CaptureSnapshot)
+        {
+            CloudRemoteCommandResult snapshotResult;
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (_stopped || _disposed)
+                    throw new OperationCanceledException(cancellationToken);
+
+                snapshotResult = _snapshotExecutor is null
+                    ? new CloudRemoteCommandResult(
+                        CloudRemoteCommandOutcome.Failed,
+                        "snapshot_unsupported",
+                        "Phiên tương tác của học sinh chưa mở trên máy tính.")
+                    : await _snapshotExecutor
+                        .ExecuteAsync(link, baseUrl, command, cancellationToken)
+                        .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger.Warning(
+                    LogCategories.Cloud,
+                    $"Remote live snapshot command '{command.Id:D}' failed ({ex.GetType().Name}).");
+                snapshotResult = new CloudRemoteCommandResult(
+                    CloudRemoteCommandOutcome.Failed,
+                    "capture_failed");
+            }
+
+            await PersistExecutionAsync(command.Id, command.Kind, snapshotResult).ConfigureAwait(false);
+            await ReportResultWithRetryAsync(
+                    baseUrl,
+                    link.DesktopToken!,
+                    command.Id,
+                    snapshotResult,
+                    cancellationToken)
+                .ConfigureAwait(false);
+            return CloudCommandStepStatus.Executed;
         }
 
         CloudRemoteCommandResult executionResult;
@@ -742,6 +791,7 @@ public sealed class CloudCommandWorker : IDisposable
     private static string WireKind(CloudRemoteCommandKind kind) => kind switch
     {
         CloudRemoteCommandKind.EnableProtection => "enable_protection",
+        CloudRemoteCommandKind.CaptureSnapshot => "capture_snapshot",
         _ => "disable_protection",
     };
 

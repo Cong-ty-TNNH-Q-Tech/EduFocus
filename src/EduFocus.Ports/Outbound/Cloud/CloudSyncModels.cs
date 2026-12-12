@@ -1,4 +1,5 @@
 using System.Text.Json;
+using EduFocus.Ports.DTOs;
 
 namespace EduFocus.Ports.Outbound.Cloud;
 
@@ -78,6 +79,14 @@ public enum CloudRemoteCommandKind
 {
     EnableProtection,
     DisableProtection,
+    CaptureSnapshot,
+}
+
+public enum CloudCommandPollFilter
+{
+    All = 0,
+    ProtectionOnly = 1,
+    SnapshotOnly = 2,
 }
 
 public enum CloudRemoteCommandOutcome
@@ -94,9 +103,18 @@ public sealed record CloudRemoteCommand(
     CloudRemoteCommandKind Kind,
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset ExpiresAtUtc,
-    DateTimeOffset? ServerTimeUtc);
+    DateTimeOffset? ServerTimeUtc,
+    DesktopSnapshotMode? SnapshotMode = null);
 
 public sealed record CloudRemoteCommandResult(
     CloudRemoteCommandOutcome Status,
     string Code,
     string? Message = null);
+
+public sealed record CloudRemoteSnapshotKey(
+    Guid DeviceId,
+    string DisplayName,
+    string Platform,
+    string PublicKeyBase64,
+    string KeyFingerprintSha256,
+    DateTime UpdatedAtUtc);

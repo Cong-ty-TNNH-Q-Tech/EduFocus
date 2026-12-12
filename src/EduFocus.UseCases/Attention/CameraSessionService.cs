@@ -148,6 +148,104 @@ public sealed class CameraSessionService : ICameraSessionUseCase
         return result;
     }
 
+    public async Task<CameraCaptureResult> CaptureSingleSnapshotAsync(CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_state == CameraSessionState.Active && _camera.IsOpen)
+            {
+                try
+                {
+                    var activeCapture = await RunBlockingAsync(_camera.CaptureFrame, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (activeCapture.Captured && activeCapture.Frame is not null)
+                        return activeCapture;
+
+                    return activeCapture.Captured
+                        ? CameraCaptureResult.Unavailable(CameraFailureKind.Unknown, CaptureEmptyMessage)
+                        : activeCapture;
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (TimeoutException)
+                {
+                    return CameraCaptureResult.Unavailable(CameraFailureKind.Timeout, CaptureTimeoutMessage);
+                }
+                catch (Exception ex)
+                {
+                    _logger.Warning(LogCategories.Attention, $"On-demand camera snapshot threw an error: {ex.Message}");
+                    return CameraCaptureResult.Unavailable(CameraFailureKind.Unknown, ex.Message);
+                }
+            }
+
+            // Camera session is currently Off or Unavailable: open briefly for one frame
+            // and close immediately without altering the supervisor state or stealing a busy webcam.
+            await RefreshDevicesCoreAsync(cancellationToken).ConfigureAwait(false);
+            var storedDeviceId = await ReadStoredDeviceIdAsync(cancellationToken).ConfigureAwait(false);
+            var deviceId = ResolveDeviceId(storedDeviceId);
+
+            CameraOpenResult openResult;
+            try
+            {
+                openResult = await RunBlockingOpenAsync(deviceId, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (TimeoutException)
+            {
+                return CameraCaptureResult.Unavailable(CameraFailureKind.Timeout, OpenTimeoutMessage);
+            }
+            catch (Exception ex)
+            {
+                _logger.Warning(LogCategories.Attention, $"On-demand camera open failed: {ex.Message}");
+                return CameraCaptureResult.Unavailable(CameraFailureKind.Unknown, ex.Message);
+            }
+
+            if (!openResult.Success)
+            {
+                return CameraCaptureResult.Unavailable(openResult.Failure, openResult.Error);
+            }
+
+            try
+            {
+                var singleCapture = await RunBlockingAsync(_camera.CaptureFrame, cancellationToken)
+                    .ConfigureAwait(false);
+                if (singleCapture.Captured && singleCapture.Frame is not null)
+                    return singleCapture;
+
+                return singleCapture.Captured
+                    ? CameraCaptureResult.Unavailable(CameraFailureKind.Unknown, CaptureEmptyMessage)
+                    : singleCapture;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (TimeoutException)
+            {
+                return CameraCaptureResult.Unavailable(CameraFailureKind.Timeout, CaptureTimeoutMessage);
+            }
+            catch (Exception ex)
+            {
+                _logger.Warning(LogCategories.Attention, $"On-demand transient camera capture failed: {ex.Message}");
+                return CameraCaptureResult.Unavailable(CameraFailureKind.Unknown, ex.Message);
+            }
+            finally
+            {
+                CloseCamera();
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     public async Task<IReadOnlyList<CameraDeviceInfo>> RefreshDevicesAsync(
         CancellationToken cancellationToken = default)
     {

@@ -32,5 +32,13 @@ public interface ICameraSessionUseCase
 
     Task<CameraCaptureResult> CaptureAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Captures a single frame on demand for an opt-in live snapshot without
+    /// disrupting an active monitoring session or interfering with an online
+    /// class if another app currently holds the webcam (<c>ADR-24 §3.3</c>).
+    /// </summary>
+    Task<CameraCaptureResult> CaptureSingleSnapshotAsync(CancellationToken cancellationToken = default) =>
+        CaptureAsync(cancellationToken);
+
     Task<IReadOnlyList<CameraDeviceInfo>> RefreshDevicesAsync(CancellationToken cancellationToken = default);
 }

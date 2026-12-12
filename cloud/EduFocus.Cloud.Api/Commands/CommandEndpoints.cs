@@ -237,6 +237,7 @@ public static class CommandEndpoints
 
     private static async Task<IResult> GetPendingAsync(
         int? wait,
+        string? kind,
         HttpContext httpContext,
         CloudDbContext db,
         CommandWaitRegistry waitRegistry,
@@ -252,6 +253,14 @@ public static class CommandEndpoints
         if (waitSeconds is < 0 or > MaxWaitSeconds)
         {
             return ApiResults.InvalidRequest($"Tham số wait phải nằm trong khoảng 0–{MaxWaitSeconds} giây.");
+        }
+
+        var normalizedFilter = string.IsNullOrWhiteSpace(kind)
+            ? "all"
+            : kind.Trim().ToLowerInvariant();
+        if (normalizedFilter is not ("all" or "protection" or "snapshot"))
+        {
+            return ApiResults.InvalidRequest("Tham số kind chỉ chấp nhận all, protection hoặc snapshot.");
         }
 
         var familyId = httpContext.User.FamilyId();
@@ -270,7 +279,7 @@ public static class CommandEndpoints
             : null;
 
         var (delivered, retryAfter) = await TryDeliverNextAsync(
-            db, familyId, desktopDeviceId, timeProvider.GetUtcNow(), cancellationToken);
+            db, familyId, desktopDeviceId, normalizedFilter, timeProvider.GetUtcNow(), cancellationToken);
         if (delivered is not null)
         {
             return Results.Ok(delivered);
@@ -288,7 +297,7 @@ public static class CommandEndpoints
             {
                 db.ChangeTracker.Clear();
                 (delivered, _) = await TryDeliverNextAsync(
-                    db, familyId, desktopDeviceId, timeProvider.GetUtcNow(), cancellationToken);
+                    db, familyId, desktopDeviceId, normalizedFilter, timeProvider.GetUtcNow(), cancellationToken);
                 if (delivered is not null)
                 {
                     return Results.Ok(delivered);
@@ -303,6 +312,7 @@ public static class CommandEndpoints
         CloudDbContext db,
         Guid familyId,
         Guid desktopDeviceId,
+        string kindFilter,
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
@@ -331,6 +341,17 @@ public static class CommandEndpoints
             {
                 MarkExpired(db, candidate, now);
                 mutated = true;
+                continue;
+            }
+
+            var matchesFilter = kindFilter switch
+            {
+                "protection" => candidate.Kind != EntityCommandKind.CaptureSnapshot,
+                "snapshot" => candidate.Kind == EntityCommandKind.CaptureSnapshot,
+                _ => true,
+            };
+            if (!matchesFilter)
+            {
                 continue;
             }
 
