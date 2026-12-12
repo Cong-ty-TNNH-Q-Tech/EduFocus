@@ -30,6 +30,7 @@ internal sealed class ScreenHarness
         };
         Cache = new ParentDataCache(KeyValue, () => Now);
         Session = new SessionExpiryService(Tokens, State, Settings, Cache);
+        Badge = new NotificationBadgeService(Api, Cache, State, Settings);
     }
 
     public FakeKeyValueStore KeyValue { get; } = new();
@@ -46,11 +47,22 @@ internal sealed class ScreenHarness
 
     public FakeParentDataService Api { get; } = new();
 
+    public NotificationBadgeService Badge { get; }
+
     public FakeRemoteProtectionAuthService ProtectionAuth { get; } = new();
 
     public List<TimeSpan> Delays { get; } = [];
 
-    public OverviewViewModel Overview(bool withProtectionAuth = true) =>
+    public OverviewViewModel Overview(bool withBadge = true) =>
+        new(
+            Api,
+            Cache,
+            State,
+            Session,
+            () => Now,
+            withBadge ? Badge : null);
+
+    public RemoteControlViewModel RemoteControl(bool withProtectionAuth = true) =>
         new(
             Api,
             Cache,
@@ -67,8 +79,14 @@ internal sealed class ScreenHarness
     public ReportsViewModel Reports() =>
         new(Api, Cache, State, Session, () => Now);
 
-    public NotificationsViewModel Notifications() =>
-        new(Api, Cache, State, Session);
+    public NotificationsViewModel Notifications(bool withBadge = true) =>
+        new(Api, Cache, State, Session, withBadge ? Badge : null);
+
+    public NotificationPreferencesViewModel NotificationPreferences() =>
+        new(Api, State, Session);
+
+    public QuietHoursOnboardingViewModel QuietHoursOnboarding(TimeZoneInfo? localTimeZone = null) =>
+        new(Api, Settings, State, Session, localTimeZone, () => Now);
 
     public SessionReportViewModel SessionReport() =>
         new(Api, State, Session, () => Now);

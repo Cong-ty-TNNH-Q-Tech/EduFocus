@@ -19,6 +19,9 @@ public sealed class ParentSettingsStoreTests
         store.DesktopName = " Student PC ";
         store.TimeZoneId = "Asia/Ho_Chi_Minh";
         store.PushWebSocketEnabled = true;
+        store.QuietHoursOnboardingDone = true;
+        var seenUtc = new DateTimeOffset(2026, 11, 17, 10, 30, 0, TimeSpan.Zero);
+        store.NotificationsLastSeenUtc = seenUtc;
 
         Assert.Equal("https://cloud.example.com", store.CloudBaseUrl);
         Assert.Equal(familyId, store.FamilyId);
@@ -26,6 +29,8 @@ public sealed class ParentSettingsStoreTests
         Assert.Equal("Student PC", store.DesktopName);
         Assert.Equal("Asia/Ho_Chi_Minh", store.TimeZoneId);
         Assert.True(store.PushWebSocketEnabled);
+        Assert.True(store.QuietHoursOnboardingDone);
+        Assert.Equal(seenUtc, store.NotificationsLastSeenUtc);
     }
 
     [Fact]
@@ -40,6 +45,8 @@ public sealed class ParentSettingsStoreTests
             TimeZoneId = "Asia/Ho_Chi_Minh",
             PushAppVersion = "0.1.0",
             PushWebSocketEnabled = true,
+            QuietHoursOnboardingDone = true,
+            NotificationsLastSeenUtc = new DateTimeOffset(2026, 11, 17, 9, 0, 0, TimeSpan.Zero),
         };
         store.SetPushEndpoint(new PushEndpointRegistration(
             "https://push.example.com/sub/device-1",
@@ -56,6 +63,8 @@ public sealed class ParentSettingsStoreTests
         Assert.Null(store.GetPushEndpoint());
         Assert.Null(store.PushAppVersion);
         Assert.False(store.PushWebSocketEnabled);
+        Assert.False(store.QuietHoursOnboardingDone);
+        Assert.Null(store.NotificationsLastSeenUtc);
     }
 
     [Fact]

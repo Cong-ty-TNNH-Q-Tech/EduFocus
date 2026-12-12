@@ -40,3 +40,8 @@
    - [x] Tải ảnh lần 1 giải mã thành công trong RAM; tải lại lần 2 trả về `404` (`Burn-on-Read`); đóng trang hoặc hết 120 giây ghi đè `0` toàn bộ byte JPEG.
 4. **Quyền xóa dữ liệu cá nhân (`INV-PRIV-01`):**
    - [x] Gọi `DELETE /v1/family` với xác nhận `XÓA` xóa sạch toàn bộ dữ liệu gia đình, khóa công khai, bản mã, lệnh và thu hồi mọi token thiết bị ngay lập tức.
+5. **Kiến trúc Điều hướng 4 Tab, Onboarding Giờ yên tĩnh & Trung tâm Thông báo (`#212`):**
+   - [x] Thanh điều hướng chính có đúng 4 tab theo thứ tự: `Tổng quan`, `Báo cáo`, `Điều khiển`, `Cài đặt`; tab `Tổng quan` chỉ hiển thị thống kê học tập kèm nút chuông mở nhanh `Trung tâm thông báo` (có huy hiệu số chưa đọc).
+   - [x] Tab `Điều khiển` tách biệt toàn bộ hành động nhạy cảm: bật/tắt bảo vệ (fail-closed sinh trắc học/khóa màn hình, đếm ngược `429`, xử lý `409`/offline) và mở `Xem nhanh màn hình & webcam` qua cổng quyền `live_snapshot`.
+   - [x] Sau khi ghép nối QR hoặc mã 8 ký tự thành công và xin quyền thông báo, ứng dụng mở bước `Đặt giờ yên tĩnh` (mặc định `22:00–06:00` theo múi giờ điện thoại, prefill từ server khi ghép nối lại, chặn `start == end`, cho phép `Để sau` hoặc `Tiếp tục` không chặn luồng khi mất mạng, tự xóa cờ khi ngắt kết nối).
+   - [x] Mục `Thông báo` trong `Cài đặt` tách rõ 2 lối vào `Trung tâm thông báo` (lịch sử + phân trang + mở báo cáo phiên) và `Tùy chọn thông báo` (7 công tắc + giờ yên tĩnh + giờ tổng kết); nhấn thông báo đẩy (`protection_off`, `security_alert`, `activity_alert`, `session_activity_report`) mở đúng `Trung tâm thông báo` từ mọi tab hoặc khi mở lạnh.

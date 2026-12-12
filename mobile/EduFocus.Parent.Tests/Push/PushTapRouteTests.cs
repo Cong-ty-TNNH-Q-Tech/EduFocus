@@ -33,12 +33,12 @@ public sealed class PushTapRouteTests
     [InlineData("protection_off")]
     [InlineData("security_alert")]
     [InlineData("activity_alert")]
-    public void Alert_types_open_notifications(string type)
+    public void Alert_types_open_relative_notifications_route(string type)
     {
         var created = PushTapRoute.TryCreate(type, "2026-11-17", out var route);
 
         Assert.True(created);
-        Assert.Equal("//notifications", route);
+        Assert.Equal("notifications", route);
     }
 
     [Fact]
@@ -53,7 +53,7 @@ public sealed class PushTapRouteTests
             out var route);
 
         Assert.True(created);
-        Assert.Equal($"//notifications?notification={notificationId:D}", route);
+        Assert.Equal($"notifications?notification={notificationId:D}", route);
     }
 
     [Fact]
@@ -66,7 +66,17 @@ public sealed class PushTapRouteTests
             out var route);
 
         Assert.True(created);
-        Assert.Equal("//notifications", route);
+        Assert.Equal("notifications", route);
+    }
+
+    [Fact]
+    public void Control_and_billing_types_open_remote_and_settings_tabs()
+    {
+        Assert.True(PushTapRoute.TryCreate("command_completed", null, out var commandRoute));
+        Assert.Equal("//remote", commandRoute);
+
+        Assert.True(PushTapRoute.TryCreate("subscription_updated", null, out var billingRoute));
+        Assert.Equal("//settings", billingRoute);
     }
 
     [Theory]

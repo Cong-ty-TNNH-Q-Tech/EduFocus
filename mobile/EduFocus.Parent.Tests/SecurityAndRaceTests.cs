@@ -81,7 +81,12 @@ public sealed class SecurityAndRaceTests
     public async Task Claiming_new_pairing_resets_stale_push_websocket_flag()
     {
         var kv = new MemoryKeyValueStore();
-        var settings = new ParentSettingsStore(kv) { PushWebSocketEnabled = true };
+        var settings = new ParentSettingsStore(kv)
+        {
+            PushWebSocketEnabled = true,
+            QuietHoursOnboardingDone = true,
+            NotificationsLastSeenUtc = DateTimeOffset.UtcNow,
+        };
         var cache = new ParentDataCache(kv);
         var state = new AppState();
         var tokens = new BlockingTokenStore(Task.CompletedTask);
@@ -105,6 +110,8 @@ public sealed class SecurityAndRaceTests
             replaceExisting: false);
 
         Assert.False(settings.PushWebSocketEnabled);
+        Assert.False(settings.QuietHoursOnboardingDone);
+        Assert.Null(settings.NotificationsLastSeenUtc);
         Assert.Equal(familyId, state.FamilyId);
     }
 
