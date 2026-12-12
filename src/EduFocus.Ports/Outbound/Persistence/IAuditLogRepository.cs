@@ -34,4 +34,53 @@ public interface IAuditLogRepository
         DateTime? afterCreatedAtUtc,
         AuditLogId? afterId,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Returns the total count and newest <see cref="AuditLog.OccurredAtUtc"/> timestamp
+    /// for <paramref name="eventType"/> at or after <paramref name="fromUtc"/> (#209).
+    /// </summary>
+    async Task<(int Count, DateTime? LatestOccurredAtUtc)> SummarizeByTypeSinceAsync(
+        AuditEventType eventType,
+        DateTime fromUtc,
+        CancellationToken cancellationToken = default)
+    {
+        const int pageSize = 100;
+        var total = 0;
+        DateTime? latestUtc = null;
+        DateTime? cursorCreatedAt = null;
+        AuditLogId? cursorId = null;
+
+        while (true)
+        {
+            var page = await ListByTypeSinceAsync(
+                    eventType,
+                    fromUtc,
+                    pageSize,
+                    cursorCreatedAt,
+                    cursorId,
+                    cancellationToken)
+                .ConfigureAwait(false);
+            if (page.Count == 0)
+                break;
+
+            total += page.Count;
+            foreach (var entry in page)
+            {
+                if (latestUtc is null || entry.OccurredAtUtc > latestUtc.Value)
+                    latestUtc = entry.OccurredAtUtc;
+            }
+
+            if (page.Count < pageSize)
+                break;
+
+            var last = page[^1];
+            if (cursorCreatedAt == last.CreatedAtUtc && cursorId == last.Id)
+                break;
+
+            cursorCreatedAt = last.CreatedAtUtc;
+            cursorId = last.Id;
+        }
+
+        return (total, latestUtc);
+    }
 }

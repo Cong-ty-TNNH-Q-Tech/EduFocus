@@ -169,22 +169,21 @@ public sealed partial class DashboardViewModel : ObservableObject
                 {
                     var localNow = _timeProvider.GetLocalNow();
                     var localMidnight = new DateTime(localNow.Year, localNow.Month, localNow.Day, 0, 0, 0, DateTimeKind.Unspecified);
-                    var startOfDayUtc = TimeZoneInfo.ConvertTimeToUtc(localMidnight, _timeProvider.LocalTimeZone);
-                    var captures = await _auditLogs.ListByTypeSinceAsync(
+                    var startOfDayUtc = EduFocus.Domain.Scheduling.ScheduleClock.LocalToUtc(localMidnight, _timeProvider.LocalTimeZone);
+                    var (captureCount, latestOccurredAtUtc) = await _auditLogs.SummarizeByTypeSinceAsync(
                         AuditEventType.RemoteSnapshotCaptured,
                         startOfDayUtc,
-                        limit: 50,
                         cancellationToken);
-                    if (captures.Count == 0)
+                    if (captureCount == 0 || latestOccurredAtUtc is null)
                     {
                         TodaySnapshotAccessText = "Nhật ký xem nhanh hôm nay: Chưa có lượt xem nhanh nào.";
                     }
                     else
                     {
-                        var latestUtc = DateTime.SpecifyKind(captures[^1].CreatedAtUtc, DateTimeKind.Utc);
+                        var latestUtc = DateTime.SpecifyKind(latestOccurredAtUtc.Value, DateTimeKind.Utc);
                         var latestLocal = TimeZoneInfo.ConvertTimeFromUtc(latestUtc, _timeProvider.LocalTimeZone);
                         TodaySnapshotAccessText =
-                            $"Nhật ký xem nhanh hôm nay: {captures.Count} lượt (gần nhất lúc {latestLocal:HH:mm}).";
+                            $"Nhật ký xem nhanh hôm nay: {captureCount} lượt (gần nhất lúc {latestLocal:HH:mm}).";
                     }
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

@@ -68,4 +68,28 @@ public sealed class SqliteAuditLogRepository : IAuditLogRepository
             .Take(limit)
             .ToListAsync(cancellationToken);
     }
+
+    public async Task<(int Count, DateTime? LatestOccurredAtUtc)> SummarizeByTypeSinceAsync(
+        AuditEventType eventType,
+        DateTime fromUtc,
+        CancellationToken cancellationToken = default)
+    {
+        await using var context = _contextFactory.CreateDbContext();
+        var query = context.AuditLogs
+            .AsNoTracking()
+            .Where(x => x.EventType == eventType && x.OccurredAtUtc >= fromUtc);
+
+        var count = await query.CountAsync(cancellationToken).ConfigureAwait(false);
+        if (count == 0)
+            return (0, null);
+
+        var latest = await query
+            .OrderByDescending(x => x.OccurredAtUtc)
+            .ThenByDescending(x => x.CreatedAtUtc)
+            .Select(x => (DateTime?)x.OccurredAtUtc)
+            .FirstOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        return (count, latest);
+    }
 }
