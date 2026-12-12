@@ -24,6 +24,7 @@ public sealed class PushNotificationContentTests
     [InlineData(PushNotificationType.ActivityAlert)]
     [InlineData(PushNotificationType.SessionActivityReport)]
     [InlineData(PushNotificationType.SubscriptionUpdated)]
+    [InlineData(PushNotificationType.CommandCompleted)]
     public void Content_is_generic_and_free_of_sensitive_details(PushNotificationType type)
     {
         var content = PushNotificationContentFactory.Create(type);

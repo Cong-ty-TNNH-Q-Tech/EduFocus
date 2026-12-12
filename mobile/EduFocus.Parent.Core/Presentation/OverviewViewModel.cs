@@ -89,6 +89,13 @@ public sealed partial class OverviewViewModel(
         && RateLimitRemainingSeconds <= 0
         && TargetDesktopDeviceId != Guid.Empty;
 
+    public bool CanOpenLiveSnapshot =>
+        appState.IsLinked
+        && !IsCommandInFlight
+        && TargetDesktopDeviceId != Guid.Empty;
+
+    public event Action<Guid, string>? LiveSnapshotRequested;
+
     public string ToggleButtonText =>
         IsCommandInFlight
             ? "Đang gửi lệnh…"
@@ -183,6 +190,15 @@ public sealed partial class OverviewViewModel(
                 : RemoteCommandKind.EnableProtection);
 
         await ExecuteProtectionCommandAsync(targetKind);
+    }
+
+    [RelayCommand]
+    private void OpenLiveSnapshot()
+    {
+        if (!CanOpenLiveSnapshot)
+            return;
+
+        LiveSnapshotRequested?.Invoke(TargetDesktopDeviceId, DesktopDisplayName);
     }
 
     private async Task LoadCoreAsync(bool refresh)
@@ -814,6 +830,7 @@ public sealed partial class OverviewViewModel(
         OnPropertyChanged(nameof(IsProtectionUnknown));
         OnPropertyChanged(nameof(IsToggleTargetDisable));
         OnPropertyChanged(nameof(CanSendProtectionCommand));
+        OnPropertyChanged(nameof(CanOpenLiveSnapshot));
         OnPropertyChanged(nameof(ToggleButtonText));
         OnPropertyChanged(nameof(ProtectionAccessibilityDescription));
         OnPropertyChanged(nameof(ToggleButtonAccessibilityDescription));

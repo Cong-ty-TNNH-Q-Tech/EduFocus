@@ -110,6 +110,32 @@ public sealed class PushNotificationPayloadTests
         Assert.Null(parsedUnknown!.Reason);
     }
 
+    [Fact]
+    public void Command_completed_uses_command_id_for_dedupe_key_so_consecutive_commands_do_not_collide()
+    {
+        var cmd1 = Guid.NewGuid();
+        var cmd2 = Guid.NewGuid();
+
+        Assert.True(PushNotificationPayloadParser.TryParse(
+            new Dictionary<string, string>
+            {
+                ["type"] = "command_completed",
+                ["commandId"] = cmd1.ToString("D"),
+            },
+            out var p1));
+        Assert.True(PushNotificationPayloadParser.TryParse(
+            new Dictionary<string, string>
+            {
+                ["type"] = "command_completed",
+                ["commandId"] = cmd2.ToString("D"),
+            },
+            out var p2));
+
+        Assert.Equal(PushNotificationType.CommandCompleted, p1!.Type);
+        Assert.Equal(cmd1, p1.CommandId);
+        Assert.NotEqual(p1.DedupeKey, p2!.DedupeKey);
+    }
+
     private static Dictionary<string, string> Data(string? type, string? date, string? notificationId)
     {
         var data = new Dictionary<string, string>();
