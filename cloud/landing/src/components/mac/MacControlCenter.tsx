@@ -10,18 +10,22 @@ import {
   Volume2,
   Wifi,
 } from 'lucide-react';
-import type { Locale } from '../../data/macDesktopData';
+import type { Locale, MacLocaleData } from '../../data/macDesktopData';
+import type { LandingTheme } from '../../theme/landingTheme';
 
 export type MacWallpaperId = 'sequoia' | 'sonoma' | 'monterey' | 'midnight';
 export type MacBrightnessLevel = 'full' | 'comfortable' | 'dim';
 
 export interface MacControlCenterProps {
   readonly locale: Locale;
+  readonly theme: LandingTheme;
+  readonly menuBar: MacLocaleData['menuBar'];
   readonly wallpaper: MacWallpaperId;
   readonly brightness: MacBrightnessLevel;
   readonly focusModeOn: boolean;
   readonly stageManagerOn: boolean;
   readonly isBrowserFullscreen: boolean;
+  readonly onSelectTheme: (theme: LandingTheme) => void;
   readonly onSelectWallpaper: (wp: MacWallpaperId) => void;
   readonly onSelectBrightness: (level: MacBrightnessLevel) => void;
   readonly onToggleFocusMode: () => void;
@@ -58,11 +62,14 @@ const WALLPAPER_OPTIONS: readonly {
 
 export function MacControlCenter({
   locale,
+  theme,
+  menuBar,
   wallpaper,
   brightness,
   focusModeOn,
   stageManagerOn,
   isBrowserFullscreen,
+  onSelectTheme,
   onSelectWallpaper,
   onSelectBrightness,
   onToggleFocusMode,
@@ -178,6 +185,51 @@ export function MacControlCenter({
         </div>
       </div>
 
+      {/* Light / Dark Appearance Mode Switcher (#214) */}
+      <div className="mt-2.5 rounded-xl border border-white/12 bg-slate-950/45 p-2.5">
+        <div className="flex items-center justify-between">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-white">
+            {theme === 'light' ? (
+              <Sun className="h-3.5 w-3.5 text-amber-300" />
+            ) : (
+              <Moon className="h-3.5 w-3.5 text-indigo-300" />
+            )}
+            <span>{menuBar.themeSectionLabel}</span>
+          </span>
+          <span className="font-mono text-[10px] text-slate-300">
+            {theme === 'light' ? menuBar.themeLightLabel : menuBar.themeDarkLabel}
+          </span>
+        </div>
+        <div className="mt-2 grid grid-cols-2 gap-1.5" role="group" aria-label={menuBar.themeSectionLabel}>
+          <button
+            type="button"
+            onClick={() => onSelectTheme('light')}
+            aria-pressed={theme === 'light'}
+            className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+              theme === 'light'
+                ? 'macos-segment-active'
+                : 'bg-white/10 text-slate-300 hover:bg-white/20'
+            }`}
+          >
+            <Sun className="h-3.5 w-3.5 shrink-0" />
+            <span>{menuBar.themeLightLabel}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onSelectTheme('dark')}
+            aria-pressed={theme === 'dark'}
+            className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+              theme === 'dark'
+                ? 'macos-segment-active'
+                : 'bg-white/10 text-slate-300 hover:bg-white/20'
+            }`}
+          >
+            <Moon className="h-3.5 w-3.5 shrink-0" />
+            <span>{menuBar.themeDarkLabel}</span>
+          </button>
+        </div>
+      </div>
+
       {/* Display Brightness Control */}
       <div className="mt-2.5 rounded-xl border border-white/12 bg-slate-950/45 p-2.5">
         <div className="flex items-center justify-between">
@@ -197,7 +249,7 @@ export function MacControlCenter({
               onClick={() => onSelectBrightness(lvl)}
               className={`rounded-lg py-1 text-[10px] font-semibold transition ${
                 brightness === lvl
-                  ? 'bg-white text-slate-950'
+                  ? 'macos-segment-active'
                   : 'bg-white/10 text-slate-300 hover:bg-white/20'
               }`}
             >

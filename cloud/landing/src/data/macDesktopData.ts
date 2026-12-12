@@ -92,6 +92,11 @@ export interface MacLocaleData {
     readonly resetDesktopAction: string;
     readonly aboutProjectTitle: string;
     readonly aboutProjectBody: string;
+    readonly themeSwitchToLight: string;
+    readonly themeSwitchToDark: string;
+    readonly themeLightLabel: string;
+    readonly themeDarkLabel: string;
+    readonly themeSectionLabel: string;
   };
   readonly widgets: {
     readonly hintBanner: string;
@@ -224,6 +229,11 @@ export const MAC_DESKTOP_CONTENT: Record<Locale, MacLocaleData> = {
       aboutProjectTitle: 'Hồ sơ Đề tài Khoa học Kỹ thuật — EduFocus v2.8',
       aboutProjectBody:
         'Hệ sinh thái phần mềm đồng hành tập trung học tập trên Windows 11 & Android do hai học sinh Đào Duy Hưng (Lớp 11B5) và Nguyễn Trường Giang (Lớp 10C1) trực tiếp nghiên cứu và phát triển.',
+      themeSwitchToLight: 'Chuyển sang chế độ Sáng',
+      themeSwitchToDark: 'Chuyển sang chế độ Tối',
+      themeLightLabel: 'Sáng',
+      themeDarkLabel: 'Tối',
+      themeSectionLabel: 'Giao diện Sáng / Tối',
     },
     widgets: {
       hintBanner: 'Nhấn vào các biểu tượng ứng dụng trên thanh Dock hoặc màn hình để khám phá dự án & nhóm tác giả',
@@ -865,6 +875,11 @@ export const MAC_DESKTOP_CONTENT: Record<Locale, MacLocaleData> = {
       aboutProjectTitle: 'STEM Research Project Profile — EduFocus v2.8',
       aboutProjectBody:
         'A comprehensive study-focus ecosystem for Windows 11 & Android researched and engineered by high-school students Đào Duy Hưng (Class 11B5) and Nguyễn Trường Giang (Class 10C1).',
+      themeSwitchToLight: 'Switch to Light mode',
+      themeSwitchToDark: 'Switch to Dark mode',
+      themeLightLabel: 'Light',
+      themeDarkLabel: 'Dark',
+      themeSectionLabel: 'Appearance Mode',
     },
     widgets: {
       hintBanner: 'Click any application icon on the Dock or Desktop to inspect the project and its two student creators',

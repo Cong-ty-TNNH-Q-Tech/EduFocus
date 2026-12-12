@@ -58,7 +58,7 @@ export function OverviewAppView({ locale, content, onOpenApp }: OverviewAppViewP
 
         <h1 className="mt-3.5 text-2xl font-extrabold tracking-tight text-white sm:text-3xl lg:text-[2.2rem] lg:leading-[1.2]">
           <span className="block max-w-4xl text-balance">{content.headline}</span>
-          <span className="mt-1.5 block max-w-4xl bg-gradient-to-r from-cyan-300 via-indigo-300 to-teal-200 bg-clip-text text-lg font-bold text-transparent sm:text-xl">
+          <span className="macos-hero-accent mt-1.5 block max-w-4xl bg-gradient-to-r from-cyan-300 via-indigo-300 to-teal-200 bg-clip-text text-lg font-bold text-transparent sm:text-xl">
             {content.headlineAccent}
           </span>
         </h1>
@@ -172,7 +172,8 @@ export function OverviewAppView({ locale, content, onOpenApp }: OverviewAppViewP
                       cy="44"
                       r="36"
                       fill="none"
-                      stroke="rgba(255,255,255,0.1)"
+                      stroke="currentColor"
+                      className="text-slate-400/25"
                       strokeWidth="7"
                     />
                     <circle

@@ -3,10 +3,13 @@ import {
   Info,
   LayoutGrid,
   Maximize,
+  Moon,
   Sparkles,
+  Sun,
   Users,
 } from 'lucide-react';
 import type { Locale, MacAppId } from '../../data/macDesktopData';
+import type { LandingTheme } from '../../theme/landingTheme';
 import type { MacWallpaperId } from './MacControlCenter';
 
 export type ContextZone =
@@ -23,12 +26,14 @@ export type ContextZone =
 export interface MacContextMenuProps {
   readonly zone: ContextZone | null;
   readonly locale: Locale;
+  readonly theme: LandingTheme;
   readonly isBrowserFullscreen: boolean;
   readonly onOpenApp: (id: MacAppId) => void;
   readonly onOpenFinder: () => void;
   readonly onOpenLaunchpad: () => void;
   readonly onOpenAboutMac: () => void;
   readonly onToggleBrowserFullscreen: () => void;
+  readonly onToggleTheme: () => void;
   readonly onCycleWallpaper: () => void;
   readonly currentWallpaper: MacWallpaperId;
   readonly onClose: () => void;
@@ -49,12 +54,14 @@ const ZONE_POSITION_CLASSES: Record<ContextZone, string> = {
 export function MacContextMenu({
   zone,
   locale,
+  theme,
   isBrowserFullscreen,
   onOpenApp,
   onOpenFinder,
   onOpenLaunchpad,
   onOpenAboutMac,
   onToggleBrowserFullscreen,
+  onToggleTheme,
   onCycleWallpaper,
   currentWallpaper,
   onClose,
@@ -153,6 +160,33 @@ export function MacContextMenu({
               : isVi
                 ? 'Chế độ Toàn màn hình (Full Screen)'
                 : 'Enter Full Screen Mode'}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            onToggleTheme();
+            onClose();
+          }}
+          className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition hover:bg-blue-500"
+        >
+          <span className="inline-flex items-center gap-2.5">
+            {theme === 'dark' ? (
+              <Sun className="h-3.5 w-3.5 text-amber-300" />
+            ) : (
+              <Moon className="h-3.5 w-3.5 text-indigo-300" />
+            )}
+            <span>
+              {theme === 'dark'
+                ? isVi
+                  ? 'Chuyển sang Chế độ Sáng'
+                  : 'Switch to Light Mode'
+                : isVi
+                  ? 'Chuyển sang Chế độ Tối'
+                  : 'Switch to Dark Mode'}
+            </span>
           </span>
         </button>
 

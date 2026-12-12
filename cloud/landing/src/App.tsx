@@ -10,6 +10,7 @@ import type {
   MacBrightnessLevel,
   MacWallpaperId,
 } from './components/mac/MacControlCenter';
+import { useLandingTheme } from './theme/landingTheme';
 import { MacDesktopSurface } from './components/mac/MacDesktopSurface';
 import { MacWindow } from './components/mac/MacWindow';
 import { MacDock } from './components/mac/MacDock';
@@ -92,6 +93,7 @@ function resolveContextZone(x: number, y: number): ContextZone {
 
 export function App({ initialLocale = 'vi', initialAppId }: AppProps) {
   const [locale, setLocale] = useState<Locale>(initialLocale);
+  const { theme, setTheme, toggleTheme } = useLandingTheme();
   // By default on boot: pure clean MacBook Desktop (unless deep-linked via /privacy, /dpia, /security, /architecture, etc.)
   const [openAppIds, setOpenAppIds] = useState<readonly MacAppId[]>(
     initialAppId ? [initialAppId] : [],
@@ -505,7 +507,7 @@ export function App({ initialLocale = 'vi', initialAppId }: AppProps) {
 
   return (
     <div
-      className={`${wallpaperClass} relative flex h-screen w-screen flex-col justify-between overflow-hidden select-none text-slate-100`}
+      className={`${wallpaperClass} macos-theme-root relative flex h-screen w-screen flex-col justify-between overflow-hidden select-none text-slate-100`}
     >
       {/* Display Brightness Simulation Overlay (Control Center) */}
       {brightness !== 'full' ? (
@@ -526,6 +528,7 @@ export function App({ initialLocale = 'vi', initialAppId }: AppProps) {
 
       <MacMenuBar
         locale={locale}
+        theme={theme}
         menuBar={content.menuBar}
         apps={content.apps}
         focusedSurface={focusedSurface}
@@ -561,6 +564,8 @@ export function App({ initialLocale = 'vi', initialAppId }: AppProps) {
         onSelectBrightness={setBrightness}
         onToggleFocusMode={() => setFocusModeOn((prev) => !prev)}
         onToggleStageManager={() => setStageManagerOn((prev) => !prev)}
+        onToggleTheme={toggleTheme}
+        onSelectTheme={setTheme}
         onSelectLocale={handleSelectLocale}
       />
 
@@ -611,12 +616,14 @@ export function App({ initialLocale = 'vi', initialAppId }: AppProps) {
       <MacContextMenu
         zone={contextZone}
         locale={locale}
+        theme={theme}
         isBrowserFullscreen={isBrowserFullscreen}
         onOpenApp={handleOpenApp}
         onOpenFinder={handleOpenFinder}
         onOpenLaunchpad={() => setIsLaunchpadOpen(true)}
         onOpenAboutMac={() => setIsAboutMacOpen(true)}
         onToggleBrowserFullscreen={handleToggleBrowserFullscreen}
+        onToggleTheme={toggleTheme}
         onCycleWallpaper={() => {
           const nextIdx = (WALLPAPER_ORDER.indexOf(wallpaper) + 1) % WALLPAPER_ORDER.length;
           setWallpaper(WALLPAPER_ORDER[nextIdx]);

@@ -13,10 +13,12 @@ import {
   Search,
   ShieldCheck,
   SlidersHorizontal,
+  Sun,
   Wifi,
   XCircle,
 } from 'lucide-react';
 import type { Locale, MacAppDefinition, MacAppId, MacLocaleData } from '../../data/macDesktopData';
+import type { LandingTheme } from '../../theme/landingTheme';
 import { MacAppIcon } from './MacAppIcon';
 import {
   MacControlCenter,
@@ -28,6 +30,7 @@ export type ActiveSurfaceKind = MacAppId | 'finder' | 'trash' | null;
 
 export interface MacMenuBarProps {
   readonly locale: Locale;
+  readonly theme: LandingTheme;
   readonly menuBar: MacLocaleData['menuBar'];
   readonly apps: readonly MacAppDefinition[];
   readonly focusedSurface: ActiveSurfaceKind;
@@ -54,6 +57,8 @@ export interface MacMenuBarProps {
   readonly onSelectBrightness: (level: MacBrightnessLevel) => void;
   readonly onToggleFocusMode: () => void;
   readonly onToggleStageManager: () => void;
+  readonly onToggleTheme: () => void;
+  readonly onSelectTheme: (theme: LandingTheme) => void;
   readonly onSelectLocale: (locale: Locale) => void;
 }
 
@@ -61,6 +66,7 @@ type OpenDropdown = 'system' | 'file' | 'view' | 'window' | 'control' | null;
 
 export function MacMenuBar({
   locale,
+  theme,
   menuBar,
   apps,
   focusedSurface,
@@ -87,6 +93,8 @@ export function MacMenuBar({
   onSelectBrightness,
   onToggleFocusMode,
   onToggleStageManager,
+  onToggleTheme,
+  onSelectTheme,
   onSelectLocale,
 }: MacMenuBarProps) {
   const [openMenu, setOpenMenu] = useState<OpenDropdown>(null);
@@ -341,6 +349,31 @@ export function MacMenuBar({
               >
                 <span>{isVi ? 'Hồ sơ 2 tác giả' : '2 Student Authors'}</span>
                 <span className="font-mono text-[10px] opacity-80">11B5 · 10C1</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onToggleTheme();
+                }}
+                aria-label={
+                  theme === 'dark' ? menuBar.themeSwitchToLight : menuBar.themeSwitchToDark
+                }
+                className="mt-1 flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border border-white/12 bg-white/8 px-2.5 py-2 text-left font-semibold text-slate-100 transition hover:bg-blue-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 min-[1240px]:hidden"
+              >
+                <span className="inline-flex items-center gap-2">
+                  {theme === 'dark' ? (
+                    <Sun className="h-4 w-4 shrink-0 text-amber-300" />
+                  ) : (
+                    <Moon className="h-4 w-4 shrink-0 text-indigo-300" />
+                  )}
+                  <span>
+                    {theme === 'dark' ? menuBar.themeSwitchToLight : menuBar.themeSwitchToDark}
+                  </span>
+                </span>
+                <span className="font-mono text-[10px] opacity-80">
+                  {theme === 'dark' ? menuBar.themeLightLabel : menuBar.themeDarkLabel}
+                </span>
               </button>
 
               <div className="my-1 h-px bg-white/12" />
@@ -645,11 +678,14 @@ export function MacMenuBar({
           {openMenu === 'control' ? (
             <MacControlCenter
               locale={locale}
+              theme={theme}
+              menuBar={menuBar}
               wallpaper={wallpaper}
               brightness={brightness}
               focusModeOn={focusModeOn}
               stageManagerOn={stageManagerOn}
               isBrowserFullscreen={isBrowserFullscreen}
+              onSelectTheme={onSelectTheme}
               onSelectWallpaper={onSelectWallpaper}
               onSelectBrightness={onSelectBrightness}
               onToggleFocusMode={onToggleFocusMode}
@@ -658,6 +694,25 @@ export function MacMenuBar({
             />
           ) : null}
         </div>
+
+        {/* Light / Dark Appearance Toggle (placed right before Language Switcher) */}
+        <button
+          type="button"
+          data-testid="menubar-theme-toggle"
+          onClick={onToggleTheme}
+          aria-label={theme === 'dark' ? menuBar.themeSwitchToLight : menuBar.themeSwitchToDark}
+          title={theme === 'dark' ? menuBar.themeSwitchToLight : menuBar.themeSwitchToDark}
+          className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border border-white/18 bg-white/10 px-1.5 py-0.5 text-[11px] font-semibold text-slate-100 transition hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
+        >
+          {theme === 'dark' ? (
+            <Sun className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+          ) : (
+            <Moon className="h-3.5 w-3.5 shrink-0 text-indigo-300" />
+          )}
+          <span className="hidden min-[1400px]:inline">
+            {theme === 'dark' ? menuBar.themeLightLabel : menuBar.themeDarkLabel}
+          </span>
+        </button>
 
         {/* macOS Input Source Language Pill (VI / EN) */}
         <div
@@ -669,8 +724,10 @@ export function MacMenuBar({
             href="/"
             onClick={handleLocaleClick('vi')}
             aria-current={locale === 'vi' ? 'page' : undefined}
-            className={`shrink-0 whitespace-nowrap rounded-[3px] px-1.5 py-0.2 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 ${
-              locale === 'vi' ? 'bg-white text-slate-950' : 'text-slate-300 hover:text-white'
+            className={`shrink-0 whitespace-nowrap rounded-[3px] px-1.5 py-0.2 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+              locale === 'vi'
+                ? 'macos-segment-active'
+                : 'text-slate-300 hover:text-white'
             }`}
           >
             VI
@@ -679,8 +736,10 @@ export function MacMenuBar({
             href="/en/"
             onClick={handleLocaleClick('en')}
             aria-current={locale === 'en' ? 'page' : undefined}
-            className={`shrink-0 whitespace-nowrap rounded-[3px] px-1.5 py-0.2 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 ${
-              locale === 'en' ? 'bg-white text-slate-950' : 'text-slate-300 hover:text-white'
+            className={`shrink-0 whitespace-nowrap rounded-[3px] px-1.5 py-0.2 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
+              locale === 'en'
+                ? 'macos-segment-active'
+                : 'text-slate-300 hover:text-white'
             }`}
           >
             EN
