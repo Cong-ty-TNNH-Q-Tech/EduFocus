@@ -13,20 +13,39 @@ namespace EduFocus.WPF.Services;
 [SupportedOSPlatform("windows")]
 public sealed class UiAutomationBrowserUrlProvider : IBrowserUrlProviderPort
 {
+    public const int DefaultMaxTreeDepth = 10;
+    public const int DefaultMaxVisitedNodes = 256;
+
     private static readonly HashSet<string> BrowserProcesses =
         new(StringComparer.OrdinalIgnoreCase)
         {
             "chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "iexplore", "librewolf"
         };
 
-    private const string AddressBarName = "Address and search bar";
+    private static readonly HashSet<string> KnownAddressBarClassNames =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            "OmniboxViewViews",
+        };
 
-    private static readonly string[] AddressBarIds =
-    [
-        "addressEditBox",
-        "urlbar-input",
-        "omnibox"
-    ];
+    private static readonly HashSet<string> KnownAddressBarAutomationIds =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            "urlbar-input",
+            "addressEditBox",
+            "omnibox",
+        };
+
+    private static readonly HashSet<string> KnownAddressBarNames =
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            "Address and search bar",
+            "Thanh địa chỉ và tìm kiếm",
+            "Thanh địa chỉ",
+            "Nhập địa chỉ tìm kiếm hoặc địa chỉ web",
+            "Search or enter web address",
+            "Search with Google or enter address",
+        };
 
     public string? TryGetActiveUrl(ForegroundActivitySnapshot foreground)
     {
@@ -44,7 +63,13 @@ public sealed class UiAutomationBrowserUrlProvider : IBrowserUrlProviderPort
             if (window is null)
                 return null;
 
-            return ReadAddressBar(window) ?? ReadToolbarEdit(window);
+            return FindAddressBarUrlInChromeTree(
+                window,
+                EnumerateControlChildren,
+                TryReadNodeInfo,
+                ReadUrl,
+                DefaultMaxTreeDepth,
+                DefaultMaxVisitedNodes);
         }
         catch (ElementNotAvailableException)
         {
@@ -68,68 +93,127 @@ public sealed class UiAutomationBrowserUrlProvider : IBrowserUrlProviderPort
         }
     }
 
-    private static string? ReadAddressBar(AutomationElement window)
+    public readonly record struct BrowserUiNodeInfo(
+        bool IsDocument,
+        bool IsToolBar,
+        bool IsEdit,
+        bool IsPassword,
+        string? ClassName,
+        string? AutomationId,
+        string? Name);
+
+    public static string? FindAddressBarUrlInChromeTree<TNode>(
+        TNode root,
+        Func<TNode, IEnumerable<TNode>> getChildren,
+        Func<TNode, BrowserUiNodeInfo?> getInfo,
+        Func<TNode, string?> readNormalizedUrl,
+        int maxDepth = DefaultMaxTreeDepth,
+        int maxVisitedNodes = DefaultMaxVisitedNodes)
     {
-        var toolbars = window.FindAll(
-            TreeScope.Children,
-            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ToolBar));
+        ArgumentNullException.ThrowIfNull(getChildren);
+        ArgumentNullException.ThrowIfNull(getInfo);
+        ArgumentNullException.ThrowIfNull(readNormalizedUrl);
 
-        foreach (AutomationElement toolbar in toolbars)
+        var queue = new Queue<(TNode Node, int Depth, bool InsideToolbar)>();
+        queue.Enqueue((root, 0, false));
+
+        var visited = 0;
+        string? toolbarEditFallbackUrl = null;
+
+        while (queue.Count > 0 && visited < maxVisitedNodes)
         {
-            var match = FindAddressBarInSubtree(toolbar);
-            if (match is not null)
-                return match;
-        }
+            var (node, depth, insideToolbar) = queue.Dequeue();
+            visited++;
 
-        return null;
-    }
+            var maybeInfo = getInfo(node);
+            if (maybeInfo is not { } info)
+                continue;
 
-    private static string? FindAddressBarInSubtree(AutomationElement root)
-    {
-        var byNameCondition = new AndCondition(
-            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit),
-            new PropertyCondition(AutomationElement.NameProperty, AddressBarName));
+            // Never enter the rendered web page DOM (ControlType.Document): protects privacy,
+            // prevents web-content spoofing, and eliminates O(N) multi-process UIA DOM freezes.
+            if (info.IsDocument)
+                continue;
 
-        var byName = root.FindFirst(TreeScope.Descendants, byNameCondition);
-        if (byName is not null && ReadUrl(byName) is { } nameUrl)
-            return nameUrl;
+            var nowInsideToolbar = insideToolbar || info.IsToolBar;
 
-        foreach (var id in AddressBarIds)
-        {
-            var condition = new AndCondition(
-                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit),
-                new PropertyCondition(AutomationElement.AutomationIdProperty, id));
-
-            var element = root.FindFirst(TreeScope.Descendants, condition);
-            var url = element is null ? null : ReadUrl(element);
-            if (url is not null)
-                return url;
-        }
-
-        return null;
-    }
-
-    private static string? ReadToolbarEdit(AutomationElement window)
-    {
-        var toolbars = window.FindAll(
-            TreeScope.Children,
-            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ToolBar));
-
-        foreach (AutomationElement toolbar in toolbars)
-        {
-            var edits = toolbar.FindAll(
-                TreeScope.Descendants,
-                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit));
-
-            foreach (AutomationElement edit in edits)
+            if (info.IsEdit && !info.IsPassword)
             {
-                var url = ReadUrl(edit);
-                if (url is not null)
-                    return url;
+                var isExactAddressBar =
+                    (!string.IsNullOrWhiteSpace(info.ClassName) && KnownAddressBarClassNames.Contains(info.ClassName))
+                    || (!string.IsNullOrWhiteSpace(info.AutomationId) && KnownAddressBarAutomationIds.Contains(info.AutomationId))
+                    || (!string.IsNullOrWhiteSpace(info.Name) && KnownAddressBarNames.Contains(info.Name));
+
+                if (isExactAddressBar)
+                {
+                    var exactUrl = readNormalizedUrl(node);
+                    if (exactUrl is not null)
+                        return exactUrl;
+                }
+                else if (nowInsideToolbar && toolbarEditFallbackUrl is null)
+                {
+                    toolbarEditFallbackUrl = readNormalizedUrl(node);
+                }
+            }
+
+            if (depth >= maxDepth)
+                continue;
+
+            foreach (var child in getChildren(node))
+            {
+                queue.Enqueue((child, depth + 1, nowInsideToolbar));
             }
         }
 
-        return FindAddressBarInSubtree(window);
+        return toolbarEditFallbackUrl;
+    }
+
+    private static IEnumerable<AutomationElement> EnumerateControlChildren(AutomationElement parent)
+    {
+        var walker = TreeWalker.ControlViewWalker;
+        AutomationElement? child;
+        try
+        {
+            child = walker.GetFirstChild(parent);
+        }
+        catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            yield break;
+        }
+
+        while (child is not null)
+        {
+            yield return child;
+
+            try
+            {
+                child = walker.GetNextSibling(child);
+            }
+            catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException or System.Runtime.InteropServices.COMException)
+            {
+                yield break;
+            }
+        }
+    }
+
+    private static BrowserUiNodeInfo? TryReadNodeInfo(AutomationElement element)
+    {
+        try
+        {
+            var current = element.Current;
+            var controlType = current.ControlType;
+            return new BrowserUiNodeInfo(
+                IsDocument: Equals(controlType, ControlType.Document),
+                IsToolBar: Equals(controlType, ControlType.ToolBar),
+                IsEdit: Equals(controlType, ControlType.Edit),
+                IsPassword: current.IsPassword,
+                ClassName: current.ClassName,
+                AutomationId: current.AutomationId,
+                Name: current.Name);
+        }
+        catch (Exception ex) when (ex is ElementNotAvailableException or InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            return null;
+        }
     }
 
     private static string? ReadUrl(AutomationElement element)
