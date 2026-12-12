@@ -71,24 +71,36 @@ builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("sqlite");
 builder.Services.AddAuthentication(DeviceAuthenticationDefaults.Scheme)
     .AddScheme<AuthenticationSchemeOptions, DeviceAuthenticationHandler>(
         DeviceAuthenticationDefaults.Scheme,
+        _ => { })
+    .AddScheme<AuthenticationSchemeOptions, SchoolAdminAuthHandler>(
+        SchoolAdminAuthenticationDefaults.Scheme,
         _ => { });
 builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy(AuthorizationPolicies.Sync, policy => policy
+        .AddAuthenticationSchemes(DeviceAuthenticationDefaults.Scheme)
         .RequireAuthenticatedUser()
         .RequireClaim(DeviceScopes.ClaimType, DeviceScopes.Sync));
     options.AddPolicy(AuthorizationPolicies.Read, policy => policy
+        .AddAuthenticationSchemes(DeviceAuthenticationDefaults.Scheme)
         .RequireAuthenticatedUser()
         .RequireClaim(DeviceScopes.ClaimType, DeviceScopes.Read));
     options.AddPolicy(AuthorizationPolicies.Preferences, policy => policy
+        .AddAuthenticationSchemes(DeviceAuthenticationDefaults.Scheme)
         .RequireAuthenticatedUser()
         .RequireClaim(DeviceScopes.ClaimType, DeviceScopes.Preferences));
     options.AddPolicy(AuthorizationPolicies.FamilyAdmin, policy => policy
+        .AddAuthenticationSchemes(DeviceAuthenticationDefaults.Scheme)
         .RequireAuthenticatedUser()
         .RequireClaim(DeviceScopes.ClaimType, DeviceScopes.FamilyAdmin));
     options.AddPolicy(AuthorizationPolicies.Control, policy => policy
+        .AddAuthenticationSchemes(DeviceAuthenticationDefaults.Scheme)
         .RequireAuthenticatedUser()
         .RequireClaim(DeviceScopes.ClaimType, DeviceScopes.Control));
+    options.AddPolicy(AuthorizationPolicies.SchoolAdmin, policy => policy
+        .AddAuthenticationSchemes(SchoolAdminAuthenticationDefaults.Scheme)
+        .RequireAuthenticatedUser()
+        .RequireClaim(SchoolAdminAuthenticationDefaults.SchoolIdClaim));
 });
 
 builder.Services.AddOptions<RateLimitOptions>()
@@ -250,6 +262,8 @@ builder.Services.AddOptions<BillingOptions>()
 builder.Services.AddScoped<IFamilyEntitlementEvaluator, FamilyEntitlementEvaluator>();
 builder.Services.AddSingleton<ILicenseLeaseSigner, Ed25519LicenseLeaseSigner>();
 builder.Services.AddSingleton<GooglePlayBillingVerifier>();
+builder.Services.AddSingleton<VoucherRedeemAttemptLimiter>();
+builder.Services.AddScoped<SchoolVoucherRedemptionService>();
 builder.Services.AddSingleton<IBillingGateway>(sp =>
 {
     var opts = sp.GetRequiredService<IOptions<BillingOptions>>();
@@ -451,6 +465,7 @@ v1.MapProtectionEndpoints();
 v1.MapFamilyEndpoints();
 v1.MapBillingReadEndpoints();
 v1.MapBillingCheckoutEndpoints();
+v1.MapSchoolAdminEndpoints();
 
 static bool IsValidHttpBaseUrl(string? url) =>
     !string.IsNullOrWhiteSpace(url)
