@@ -890,6 +890,30 @@
                                                     <TextBlock Text="{Binding Report.CoverageText}" Style="{StaticResource MetricValueText}" />
                                                 </StackPanel>
                                             </Border>
+                                            <Border Style="{StaticResource MetricTile}"
+                                                    AutomationProperties.AutomationId="ReportYawnCountTile"
+                                                    AutomationProperties.Name="Số lần ngáp trong kỳ báo cáo">
+                                                <StackPanel>
+                                                    <TextBlock Text="Số lần ngáp" Style="{StaticResource MetricLabelText}" />
+                                                    <TextBlock Text="{Binding Report.YawnCountText}" Style="{StaticResource MetricValueText}" />
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Style="{StaticResource MetricTile}"
+                                                    AutomationProperties.AutomationId="ReportGazeDistractedTile"
+                                                    AutomationProperties.Name="Thời lượng liếc mắt rời màn hình">
+                                                <StackPanel>
+                                                    <TextBlock Text="Liếc mắt rời màn hình" Style="{StaticResource MetricLabelText}" />
+                                                    <TextBlock Text="{Binding Report.GazeDistractedTimeText}" Style="{StaticResource MetricValueText}" />
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Style="{StaticResource MetricTile}"
+                                                    AutomationProperties.AutomationId="ReportDrowsyDurationTile"
+                                                    AutomationProperties.Name="Thời lượng buồn ngủ">
+                                                <StackPanel>
+                                                    <TextBlock Text="Thời lượng buồn ngủ" Style="{StaticResource MetricLabelText}" />
+                                                    <TextBlock Text="{Binding Report.DrowsyTimeText}" Style="{StaticResource MetricValueText}" />
+                                                </StackPanel>
+                                            </Border>
                                             <Border Style="{StaticResource MetricTile}">
                                                 <StackPanel>
                                                     <TextBlock Text="Độ tin cậy" Style="{StaticResource MetricLabelText}" />
@@ -1043,6 +1067,18 @@
                                             <Border.Background>
                                                 <ImageBrush ImageSource="{Binding Camera.PreviewImage}" Stretch="UniformToFill" />
                                             </Border.Background>
+                                            <Grid Visibility="{Binding Camera.IsCalibratingGaze, Converter={StaticResource BoolToVisibility}}">
+                                                <Border Background="#660F172A" CornerRadius="12" />
+                                                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                    <Grid Width="54" Height="54" HorizontalAlignment="Center">
+                                                        <Ellipse Width="54" Height="54" Stroke="White" StrokeThickness="2" Fill="#26FFFFFF" />
+                                                        <Ellipse Width="16" Height="16" Fill="#4FCB93" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                    </Grid>
+                                                    <TextBlock Text="{Binding Camera.CalibrationCountdownText}"
+                                                               Foreground="White" FontWeight="SemiBold" FontSize="12.5"
+                                                               Margin="12,10,12,0" TextAlignment="Center" TextWrapping="Wrap" />
+                                                </StackPanel>
+                                            </Grid>
                                         </Border>
 
                                         <TextBlock Text="Camera EduFocus sử dụng" Style="{StaticResource FieldLabelText}" />
@@ -1058,16 +1094,36 @@
                                                     AutomationProperties.AutomationId="RunCameraCheckButton"
                                                     AutomationProperties.Name="Kiểm tra camera"
                                                     IsEnabled="{Binding Camera.CanRunCheck}" />
+                                            <Button Content="Hiệu chuẩn hướng nhìn (3s)" Style="{StaticResource SecondaryButton}"
+                                                    Margin="0,0,8,8" Command="{Binding Camera.CalibrateGazeCommand}"
+                                                    AutomationProperties.AutomationId="CalibrateGazeButton"
+                                                    AutomationProperties.Name="Hiệu chuẩn hướng nhìn trong 3 giây"
+                                                    IsEnabled="{Binding Camera.CanRunCheck}" />
+                                            <Button Content="Đặt lại hiệu chuẩn" Style="{StaticResource SecondaryButton}"
+                                                    Margin="0,0,8,8" Command="{Binding Camera.ResetGazeCalibrationCommand}"
+                                                    AutomationProperties.AutomationId="ResetGazeCalibrationButton"
+                                                    AutomationProperties.Name="Đặt lại hiệu chuẩn hướng nhìn mặc định"
+                                                    IsEnabled="{Binding Camera.CanRunCheck}" />
                                             <Button Content="Tải lại danh sách" Style="{StaticResource SecondaryButton}"
                                                     Margin="0,0,8,8" Command="{Binding Camera.LoadDevicesCommand}"
+                                                    AutomationProperties.AutomationId="ReloadCameraDevicesButton"
+                                                    AutomationProperties.Name="Tải lại danh sách camera"
                                                     IsEnabled="{Binding Camera.CanRunCheck}" />
                                             <Button Content="Dùng camera này" Style="{StaticResource SecondaryButton}"
                                                     Margin="0,0,8,8" Command="{Binding Camera.SaveDeviceCommand}"
+                                                    AutomationProperties.AutomationId="SaveCameraDeviceButton"
+                                                    AutomationProperties.Name="Lưu camera giám sát đã chọn"
                                                     IsEnabled="{Binding Camera.CanSaveDevice}" />
                                             <Button Content="Dùng camera mặc định" Style="{StaticResource SecondaryButton}"
                                                     Margin="0,0,0,8" Command="{Binding Camera.UseDefaultDeviceCommand}"
+                                                    AutomationProperties.AutomationId="UseDefaultCameraDeviceButton"
+                                                    AutomationProperties.Name="Dùng camera mặc định của Windows"
                                                     IsEnabled="{Binding Camera.CanRunCheck}" />
                                         </WrapPanel>
+
+                                        <TextBlock Text="{Binding Camera.CalibrationStatusText}"
+                                                   Style="{StaticResource CaptionText}" FontWeight="SemiBold"
+                                                   Margin="0,2,0,4" />
 
                                         <TextBlock Text="{Binding Camera.FeedbackText}" Margin="0,4,0,0"
                                                    FontSize="12.5" TextWrapping="Wrap"
@@ -1383,9 +1439,25 @@
                                         <Border Height="1" Background="{StaticResource BorderBrush}" Margin="0,16,0,0" />
 
                                         <CheckBox Content="Bật giám sát tập trung trong phiên học"
+                                                  AutomationProperties.AutomationId="MonitoringEnabledCheckBox"
+                                                  AutomationProperties.Name="Bật giám sát tập trung trong phiên học"
                                                   IsChecked="{Binding Privacy.MonitoringEnabled}" Margin="0,16,0,0" />
                                         <CheckBox Content="Chỉ giám sát trong giờ học trực tuyến"
+                                                  AutomationProperties.AutomationId="MonitorOnlyDuringClassesCheckBox"
+                                                  AutomationProperties.Name="Chỉ giám sát trong giờ học trực tuyến"
                                                   IsChecked="{Binding Privacy.MonitorOnlyDuringClasses}" Margin="0,8,0,0" />
+                                        <CheckBox Content="Theo dõi hướng nhìn ánh mắt (Iris Gaze)"
+                                                  AutomationProperties.AutomationId="EnableEyeGazeTrackingCheckBox"
+                                                  AutomationProperties.Name="Theo dõi hướng nhìn ánh mắt"
+                                                  IsChecked="{Binding Privacy.EnableEyeGazeTracking}" Margin="0,8,0,0" />
+                                        <CheckBox Content="Phát hiện ngáp &amp; chỉ báo mệt mỏi"
+                                                  AutomationProperties.AutomationId="EnableYawnDetectionCheckBox"
+                                                  AutomationProperties.Name="Phát hiện ngáp và chỉ báo mệt mỏi"
+                                                  IsChecked="{Binding Privacy.EnableYawnDetection}" Margin="0,8,0,0" />
+                                        <CheckBox Content="Cho phép nhìn xuống ghi chép vở (giảm cảnh báo khi viết bài)"
+                                                  AutomationProperties.AutomationId="AllowNoteTakingDownGazeCheckBox"
+                                                  AutomationProperties.Name="Cho phép nhìn xuống ghi chép vở"
+                                                  IsChecked="{Binding Privacy.AllowNoteTakingDownGaze}" Margin="0,8,0,0" />
                                         <TextBlock Text="Tắt giám sát chỉ dừng camera và phân tích tập trung. Chặn web và ứng dụng theo rule và lịch vẫn hoạt động cho tới khi bạn tự tắt ở thẻ Bảo vệ."
                                                    Style="{StaticResource CaptionText}" Margin="0,8,0,0" />
 

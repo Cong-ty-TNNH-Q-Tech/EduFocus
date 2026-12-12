@@ -63,6 +63,9 @@ public sealed partial class ReportViewModel : ObservableObject
     [ObservableProperty] private string _monitoredTimeText = "0 phút";
     [ObservableProperty] private string _sessionCountText = "0 phiên";
     [ObservableProperty] private string _blockedAttemptsText = "0";
+    [ObservableProperty] private string _yawnCountText = "0 lần";
+    [ObservableProperty] private string _gazeDistractedTimeText = "0 phút";
+    [ObservableProperty] private string _drowsyTimeText = "0 phút";
     [ObservableProperty] private string _warningText = string.Empty;
     [ObservableProperty] private bool _hasWarnings;
     [ObservableProperty] private string _dataNote = string.Empty;
@@ -294,6 +297,9 @@ public sealed partial class ReportViewModel : ObservableObject
         MonitoredTimeText = FormatDuration(report.Attention.MonitoredSeconds);
         SessionCountText = FormatSessionCount(report.SessionCount);
         BlockedAttemptsText = report.BlockedAttemptCount.ToString(CultureInfo.InvariantCulture);
+        YawnCountText = $"{report.YawnCount.ToString(CultureInfo.InvariantCulture)} lần";
+        GazeDistractedTimeText = FormatDuration(report.GazeDistractedSeconds);
+        DrowsyTimeText = FormatDuration(report.DrowsySeconds);
 
         var warnings = new List<string>();
         if (report.Attention.IsCoverageLow && report.Attention.Warning is { Length: > 0 } warning)
@@ -438,6 +444,12 @@ public sealed partial class ReportViewModel : ObservableObject
             attention += $" · Độ phủ {coverage:0}%";
         if (session.ConfidenceAvg is { } confidence)
             attention += $" · Tin cậy {confidence * 100:0}%";
+        if (session.YawnCount > 0)
+            attention += $" · Ngáp {session.YawnCount} lần";
+        if (session.GazeDistractedSeconds > 0)
+            attention += $" · Liếc mắt {FormatDuration(session.GazeDistractedSeconds)}";
+        if (session.DrowsySeconds > 0)
+            attention += $" · Buồn ngủ {FormatDuration(session.DrowsySeconds)}";
 
         return new ReportSessionRow(
             time,
@@ -473,6 +485,8 @@ public sealed partial class ReportViewModel : ObservableObject
 
         if (attentionEvent.Confidence is { } confidence)
             details.Add($"Tin cậy {confidence * 100:0}%");
+        if (DescribeReasonCode(attentionEvent.ReasonCode) is { } reasonLabel)
+            details.Add(reasonLabel);
         if (attentionEvent.Domain is { } domain)
             details.Add(domain.Value);
         else if (!string.IsNullOrWhiteSpace(attentionEvent.AppName))
@@ -555,6 +569,18 @@ public sealed partial class ReportViewModel : ObservableObject
             AttentionState.Absent => "Vắng mặt",
             AttentionState.Drowsy => "Buồn ngủ",
             _ => "Camera không khả dụng"
+        };
+
+    private static string? DescribeReasonCode(string? reasonCode) =>
+        reasonCode switch
+        {
+            AttentionReasons.GazeOffScreenHorizontal => "Liếc mắt ngang rời màn hình",
+            AttentionReasons.GazeDownOffScreen => "Nhìn xuống ngoài màn hình",
+            AttentionReasons.GazeCompensatedFrontal => "Ánh mắt hướng màn hình",
+            AttentionReasons.EyesClosedSustained => "Nhắm mắt kéo dài",
+            AttentionReasons.PerclosHigh => "Tỷ lệ nhắm mắt PERCLOS cao",
+            AttentionReasons.FrequentYawning => "Ngáp lặp lại / mỏi mắt",
+            _ => null,
         };
 
     private static string KindTitle(TopActivityKind kind) =>

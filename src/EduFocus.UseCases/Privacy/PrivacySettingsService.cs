@@ -66,6 +66,11 @@ public sealed class PrivacySettingsService : IPrivacySettingsUseCase
         var before = ToDto(current);
 
         current.UpdateMonitoring(settings.MonitoringEnabled, settings.MonitorOnlyDuringClasses, now);
+        current.UpdateGazeAndYawnOptions(
+            settings.EnableEyeGazeTracking,
+            settings.EnableYawnDetection,
+            settings.AllowNoteTakingDownGaze,
+            now);
         current.UpdateThresholds(
             settings.DistractionThresholdSeconds,
             settings.AbsenceThresholdSeconds,
@@ -138,7 +143,10 @@ public sealed class PrivacySettingsService : IPrivacySettingsUseCase
         var changed = new List<string>();
 
         if (before.MonitoringEnabled != after.MonitoringEnabled ||
-            before.MonitorOnlyDuringClasses != after.MonitorOnlyDuringClasses)
+            before.MonitorOnlyDuringClasses != after.MonitorOnlyDuringClasses ||
+            before.EnableEyeGazeTracking != after.EnableEyeGazeTracking ||
+            before.EnableYawnDetection != after.EnableYawnDetection ||
+            before.AllowNoteTakingDownGaze != after.AllowNoteTakingDownGaze)
         {
             changed.Add("monitoring");
         }
@@ -186,7 +194,10 @@ public sealed class PrivacySettingsService : IPrivacySettingsUseCase
             settings.StartWithWindows,
             settings.UpdateCheckEnabled,
             settings.Theme,
-            settings.Language);
+            settings.Language,
+            settings.EnableEyeGazeTracking,
+            settings.EnableYawnDetection,
+            settings.AllowNoteTakingDownGaze);
 
     private DateTime UtcNow() => _timeProvider.GetUtcNow().UtcDateTime;
 }

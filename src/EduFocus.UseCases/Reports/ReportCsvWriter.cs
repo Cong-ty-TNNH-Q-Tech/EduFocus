@@ -50,6 +50,8 @@ internal static class ReportCsvWriter
         "Tập trung (%)",
         "Độ tin cậy (%)",
         "Bị chặn",
+        "Số lần ngáp",
+        "Liếc mắt rời màn hình (giây)",
         "Thời lượng sự kiện (giây)",
         "Ghi chú"
     ];
@@ -85,7 +87,9 @@ internal static class ReportCsvWriter
         summary[23] = Percent(report.Attention.AttentionPercent);
         summary[24] = Percent(report.ConfidenceAvg is { } summaryConfidence ? summaryConfidence * 100 : null);
         summary[25] = Number(report.BlockedAttemptCount);
-        summary[27] = BuildSummaryNote(report, exportedAt, warnings);
+        summary[26] = Number(report.YawnCount);
+        summary[27] = Number(report.GazeDistractedSeconds);
+        summary[29] = BuildSummaryNote(report, exportedAt, warnings);
         AppendRow(builder, summary);
 
         foreach (var day in report.Days.Where(day => day.HasSessions))
@@ -107,6 +111,8 @@ internal static class ReportCsvWriter
             row[22] = Percent(day.Attention.CoveragePercent);
             row[23] = Percent(day.Attention.AttentionPercent);
             row[25] = Number(day.BlockedAttemptCount);
+            row[26] = Number(day.YawnCount);
+            row[27] = Number(day.GazeDistractedSeconds);
             AppendRow(builder, row);
         }
 
@@ -134,6 +140,8 @@ internal static class ReportCsvWriter
             row[23] = Percent(session.AttentionPercent);
             row[24] = Percent(session.ConfidenceAvg is { } sessionConfidence ? sessionConfidence * 100 : null);
             row[25] = Number(session.BlockedAttemptCount);
+            row[26] = Number(session.YawnCount);
+            row[27] = Number(session.GazeDistractedSeconds);
             AppendRow(builder, row);
         }
 
@@ -163,8 +171,10 @@ internal static class ReportCsvWriter
             row[8] = attentionEvent.AppName;
             row[9] = attentionEvent.Domain?.Value;
             row[24] = Percent(attentionEvent.Confidence is { } eventConfidence ? eventConfidence * 100 : null);
-            row[26] = Number(attentionEvent.DurationSeconds);
-            row[27] = attentionEvent.IsOpen ? "Đang diễn ra" : null;
+            row[28] = Number(attentionEvent.DurationSeconds);
+            row[29] = attentionEvent.IsOpen
+                ? "Đang diễn ra"
+                : SanitizeReasonCodeForCsv(attentionEvent.ReasonCode);
             AppendRow(builder, row);
         }
 
@@ -296,5 +306,22 @@ internal static class ReportCsvWriter
             AttentionState.Absent => "Vắng mặt",
             AttentionState.Drowsy => "Buồn ngủ",
             _ => "Camera không khả dụng"
+        };
+
+    private static string? SanitizeReasonCodeForCsv(string? reasonCode) =>
+        reasonCode switch
+        {
+            AttentionReasons.GazeOffScreenHorizontal => AttentionReasons.GazeOffScreenHorizontal,
+            AttentionReasons.GazeDownOffScreen => AttentionReasons.GazeDownOffScreen,
+            AttentionReasons.GazeCompensatedFrontal => AttentionReasons.GazeCompensatedFrontal,
+            AttentionReasons.EyesClosedSustained => AttentionReasons.EyesClosedSustained,
+            AttentionReasons.PerclosHigh => AttentionReasons.PerclosHigh,
+            AttentionReasons.FrequentYawning => AttentionReasons.FrequentYawning,
+            AttentionReasons.EyesClosed => AttentionReasons.EyesClosed,
+            AttentionReasons.OffScreen => AttentionReasons.OffScreen,
+            AttentionReasons.Frontal => AttentionReasons.Frontal,
+            AttentionReasons.NoFace => AttentionReasons.NoFace,
+            AttentionReasons.NoFaceLowLight => AttentionReasons.NoFaceLowLight,
+            _ => null,
         };
 }

@@ -39,6 +39,9 @@ public sealed partial class PrivacyViewModel : ObservableObject
 
     [ObservableProperty] private bool _monitoringEnabled;
     [ObservableProperty] private bool _monitorOnlyDuringClasses;
+    [ObservableProperty] private bool _enableEyeGazeTracking = true;
+    [ObservableProperty] private bool _enableYawnDetection = true;
+    [ObservableProperty] private bool _allowNoteTakingDownGaze;
     [ObservableProperty] private string _distractionThreshold = "20";
     [ObservableProperty] private string _absenceThreshold = "30";
     [ObservableProperty] private string _sampleInterval = "15";
@@ -323,6 +326,9 @@ public sealed partial class PrivacyViewModel : ObservableObject
     {
         MonitoringEnabled = settings.MonitoringEnabled;
         MonitorOnlyDuringClasses = settings.MonitorOnlyDuringClasses;
+        EnableEyeGazeTracking = settings.EnableEyeGazeTracking;
+        EnableYawnDetection = settings.EnableYawnDetection;
+        AllowNoteTakingDownGaze = settings.AllowNoteTakingDownGaze;
         DistractionThreshold = settings.DistractionThresholdSeconds.ToString(CultureInfo.InvariantCulture);
         AbsenceThreshold = settings.AbsenceThresholdSeconds.ToString(CultureInfo.InvariantCulture);
         SampleInterval = settings.SampleIntervalSeconds.ToString(CultureInfo.InvariantCulture);
@@ -373,7 +379,10 @@ public sealed partial class PrivacyViewModel : ObservableObject
                 2 => AppTheme.System,
                 _ => AppTheme.Dark
             },
-            LanguageIndex == 1 ? AppLanguage.En : AppLanguage.Vi);
+            LanguageIndex == 1 ? AppLanguage.En : AppLanguage.Vi,
+            EnableEyeGazeTracking,
+            EnableYawnDetection,
+            AllowNoteTakingDownGaze);
 
         return true;
     }

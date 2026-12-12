@@ -22,6 +22,11 @@ namespace EduFocus.WPF.ViewModels;
 /// </summary>
 public sealed partial class CameraStatusViewModel : ObservableObject, IDisposable
 {
+    public const string DefaultFatiguePromptMessage =
+        "Bạn có dấu hiệu mỏi mắt — hãy nghỉ nhìn xa 20 giây nhé";
+
+    private static readonly TimeSpan FatiguePromptCooldown = TimeSpan.FromMinutes(10);
+
     private readonly ICameraSessionUseCase _camera;
     private readonly Func<ICameraCheckUseCase> _checkFactory;
     private readonly ICameraPlatformInfo _platform;
@@ -31,8 +36,10 @@ public sealed partial class CameraStatusViewModel : ObservableObject, IDisposabl
     private readonly IParentAuthorizer? _authorizer;
     private readonly IAuditLogRepository? _auditLogs;
     private readonly ICorrelationContext? _correlation;
+    private readonly IAttentionPipelineUseCase? _pipeline;
     private int _previewGeneration;
     private CancellationTokenSource? _checkCts;
+    private DateTimeOffset? _lastFatiguePromptAtUtc;
 
     [ObservableProperty] private CameraSessionState _state = CameraSessionState.Off;
     [ObservableProperty] private string _statusText = "Camera đang tắt.";
@@ -41,9 +48,14 @@ public sealed partial class CameraStatusViewModel : ObservableObject, IDisposabl
     [ObservableProperty] private string _guidanceText = string.Empty;
     [ObservableProperty] private CameraDeviceInfo? _selectedDevice;
     [ObservableProperty] private bool _isBusy;
+    [ObservableProperty] private bool _isCalibratingGaze;
+    [ObservableProperty] private int _calibrationCountdownSeconds;
+    [ObservableProperty] private string _calibrationStatusText = "Hiệu chuẩn hướng nhìn: Mặc định (0,00; 0,00)";
     [ObservableProperty] private string _feedbackText = string.Empty;
     [ObservableProperty] private bool _feedbackIsWarning;
     [ObservableProperty] private ImageSource? _previewImage;
+    [ObservableProperty] private bool _hasFatiguePrompt;
+    [ObservableProperty] private string _fatiguePromptText = string.Empty;
 
     public CameraStatusViewModel(
         ICameraSessionUseCase camera,
@@ -54,7 +66,8 @@ public sealed partial class CameraStatusViewModel : ObservableObject, IDisposabl
         TimeProvider timeProvider,
         IParentAuthorizer? authorizer = null,
         IAuditLogRepository? auditLogs = null,
-        ICorrelationContext? correlation = null)
+        ICorrelationContext? correlation = null,
+        IAttentionPipelineUseCase? pipeline = null)
     {
         _camera = camera ?? throw new ArgumentNullException(nameof(camera));
         _checkFactory = checkFactory ?? throw new ArgumentNullException(nameof(checkFactory));
@@ -65,8 +78,11 @@ public sealed partial class CameraStatusViewModel : ObservableObject, IDisposabl
         _authorizer = authorizer;
         _auditLogs = auditLogs;
         _correlation = correlation;
+        _pipeline = pipeline;
 
         _camera.StateChanged += OnCameraStateChanged;
+        if (_pipeline is not null)
+            _pipeline.SampleProduced += OnPipelineSampleProduced;
         Refresh();
     }
 
@@ -81,6 +97,16 @@ public sealed partial class CameraStatusViewModel : ObservableObject, IDisposabl
     public bool CanRunCheck => !IsBusy;
 
     public bool CanSaveDevice => !IsBusy && SelectedDevice is not null;
+
+    public string CalibrationCountdownText => IsCalibratingGaze
+        ? $"Nhìn vào tâm chấm tròn để hiệu chuẩn hướng nhìn ({CalibrationCountdownSeconds}s)..."
+        : string.Empty;
+
+    partial void OnIsCalibratingGazeChanged(bool value) =>
+        OnPropertyChanged(nameof(CalibrationCountdownText));
+
+    partial void OnCalibrationCountdownSecondsChanged(int value) =>
+        OnPropertyChanged(nameof(CalibrationCountdownText));
 
     partial void OnGuidanceTextChanged(string value) => OnPropertyChanged(nameof(HasGuidance));
 
@@ -115,9 +141,43 @@ public sealed partial class CameraStatusViewModel : ObservableObject, IDisposabl
     public void Dispose()
     {
         _camera.StateChanged -= OnCameraStateChanged;
+        if (_pipeline is not null)
+            _pipeline.SampleProduced -= OnPipelineSampleProduced;
         _checkCts?.Cancel();
         _checkCts?.Dispose();
         _checkCts = null;
+    }
+
+    [RelayCommand]
+    private void DismissFatiguePrompt()
+    {
+        HasFatiguePrompt = false;
+        FatiguePromptText = string.Empty;
+    }
+
+    public void NotifyFatigueDetected(FatigueIndicator indicator, DateTimeOffset observedAtUtc)
+    {
+        if (indicator == FatigueIndicator.None)
+            return;
+
+        if (_lastFatiguePromptAtUtc is { } last && observedAtUtc - last < FatiguePromptCooldown)
+            return;
+
+        _lastFatiguePromptAtUtc = observedAtUtc;
+        FatiguePromptText = DefaultFatiguePromptMessage;
+        HasFatiguePrompt = true;
+    }
+
+    private void OnPipelineSampleProduced(object? sender, AttentionSample sample)
+    {
+        if (sample.Temporal is not { Fatigue: not FatigueIndicator.None } temporal)
+            return;
+
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher is null || dispatcher.CheckAccess())
+            NotifyFatigueDetected(temporal.Fatigue, sample.SampledAtUtc);
+        else
+            dispatcher.InvokeAsync(() => NotifyFatigueDetected(temporal.Fatigue, sample.SampledAtUtc));
     }
 
     public void CancelCheck()
@@ -216,7 +276,10 @@ public sealed partial class CameraStatusViewModel : ObservableObject, IDisposabl
         try
         {
             var devices = await _camera.RefreshDevicesAsync();
-            var storedDeviceId = await ReadStoredDeviceIdAsync();
+            var storedSettings = await _settings.GetAsync();
+            var storedDeviceId = storedSettings?.CameraDeviceId;
+            if (storedSettings is not null)
+                UpdateCalibrationStatusText(storedSettings.GazeCalibrationOffsetX, storedSettings.GazeCalibrationOffsetY);
 
             Devices.Clear();
             foreach (var device in devices)
@@ -314,6 +377,142 @@ public sealed partial class CameraStatusViewModel : ObservableObject, IDisposabl
         {
             IsBusy = false;
         }
+    }
+
+    [RelayCommand]
+    public async Task CalibrateGazeAsync()
+    {
+        if (IsBusy)
+            return;
+
+        IsBusy = true;
+        IsCalibratingGaze = true;
+        CalibrationCountdownSeconds = 3;
+        SetFeedback("Nhìn thẳng vào tâm chấm tròn trong 3 giây để hiệu chuẩn hướng nhìn...", false);
+
+        var generation = ++_previewGeneration;
+        _checkCts?.Cancel();
+        _checkCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _checkCts = cts;
+
+        try
+        {
+            _authorizer?.EnsureAuthorized("calibrate eye gaze");
+
+            var preview = new Progress<CameraPreviewFrame>(frame => ShowPreviewFrame(frame, generation));
+            var countdown = new Progress<int>(sec => CalibrationCountdownSeconds = Math.Max(1, sec));
+            var result = await _checkFactory().CalibrateGazeCenterAsync(preview, countdown, cts.Token);
+
+            if (!result.Succeeded)
+            {
+                SetFeedback(result.Message, true);
+                return;
+            }
+
+            await PersistGazeCalibrationAsync(result.OffsetX, result.OffsetY, isReset: false);
+            UpdateCalibrationStatusText(result.OffsetX, result.OffsetY);
+            SetFeedback(result.Message, false);
+        }
+        catch (ParentAuthorizationException)
+        {
+            SetFeedback("Phiên Parent Mode đã hết hạn. Vui lòng đăng nhập lại.", true);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            _logger.Error(LogCategories.Attention, "Gaze calibration failed unexpectedly.", ex);
+            SetFeedback("Không thể hiệu chuẩn hướng nhìn lúc này. Vui lòng thử lại.", true);
+        }
+        finally
+        {
+            if (ReferenceEquals(_checkCts, cts))
+                _checkCts = null;
+            cts.Dispose();
+            _previewGeneration++;
+            PreviewImage = null;
+            IsCalibratingGaze = false;
+            IsBusy = false;
+            Refresh();
+        }
+    }
+
+    [RelayCommand]
+    public async Task ResetGazeCalibrationAsync()
+    {
+        if (IsBusy)
+            return;
+
+        IsBusy = true;
+        try
+        {
+            _authorizer?.EnsureAuthorized("reset eye gaze calibration");
+            await PersistGazeCalibrationAsync(0.0, 0.0, isReset: true);
+            UpdateCalibrationStatusText(0.0, 0.0);
+            SetFeedback("Đã đặt lại hiệu chuẩn hướng nhìn về mặc định.", false);
+        }
+        catch (ParentAuthorizationException)
+        {
+            SetFeedback("Phiên Parent Mode đã hết hạn. Vui lòng đăng nhập lại.", true);
+        }
+        catch (Exception ex)
+        {
+            _logger.Error(LogCategories.Attention, "Could not reset gaze calibration.", ex);
+            SetFeedback("Không thể đặt lại hiệu chuẩn hướng nhìn.", true);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private async Task PersistGazeCalibrationAsync(double offsetX, double offsetY, bool isReset)
+    {
+        var settings = await _settings.GetAsync()
+            ?? throw new InvalidOperationException("Application settings are not available yet.");
+
+        var now = _timeProvider.GetUtcNow().UtcDateTime;
+        if (now < settings.UpdatedAtUtc)
+            now = settings.UpdatedAtUtc;
+
+        if (isReset)
+            settings.ResetGazeCalibrationOffset(now);
+        else
+            settings.SetGazeCalibrationOffset(offsetX, offsetY, now);
+
+        await _settings.UpdateAsync(settings);
+
+        if (_auditLogs is not null)
+        {
+            try
+            {
+                await _auditLogs.AddAsync(
+                    AuditLog.Record(
+                        AuditActor.Parent,
+                        AuditEventType.SettingsChanged,
+                        isReset ? "Parent reset eye gaze calibration." : "Parent calibrated eye gaze center.",
+                        now,
+                        "{\"changed\":[\"gazeCalibration\"]}",
+                        _correlation?.Current));
+            }
+            catch (Exception ex)
+            {
+                _logger.Warning(LogCategories.Attention, $"Could not write gaze calibration audit ({ex.GetType().Name}).");
+            }
+        }
+    }
+
+    private void UpdateCalibrationStatusText(double offsetX, double offsetY)
+    {
+        CalibrationStatusText = Math.Abs(offsetX) < 1e-4 && Math.Abs(offsetY) < 1e-4
+            ? "Hiệu chuẩn hướng nhìn: Mặc định (0,00; 0,00)"
+            : string.Format(
+                System.Globalization.CultureInfo.GetCultureInfo("vi-VN"),
+                "Hiệu chuẩn hướng nhìn: Đã căn tâm ({0:+0.00;-0.00;0.00}; {1:+0.00;-0.00;0.00})",
+                offsetX,
+                offsetY);
     }
 
     private async Task SaveDeviceIdAsync(string? deviceId)

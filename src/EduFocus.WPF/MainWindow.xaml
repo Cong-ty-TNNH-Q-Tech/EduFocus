@@ -253,6 +253,39 @@
                             </Grid>
                         </Border>
 
+                        <!-- Non-judgmental student eye-fatigue / break prompt (#184) -->
+                        <Border Background="{StaticResource PrimarySoftBrush}"
+                                BorderBrush="{StaticResource PrimaryBrush}"
+                                BorderThickness="1"
+                                CornerRadius="14"
+                                Padding="16,12"
+                                Margin="0,0,0,14"
+                                AutomationProperties.AutomationId="StudentFatiguePromptBanner"
+                                AutomationProperties.Name="Gợi ý nghỉ mỏi mắt cho học sinh"
+                                Visibility="{Binding Camera.HasFatiguePrompt, Converter={StaticResource BoolToVisibility}}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0"
+                                           Text="{Binding Camera.FatiguePromptText}"
+                                           FontSize="13.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{StaticResource TextPrimaryBrush}"
+                                           VerticalAlignment="Center"
+                                           TextWrapping="Wrap" />
+                                <Button Grid.Column="1"
+                                        Content="Cảm ơn, đã nghỉ"
+                                        Style="{StaticResource SecondaryButton}"
+                                        Padding="12,5"
+                                        Margin="12,0,0,0"
+                                        AutomationProperties.AutomationId="DismissFatiguePromptButton"
+                                        AutomationProperties.Name="Đóng gợi ý nghỉ mỏi mắt"
+                                        Command="{Binding Camera.DismissFatiguePromptCommand}" />
+                            </Grid>
+                        </Border>
+
                         <!-- Hero: protection status -->
                         <Border CornerRadius="24" Padding="32,28" Margin="0,0,0,18" ClipToBounds="True">
                             <Border.Style>

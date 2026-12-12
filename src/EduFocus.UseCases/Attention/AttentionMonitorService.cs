@@ -47,6 +47,7 @@ public sealed class AttentionMonitorService : IAttentionMonitorUseCase, IAsyncDi
     private AttentionEvent? _openEvent;
     private AttentionState? _persistedState;
     private DateTimeOffset? _lastSampleAt;
+    private FaceObservation? _lastObservation;
     private double _pendingSeconds;
     private bool _writeFaultReported;
     private volatile bool _running;
@@ -402,6 +403,24 @@ public sealed class AttentionMonitorService : IAttentionMonitorUseCase, IAsyncDi
             temporal = _fallbackFatigueTracker.Evaluate(observation, sampledAt, _activeThresholds);
         }
 
+        _lastObservation = observation;
+        if (temporal?.CompletedYawn is not null)
+        {
+            try
+            {
+                await _sessions.IncrementYawnCountAsync(id, sampledAt.UtcDateTime, 1, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger.Warning(LogCategories.Attention, $"Could not persist yawn count increment ({ex.GetType().Name}).");
+            }
+        }
+
         var classification = AttentionClassifier.Classify(observation, sample.Luminance, _activeThresholds, temporal);
         var smoothed = window.Observe(classification, sampledAt);
 
@@ -466,6 +485,25 @@ public sealed class AttentionMonitorService : IAttentionMonitorUseCase, IAsyncDi
         {
             await HandleSessionEndedAsync(sampledAt).ConfigureAwait(false);
             return false;
+        }
+
+        if (seconds > 0
+            && state.Value == AttentionState.Distracted
+            && classification.Reason is AttentionReasons.GazeOffScreenHorizontal or AttentionReasons.GazeDownOffScreen)
+        {
+            try
+            {
+                await _sessions.AddGazeDistractedSecondsAsync(sessionId, seconds, sampledAt.UtcDateTime, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger.Warning(LogCategories.Attention, $"Could not persist gaze distraction seconds ({ex.GetType().Name}).");
+            }
         }
 
         await NotifyObserversAsync(state.Value, sampledAt).ConfigureAwait(false);
@@ -555,12 +593,23 @@ public sealed class AttentionMonitorService : IAttentionMonitorUseCase, IAsyncDi
 
         try
         {
+            var obs = state == AttentionState.CameraUnavailable ? null : _lastObservation;
+            double? gazeOffset = obs is { GazeReliable: true, GazeHorizontalRatio: { } gx, GazeVerticalRatio: { } gy }
+                ? Math.Min(5.0, Math.Sqrt(
+                    Math.Pow(gx - _activeThresholds.GazeCalibrationOffsetX, 2) +
+                    Math.Pow(gy - _activeThresholds.GazeCalibrationOffsetY, 2)))
+                : null;
+
             var attentionEvent = AttentionEvent.Open(
                 sessionId,
                 state,
                 sampledAt.UtcDateTime,
                 state == AttentionState.CameraUnavailable ? null : classification.Confidence,
-                note: classification.Reason);
+                note: classification.Reason,
+                reasonCode: classification.Reason,
+                meanEar: obs?.EyeAspectRatio is { } ear and >= 0 and <= 2 ? ear : null,
+                peakMar: obs?.MouthAspectRatio is { } mar and >= 0 and <= 5 ? mar : null,
+                gazeOffsetRatio: gazeOffset);
 
             await _events.AddAsync(attentionEvent, CancellationToken.None).ConfigureAwait(false);
             _openEvent = attentionEvent;
@@ -674,7 +723,12 @@ public sealed class AttentionMonitorService : IAttentionMonitorUseCase, IAsyncDi
                 _baseThresholds with
                 {
                     DistractedAfterSeconds = settings.DistractionThresholdSeconds,
-                    AbsentAfterSeconds = settings.AbsenceThresholdSeconds
+                    AbsentAfterSeconds = settings.AbsenceThresholdSeconds,
+                    EnableEyeGazeTracking = settings.EnableEyeGazeTracking,
+                    EnableYawnDetection = settings.EnableYawnDetection,
+                    AllowNoteTakingDownGaze = settings.AllowNoteTakingDownGaze,
+                    GazeCalibrationOffsetX = settings.GazeCalibrationOffsetX,
+                    GazeCalibrationOffsetY = settings.GazeCalibrationOffsetY,
                 },
                 settings.MonitoringEnabled,
                 settings.MonitorOnlyDuringClasses);
@@ -703,7 +757,12 @@ public sealed class AttentionMonitorService : IAttentionMonitorUseCase, IAsyncDi
             return _baseThresholds with
             {
                 DistractedAfterSeconds = settings.DistractionThresholdSeconds,
-                AbsentAfterSeconds = settings.AbsenceThresholdSeconds
+                AbsentAfterSeconds = settings.AbsenceThresholdSeconds,
+                EnableEyeGazeTracking = settings.EnableEyeGazeTracking,
+                EnableYawnDetection = settings.EnableYawnDetection,
+                AllowNoteTakingDownGaze = settings.AllowNoteTakingDownGaze,
+                GazeCalibrationOffsetX = settings.GazeCalibrationOffsetX,
+                GazeCalibrationOffsetY = settings.GazeCalibrationOffsetY,
             };
         }
         catch (OperationCanceledException)

@@ -119,6 +119,8 @@ public sealed class ReportService : IReportUseCase
             DrowsySeconds = periodSessions.Sum(session => session.DrowsySeconds),
             CameraUnavailableSeconds = periodSessions.Sum(session => session.CameraUnavailableSeconds),
             MonitoringEligibleSeconds = periodSessions.Sum(session => session.MonitoringEligibleSeconds),
+            YawnCount = periodSessions.Sum(session => session.YawnCount),
+            GazeDistractedSeconds = periodSessions.Sum(session => session.GazeDistractedSeconds),
             ConfidenceAvg = WeightedConfidence(periodSessions),
             SessionsTruncated = sessions.Count > MaxDisplayedSessions,
             TimelineTruncated = timelineTruncated,
@@ -175,7 +177,9 @@ public sealed class ReportService : IReportUseCase
                 AbsentSeconds = daySessions.Sum(session => session.AbsentSeconds),
                 DrowsySeconds = daySessions.Sum(session => session.DrowsySeconds),
                 CameraUnavailableSeconds = daySessions.Sum(session => session.CameraUnavailableSeconds),
-                MonitoringEligibleSeconds = daySessions.Sum(session => session.MonitoringEligibleSeconds)
+                MonitoringEligibleSeconds = daySessions.Sum(session => session.MonitoringEligibleSeconds),
+                YawnCount = daySessions.Sum(session => session.YawnCount),
+                GazeDistractedSeconds = daySessions.Sum(session => session.GazeDistractedSeconds)
             };
         }
 

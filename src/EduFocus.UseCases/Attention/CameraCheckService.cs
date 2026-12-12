@@ -172,6 +172,144 @@ public sealed class CameraCheckService : ICameraCheckUseCase
         }
     }
 
+    public async Task<GazeCalibrationCheckResult> CalibrateGazeCenterAsync(
+        IProgress<CameraPreviewFrame>? preview = null,
+        IProgress<int>? countdownSeconds = null,
+        CancellationToken cancellationToken = default)
+    {
+        const int calibrationSteps = 6;
+        var stepInterval = TimeSpan.FromMilliseconds(500);
+
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var pipelineLock = (_pipeline as AttentionPipelineService)?.LifecycleGate;
+            var lockedPipeline = false;
+            if (pipelineLock is not null)
+            {
+                try
+                {
+                    await pipelineLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+                    lockedPipeline = true;
+                }
+                catch (ObjectDisposedException)
+                {
+                    pipelineLock = null;
+                }
+            }
+
+            try
+            {
+                if (_pipeline.IsRunning)
+                {
+                    return new GazeCalibrationCheckResult(
+                        Succeeded: false,
+                        OffsetX: 0,
+                        OffsetY: 0,
+                        ValidSampleCount: 0,
+                        Message: "Không thể hiệu chuẩn khi phiên giám sát đang chạy. Hãy tạm tắt bảo vệ hoặc thử trước phiên học.");
+                }
+
+                var samples = new List<(double GazeX, double GazeY, bool Reliable)>(calibrationSteps);
+                var cameraStartAttempted = false;
+
+                try
+                {
+                    cameraStartAttempted = true;
+                    var open = await _camera.StartAsync(cancellationToken).ConfigureAwait(false);
+                    if (!open.Success)
+                    {
+                        return new GazeCalibrationCheckResult(
+                            Succeeded: false,
+                            OffsetX: 0,
+                            OffsetY: 0,
+                            ValidSampleCount: 0,
+                            Message: "Không thể mở camera để hiệu chuẩn hướng nhìn.");
+                    }
+
+                    if (_options.WarmUpDelay > TimeSpan.Zero)
+                    {
+                        await Task.Delay(_options.WarmUpDelay, _timeProvider, cancellationToken)
+                            .ConfigureAwait(false);
+                    }
+
+                    for (var step = 0; step < calibrationSteps; step++)
+                    {
+                        var remainingSec = Math.Max(1, 3 - (step / 2));
+                        countdownSeconds?.Report(remainingSec);
+
+                        if (step > 0)
+                        {
+                            await Task.Delay(stepInterval, _timeProvider, cancellationToken)
+                                .ConfigureAwait(false);
+                        }
+
+                        var capture = await _camera.CaptureAsync(cancellationToken).ConfigureAwait(false);
+                        if (!capture.Captured || capture.Frame is null)
+                            continue;
+
+                        using (var frame = capture.Frame)
+                        {
+                            ReportPreview(frame, preview);
+                            var analysis = Analyze(frame);
+                            if (analysis is not { Succeeded: true } || !analysis.Face.FacePresent)
+                                continue;
+
+                            if (analysis.Face.GazeReliable
+                                && analysis.Face.GazeHorizontalRatio.HasValue
+                                && analysis.Face.GazeVerticalRatio.HasValue)
+                            {
+                                samples.Add((
+                                    analysis.Face.GazeHorizontalRatio.Value,
+                                    analysis.Face.GazeVerticalRatio.Value,
+                                    true));
+                            }
+                            else if (analysis.Face.LandmarksAvailable)
+                            {
+                                // Stage-1 head-pose fallback centering when 478-point iris model is absent
+                                var approxX = Math.Clamp(-(analysis.Face.SignedHeadYawRatio ?? 0.0) / 1.35, -0.35, 0.35);
+                                var approxY = Math.Clamp(-(analysis.Face.SignedHeadPitchRatio ?? 0.0) / 1.25, -0.35, 0.35);
+                                samples.Add((approxX, approxY, true));
+                            }
+                        }
+                    }
+                }
+                finally
+                {
+                    if (cameraStartAttempted)
+                        await StopCameraCoreAsync().ConfigureAwait(false);
+                }
+
+                var computed = GazeAndFatigueMetrics.ComputeCalibrationOffset(samples);
+                if (!computed.Succeeded)
+                {
+                    return new GazeCalibrationCheckResult(
+                        Succeeded: false,
+                        OffsetX: 0,
+                        OffsetY: 0,
+                        ValidSampleCount: computed.ValidSampleCount,
+                        Message: computed.FailureReason ?? "Không thu đủ mẫu ánh mắt hợp lệ để hiệu chuẩn.");
+                }
+
+                return new GazeCalibrationCheckResult(
+                    Succeeded: true,
+                    OffsetX: computed.OffsetX,
+                    OffsetY: computed.OffsetY,
+                    ValidSampleCount: computed.ValidSampleCount,
+                    Message: $"Đã hiệu chuẩn hướng nhìn thành công ({computed.ValidSampleCount} mẫu hợp lệ).");
+            }
+            finally
+            {
+                if (lockedPipeline)
+                    pipelineLock?.Release();
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     private void ReportPreview(CameraFrame frame, IProgress<CameraPreviewFrame>? preview)
     {
         if (preview is null)
