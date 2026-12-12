@@ -178,4 +178,52 @@ describe('EduFocus Authentic MacBook Pro / macOS Sequoia Desktop Experience', ()
     ).toBeInTheDocument();
     expect(container.querySelectorAll('[style]').length).toBe(0);
   });
+
+  it('prevents top menu bar wrapping across desktop breakpoints and balances VI/EN hero lead without balancing highlight (#213)', () => {
+    for (const locale of ['vi', 'en'] as const) {
+      const { container, unmount } = render(<App initialLocale={locale} />);
+      const header = container.querySelector('header.macos-menubar');
+      expect(header).not.toBeNull();
+
+      // Language links and top menu triggers must never wrap or shrink
+      const langGroup = within(header as HTMLElement).getByRole('group', {
+        name: 'Language switcher',
+      });
+      expect(langGroup.className).toContain('shrink-0');
+      expect(langGroup.className).toContain('whitespace-nowrap');
+      for (const link of within(langGroup).getAllByRole('link')) {
+        expect(link.className).toContain('shrink-0');
+        expect(link.className).toContain('whitespace-nowrap');
+      }
+
+      // File/Apps dropdown button has aria-controls and exposes mobile/compact Authors CTA
+      const fileBtn = within(header as HTMLElement).getByRole('button', {
+        name: MAC_DESKTOP_CONTENT[locale].menuBar.fileMenu,
+      });
+      expect(fileBtn).toHaveAttribute('aria-controls', 'macos-file-apps-menu');
+      expect(fileBtn.className).toContain('shrink-0');
+      expect(fileBtn.className).toContain('whitespace-nowrap');
+      fireEvent.click(fileBtn);
+      const filePanel = container.querySelector('#macos-file-apps-menu');
+      expect(filePanel).not.toBeNull();
+      const mobileAuthorsBtn = within(filePanel as HTMLElement).getByRole('button', {
+        name: locale === 'vi' ? /Hồ sơ 2 tác giả/i : /2 Student Authors/i,
+      });
+      fireEvent.click(mobileAuthorsBtn);
+
+      // Open Overview hero window and verify titleLead has text-balance while titleHighlight does NOT
+      const dock = screen.getByRole('navigation', { name: /macOS Application Dock/i });
+      fireEvent.click(within(dock).getByRole('button', { name: /EduFocus —/i }));
+
+      const heroHeading = container.querySelector('h1');
+      expect(heroHeading).not.toBeNull();
+      const spans = heroHeading!.querySelectorAll('span');
+      expect(spans.length).toBe(2);
+      expect(spans[0].className).toContain('text-balance');
+      expect(spans[1].className).not.toContain('text-balance');
+      expect(container.querySelectorAll('[style]').length).toBe(0);
+
+      unmount();
+    }
+  });
 });
