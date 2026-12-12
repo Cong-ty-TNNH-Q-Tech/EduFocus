@@ -31,6 +31,8 @@ public sealed class ParentSettingsStore(IKeyValueStore store)
     public const string PushWebSocketEnabledKey = "edufocus.parent.push_websocket";
     public const string PendingRevokeDeviceIdKey = "edufocus.parent.pending_revoke_device_id";
     public const string PendingRevokeBaseUrlKey = "edufocus.parent.pending_revoke_base_url";
+    public const string QuietHoursOnboardingDoneKey = "edufocus.parent.quiet_hours_onboarding_done";
+    public const string NotificationsLastSeenUtcKey = "edufocus.parent.notifications_last_seen_utc";
     private const string LegacyPushTokenKey = "edufocus.parent.push_token";
 
     public string? CloudBaseUrl
@@ -100,6 +102,29 @@ public sealed class ParentSettingsStore(IKeyValueStore store)
             "true",
             StringComparison.OrdinalIgnoreCase);
         set => SetOptional(PushWebSocketEnabledKey, value ? "true" : null);
+    }
+
+    public bool QuietHoursOnboardingDone
+    {
+        get => string.Equals(
+            store.Get(QuietHoursOnboardingDoneKey),
+            "true",
+            StringComparison.OrdinalIgnoreCase);
+        set => SetOptional(QuietHoursOnboardingDoneKey, value ? "true" : null);
+    }
+
+    public DateTimeOffset? NotificationsLastSeenUtc
+    {
+        get => DateTimeOffset.TryParse(
+            store.Get(NotificationsLastSeenUtcKey),
+            System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.RoundtripKind,
+            out var parsed)
+            ? parsed.ToUniversalTime()
+            : null;
+        set => SetOptional(
+            NotificationsLastSeenUtcKey,
+            value?.ToUniversalTime().ToString("O", System.Globalization.CultureInfo.InvariantCulture));
     }
 
     public Guid? PendingRevokeDeviceId
@@ -172,6 +197,8 @@ public sealed class ParentSettingsStore(IKeyValueStore store)
         store.Remove(PushVapidPublicKeyKey);
         store.Remove(PushAppVersionKey);
         store.Remove(PushWebSocketEnabledKey);
+        store.Remove(QuietHoursOnboardingDoneKey);
+        store.Remove(NotificationsLastSeenUtcKey);
         store.Remove(LegacyPushTokenKey);
     }
 

@@ -5,7 +5,7 @@ namespace EduFocus.Parent.Core.Push;
 /// <summary>
 /// Maps a tapped notification to a Shell route: summary/attention/blocked
 /// attempts open the daily report (with the local date when present),
-/// protection/security open the notifications tab.
+/// protection/security/activity/session-report open the Notification Center route.
 /// </summary>
 public static class PushTapRoute
 {
@@ -45,15 +45,15 @@ public static class PushTapRoute
             PushNotificationType.ProtectionOff
                 or PushNotificationType.SecurityAlert
                 or PushNotificationType.ActivityAlert
-                => "//notifications",
+                => "notifications",
             PushNotificationType.SessionActivityReport
                 => Guid.TryParse(notificationId, out var notificationGuid)
-                    ? $"//notifications?notification={notificationGuid:D}"
-                    : "//notifications",
+                    ? $"notifications?notification={notificationGuid:D}"
+                    : "notifications",
             PushNotificationType.SubscriptionUpdated
                 => "//settings",
             PushNotificationType.CommandCompleted
-                => "//overview",
+                => "//remote",
             _ => null,
         };
 
