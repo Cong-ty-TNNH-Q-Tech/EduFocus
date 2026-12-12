@@ -12,7 +12,7 @@ using EduFocus.SqliteDataAccess.Persistence;
 namespace EduFocus.WPF.Services;
 
 /// <summary>
-/// Checks the GitHub Releases API for updates and applies verified MSI packages (#55, #144, #155).
+/// Checks the configured release feed for updates and applies verified MSI packages (#55, #144, #155, #211).
 /// Enforces HTTPS host allowlisting, mandatory SHA-256 manifest verification, WinVerifyTrust
 /// certificate chain + revocation checking, and publisher/signer pinning before msiexec runs.
 /// </summary>
@@ -20,14 +20,14 @@ public class UpdaterService : IDisposable
 {
     private const string Owner = "Cong-ty-TNNH-Q-Tech";
     private const string Repo = "EduFocus";
-    private const string ApiUrl = $"https://api.github.com/repos/{Owner}/{Repo}/releases";
+    private const string DefaultApiUrl = $"https://api.github.com/repos/{Owner}/{Repo}/releases";
     private const long MaxDownloadBytes = 250L * 1024 * 1024;
     private const long MaxChecksumBytes = 1024L * 1024;
     private const int MaxRedirects = 5;
 
     public static readonly TimeSpan DefaultStagingRetention = TimeSpan.FromHours(24);
 
-    private static readonly HashSet<string> AllowedDownloadHosts = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly HashSet<string> DefaultAllowedDownloadHosts = new(StringComparer.OrdinalIgnoreCase)
     {
         "github.com",
         "api.github.com",
@@ -39,6 +39,8 @@ public class UpdaterService : IDisposable
     private readonly AppExitState? _exitState;
     private readonly IAppLogger? _logger;
     private readonly UpdaterTrustOptions _trustOptions;
+    private readonly Uri _feedUri;
+    private readonly HashSet<string> _allowedDownloadHosts;
     private readonly IUpdatePackageVerifier _verifier;
     private readonly Func<string, bool> _installerLauncher;
     private readonly Action _requestApplicationShutdown;
@@ -59,6 +61,14 @@ public class UpdaterService : IDisposable
         _exitState = exitState;
         _logger = logger;
         _trustOptions = trustOptions ?? UpdaterTrustOptions.FromAssemblyMetadata();
+        _allowedDownloadHosts = new HashSet<string>(DefaultAllowedDownloadHosts, StringComparer.OrdinalIgnoreCase);
+        foreach (var extraHost in _trustOptions.AdditionalAllowedDownloadHosts)
+        {
+            if (!string.IsNullOrWhiteSpace(extraHost))
+                _allowedDownloadHosts.Add(extraHost.Trim());
+        }
+
+        _feedUri = ResolveFeedUri(_trustOptions.UpdateFeedUrl, _allowedDownloadHosts);
         _verifier = verifier ?? new WindowsAuthenticodePackageVerifier();
         _installerLauncher = installerLauncher ?? LaunchMsiExec;
         _requestApplicationShutdown = requestApplicationShutdown
@@ -135,10 +145,10 @@ public class UpdaterService : IDisposable
     }
 
     /// <summary>
-    /// Checks GitHub Releases for a newer version. Returns <c>null</c> only when
+    /// Checks the configured release feed for a newer version. Returns <c>null</c> only when
     /// the release list was successfully retrieved and no newer version exists;
     /// network, HTTP or payload failures are logged and thrown so the UI never
-    /// falsely claims the app is up to date (#155).
+    /// falsely claims the app is up to date (#155, #211).
     /// </summary>
     public async Task<ReleaseInfo?> CheckForUpdateAsync(CancellationToken cancellationToken = default) =>
         await CheckForUpdateCoreAsync(CurrentVersion, cancellationToken);
@@ -154,11 +164,11 @@ public class UpdaterService : IDisposable
 
         try
         {
-            using var response = await GetWithValidatedRedirectsAsync(new Uri(ApiUrl), cts.Token);
+            using var response = await GetWithValidatedRedirectsAsync(_feedUri, cts.Token);
             if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
             {
                 throw new InvalidOperationException(
-                    "GitHub tạm thời giới hạn số lần kiểm tra cập nhật. Vui lòng thử lại sau ít phút.");
+                    "Máy chủ cập nhật tạm thời giới hạn số lần kiểm tra. Vui lòng thử lại sau ít phút.");
             }
 
             if (!response.IsSuccessStatusCode)
@@ -211,19 +221,19 @@ public class UpdaterService : IDisposable
         {
             _logger?.Warning(LogCategories.App, "Update check timed out after 15 seconds.");
             throw new InvalidOperationException(
-                "Hết thời gian chờ khi kết nối tới GitHub Releases. Kiểm tra mạng và thử lại.",
+                "Hết thời gian chờ khi kết nối tới máy chủ cập nhật. Kiểm tra mạng và thử lại.",
                 ex);
         }
         catch (HttpRequestException ex)
         {
             _logger?.Warning(LogCategories.App, $"Update check network error ({ex.GetType().Name}).");
             throw new InvalidOperationException(
-                "Không kết nối được GitHub Releases. Kiểm tra kết nối mạng và thử lại.",
+                "Không kết nối được máy chủ cập nhật. Kiểm tra kết nối mạng và thử lại.",
                 ex);
         }
         catch (JsonException ex)
         {
-            _logger?.Warning(LogCategories.App, "Update check received malformed JSON from GitHub Releases.");
+            _logger?.Warning(LogCategories.App, "Update check received malformed JSON from update feed.");
             throw new InvalidOperationException(
                 "Phản hồi từ máy chủ cập nhật không đúng định dạng.",
                 ex);
@@ -248,7 +258,7 @@ public class UpdaterService : IDisposable
     {
         ArgumentNullException.ThrowIfNull(release);
 
-        var downloadUri = ValidateDownloadUri(release.DownloadUrl);
+        var downloadUri = ValidateAllowedUri(release.DownloadUrl);
         var assetFileName = Path.GetFileName(downloadUri.LocalPath);
         if (!assetFileName.EndsWith(".msi", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Chỉ hỗ trợ cài đặt tự động bằng gói MSI đã ký.");
@@ -420,13 +430,35 @@ public class UpdaterService : IDisposable
         }
     }
 
-    internal static Uri ValidateDownloadUri(string url)
+    private static Uri ResolveFeedUri(string? configuredFeedUrl, HashSet<string> allowedHosts)
+    {
+        if (string.IsNullOrWhiteSpace(configuredFeedUrl))
+            return new Uri(DefaultApiUrl);
+
+        if (!Uri.TryCreate(configuredFeedUrl.Trim(), UriKind.Absolute, out var customUri)
+            || customUri.Scheme != Uri.UriSchemeHttps
+            || !string.IsNullOrEmpty(customUri.UserInfo))
+        {
+            throw new InvalidOperationException("Địa chỉ máy chủ kiểm tra cập nhật phải sử dụng HTTPS hợp lệ.");
+        }
+
+        allowedHosts.Add(customUri.DnsSafeHost);
+        return customUri;
+    }
+
+    private Uri ValidateAllowedUri(string url) =>
+        ValidateDownloadUri(url, _allowedDownloadHosts);
+
+    internal static Uri ValidateDownloadUri(string url) =>
+        ValidateDownloadUri(url, DefaultAllowedDownloadHosts);
+
+    internal static Uri ValidateDownloadUri(string url, IReadOnlySet<string> allowedHosts)
     {
         if (string.IsNullOrWhiteSpace(url)
             || !Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri)
             || uri.Scheme != Uri.UriSchemeHttps
             || !string.IsNullOrEmpty(uri.UserInfo)
-            || !AllowedDownloadHosts.Contains(uri.DnsSafeHost))
+            || !allowedHosts.Contains(uri.DnsSafeHost))
         {
             throw new InvalidOperationException("Nguồn tải bản cập nhật không hợp lệ hoặc không được tin cậy.");
         }
@@ -451,7 +483,7 @@ public class UpdaterService : IDisposable
                 throw new InvalidOperationException("Chuyển hướng tải bản cập nhật thiếu địa chỉ đích.");
 
             var nextUri = location.IsAbsoluteUri ? location : new Uri(currentUri, location);
-            currentUri = ValidateDownloadUri(nextUri.ToString());
+            currentUri = ValidateAllowedUri(nextUri.ToString());
         }
 
         throw new InvalidOperationException("Quá nhiều chuyển hướng khi tải bản cập nhật.");
@@ -470,7 +502,7 @@ public class UpdaterService : IDisposable
         string sha256SumsUrl,
         CancellationToken cancellationToken)
     {
-        var sumsUri = ValidateDownloadUri(sha256SumsUrl);
+        var sumsUri = ValidateAllowedUri(sha256SumsUrl);
         using var response = await GetWithValidatedRedirectsAsync(sumsUri, cancellationToken);
         response.EnsureSuccessStatusCode();
         if (response.Content.Headers.ContentLength is > MaxChecksumBytes)

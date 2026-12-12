@@ -82,6 +82,11 @@ public sealed record UpdaterTrustOptions
 
     public string? InstalledServiceExecutablePath { get; init; } = ResolveDefaultServiceExePath();
 
+    public string? UpdateFeedUrl { get; init; }
+
+    public IReadOnlySet<string> AdditionalAllowedDownloadHosts { get; init; } =
+        new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
     public bool EnforceAuthenticode { get; init; } =
 #if DEBUG
         false;
@@ -104,11 +109,44 @@ public sealed record UpdaterTrustOptions
                 .Where(m => string.Equals(m.Key, "UpdaterPinnedSpkiSha256", StringComparison.Ordinal))
                 .Select(m => m.Value));
 
+        var feedUrl = metadata
+            .Where(m => string.Equals(m.Key, "UpdaterFeedUrl", StringComparison.Ordinal))
+            .Select(m => m.Value?.Trim())
+            .FirstOrDefault(v => !string.IsNullOrWhiteSpace(v));
+
+        var extraHosts = ParseHostSet(
+            metadata
+                .Where(m => string.Equals(m.Key, "UpdaterAllowedDownloadHosts", StringComparison.Ordinal))
+                .Select(m => m.Value));
+
         return new UpdaterTrustOptions
         {
             PinnedThumbprints = pinnedThumbs,
             PinnedPublicKeySpkiSha256 = pinnedSpki,
+            UpdateFeedUrl = feedUrl,
+            AdditionalAllowedDownloadHosts = extraHosts,
         };
+    }
+
+    public static HashSet<string> ParseHostSet(IEnumerable<string?> values)
+    {
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var raw in values)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+                continue;
+
+            foreach (var token in raw.Split([',', ';', ' ', '\r', '\n', '\t'], StringSplitOptions.RemoveEmptyEntries))
+            {
+                var trimmed = token.Trim();
+                if (Uri.CheckHostName(trimmed) is UriHostNameType.Dns or UriHostNameType.IPv4 or UriHostNameType.IPv6)
+                {
+                    set.Add(trimmed);
+                }
+            }
+        }
+
+        return set;
     }
 
     public static HashSet<string> ParseHexSet(IEnumerable<string?> values)

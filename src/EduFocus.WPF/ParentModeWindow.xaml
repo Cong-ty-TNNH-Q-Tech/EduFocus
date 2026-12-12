@@ -1535,7 +1535,7 @@
                                                    Style="{StaticResource CaptionText}" Margin="0,4,0,0" />
                                         <CheckBox Content="Cho phép kiểm tra cập nhật (tùy chọn)"
                                                   IsChecked="{Binding Privacy.UpdateCheckEnabled}" Margin="0,8,0,0" />
-                                        <TextBlock Text="Khi bật, EduFocus chỉ gửi số phiên bản ứng dụng tới GitHub Releases; GitHub thấy địa chỉ IP của bạn. Không có dữ liệu học tập, tên máy hay nội dung màn hình nào được gửi, và EduFocus không tự kiểm tra khi khởi động."
+                                        <TextBlock Text="Khi bật, EduFocus chỉ gửi số phiên bản ứng dụng tới máy chủ phát hành chính thức; máy chủ chỉ thấy địa chỉ IP kết nối của bạn. Không có dữ liệu học tập, tên máy hay nội dung màn hình nào được gửi, và EduFocus không tự kiểm tra khi khởi động."
                                                    Style="{StaticResource CaptionText}" Margin="0,6,0,0" />
 
                                         <Grid Margin="0,14,0,0">

@@ -301,8 +301,108 @@ public sealed class UpdaterSecurityTests : IDisposable
         vm.HasError.Should().BeTrue();
         vm.IsUpdateAvailable.Should().BeFalse();
         vm.StatusMessage.Should().Contain("Không thể kiểm tra cập nhật");
+        vm.StatusMessage.Should().NotContain("GitHub");
+        vm.StatusMessage.Should().NotContain("Cong-ty-TNNH-Q-Tech");
         vm.StatusMessage.Should().NotContain("Đang dùng phiên bản mới nhất");
         logger.Warnings.Should().NotBeEmpty();
+    }
+
+    [Fact]
+    public async Task Custom_https_update_feed_and_cdn_host_are_supported_without_exposing_github_strings()
+    {
+        var msiBytes = Encoding.UTF8.GetBytes("custom-cdn-signed-msi-v99.0.0");
+        var manifest = BuildManifest(msiBytes, "EduFocus-99.0.0-win-x64.msi");
+        var customFeedJson = $$"""
+        [
+          {
+            "tag_name": "v99.0.0",
+            "body": "Neutral CDN release",
+            "draft": false,
+            "prerelease": false,
+            "assets": [
+              {
+                "name": "EduFocus-99.0.0-win-x64.msi",
+                "browser_download_url": "https://cdn.edufocus.vn/releases/v99.0.0/EduFocus-99.0.0-win-x64.msi",
+                "size": {{msiBytes.Length}}
+              },
+              {
+                "name": "SHA256SUMS.txt",
+                "browser_download_url": "https://cdn.edufocus.vn/releases/v99.0.0/SHA256SUMS.txt",
+                "size": {{manifest.Length}}
+              }
+            ]
+          }
+        ]
+        """;
+
+        var verifier = new StubPackageVerifier
+        {
+            MsiResult = new AuthenticodeVerificationResult(
+                AuthenticodeTrustStatus.Valid,
+                0,
+                UsedCachedRevocationFallback: false,
+                _trustedPublisher),
+            InstalledSigners =
+            {
+                [_appExePath] = _trustedPublisher,
+                [_serviceExePath] = _trustedPublisher,
+            },
+        };
+
+        var trust = CreatePinnedTrustOptions() with
+        {
+            UpdateFeedUrl = "https://updates.edufocus.vn/v1/releases.json",
+            AdditionalAllowedDownloadHosts = UpdaterTrustOptions.ParseHostSet(["cdn.edufocus.vn"]),
+        };
+
+        var launchedMsi = string.Empty;
+        var handler = new StubHttpHandler(req =>
+        {
+            if (req.RequestUri!.Host == "updates.edufocus.vn")
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(customFeedJson, Encoding.UTF8, "application/json"),
+                };
+            }
+
+            if (req.RequestUri.AbsolutePath.EndsWith("SHA256SUMS.txt", StringComparison.OrdinalIgnoreCase))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(manifest, Encoding.UTF8, "text/plain"),
+                };
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(msiBytes),
+            };
+        });
+
+        using var updater = new UpdaterService(
+            trustOptions: trust,
+            verifier: verifier,
+            stagingRootDirectory: _tempRoot,
+            messageHandler: handler,
+            installerLauncher: path =>
+            {
+                launchedMsi = path;
+                return true;
+            },
+            requestApplicationShutdown: () => { });
+
+        var release = await updater.CheckForUpdateAsync();
+        release.Should().NotBeNull();
+        release!.Version.Should().Be("99.0.0");
+
+        await updater.DownloadAndApplyAsync(release);
+        launchedMsi.Should().EndWith(".msi");
+
+        var insecureFeedAct = () => new UpdaterService(
+            trustOptions: CreatePinnedTrustOptions() with { UpdateFeedUrl = "http://updates.edufocus.vn/releases.json" },
+            stagingRootDirectory: _tempRoot);
+        insecureFeedAct.Should().Throw<InvalidOperationException>();
     }
 
     [Fact]

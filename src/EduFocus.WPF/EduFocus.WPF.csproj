@@ -48,6 +48,12 @@
   <ItemGroup Condition="'$(UpdaterPinnedSpkiSha256)' != ''">
     <AssemblyMetadata Include="UpdaterPinnedSpkiSha256" Value="$(UpdaterPinnedSpkiSha256)" />
   </ItemGroup>
+  <ItemGroup Condition="'$(UpdaterFeedUrl)' != ''">
+    <AssemblyMetadata Include="UpdaterFeedUrl" Value="$(UpdaterFeedUrl)" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UpdaterAllowedDownloadHosts)' != ''">
+    <AssemblyMetadata Include="UpdaterAllowedDownloadHosts" Value="$(UpdaterAllowedDownloadHosts)" />
+  </ItemGroup>
   <ItemGroup Condition="'$(LicensePinnedPublicKeyBase64)' != ''">
     <AssemblyMetadata Include="LicensePinnedPublicKeyBase64" Value="$(LicensePinnedPublicKeyBase64)" />
   </ItemGroup>
