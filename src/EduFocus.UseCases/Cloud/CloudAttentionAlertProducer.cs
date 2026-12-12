@@ -17,6 +17,7 @@ namespace EduFocus.UseCases.Cloud;
 public sealed class CloudAttentionAlertProducer : IAttentionStateObserver
 {
     public static readonly TimeSpan MinimumAlertDuration = TimeSpan.FromMinutes(5);
+    public static readonly TimeSpan RepeatAlertCooldown = TimeSpan.FromMinutes(15);
     public static readonly TimeSpan MinimumFatigueAlertDuration = TimeSpan.FromMinutes(1);
     public static readonly TimeSpan FatigueAlertCooldown = TimeSpan.FromMinutes(15);
 
@@ -28,6 +29,7 @@ public sealed class CloudAttentionAlertProducer : IAttentionStateObserver
     private AttentionState? _currentState;
     private string? _currentReason;
     private DateTimeOffset _stateStartedAtUtc;
+    private DateTimeOffset? _lastStreakAlertAtUtc;
     private DateTimeOffset? _lastFatigueAlertAtUtc;
 
     public CloudAttentionAlertProducer(
@@ -67,6 +69,7 @@ public sealed class CloudAttentionAlertProducer : IAttentionStateObserver
                 _currentState = state;
                 _currentReason = mappedReason;
                 _stateStartedAtUtc = observedAtUtc;
+                _lastStreakAlertAtUtc = null;
                 return;
             }
 
@@ -81,7 +84,17 @@ public sealed class CloudAttentionAlertProducer : IAttentionStateObserver
                 if (duration < MinimumAlertDuration)
                     return;
 
-                alert = new Alert(state.Value, _stateStartedAtUtc, (int)duration.TotalSeconds, _currentReason);
+                if (_lastStreakAlertAtUtc is { } lastStreakAlert
+                    && observedAtUtc - lastStreakAlert < RepeatAlertCooldown)
+                {
+                    return;
+                }
+
+                _lastStreakAlertAtUtc = observedAtUtc;
+                var kindSlug = state == AttentionState.Distracted ? "distracted" : "absent";
+                var bucket = Math.Max(0L, (duration - MinimumAlertDuration).Ticks / RepeatAlertCooldown.Ticks);
+                var clientEventId = $"att-{kindSlug}-{_stateStartedAtUtc.ToUnixTimeSeconds()}-{bucket}";
+                alert = new Alert(state.Value, _stateStartedAtUtc, (int)duration.TotalSeconds, _currentReason, clientEventId);
             }
             else if (state == AttentionState.Drowsy && _currentReason is not null)
             {
@@ -95,7 +108,9 @@ public sealed class CloudAttentionAlertProducer : IAttentionStateObserver
                 }
 
                 _lastFatigueAlertAtUtc = observedAtUtc;
-                alert = new Alert(state.Value, _stateStartedAtUtc, (int)duration.TotalSeconds, _currentReason);
+                var bucket = Math.Max(0L, (duration - MinimumFatigueAlertDuration).Ticks / FatigueAlertCooldown.Ticks);
+                var clientEventId = $"att-drowsy-{_stateStartedAtUtc.ToUnixTimeSeconds()}-{bucket}";
+                alert = new Alert(state.Value, _stateStartedAtUtc, (int)duration.TotalSeconds, _currentReason, clientEventId);
             }
             else
             {
@@ -133,7 +148,7 @@ public sealed class CloudAttentionAlertProducer : IAttentionStateObserver
                 });
 
             await _sink
-                .TryEnqueueAsync(CloudEventTypes.AttentionAlert, payload, clientEventId: null, cancellationToken)
+                .TryEnqueueAsync(CloudEventTypes.AttentionAlert, payload, alert.ClientEventId, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -165,11 +180,13 @@ public sealed class CloudAttentionAlertProducer : IAttentionStateObserver
         _currentState = null;
         _currentReason = null;
         _stateStartedAtUtc = default;
+        _lastStreakAlertAtUtc = null;
     }
 
     private sealed record Alert(
         AttentionState State,
         DateTimeOffset StateStartedAtUtc,
         int DurationSeconds,
-        string? Reason);
+        string? Reason,
+        string ClientEventId);
 }
