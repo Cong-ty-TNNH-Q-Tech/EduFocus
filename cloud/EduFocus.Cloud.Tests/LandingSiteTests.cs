@@ -100,6 +100,10 @@ public sealed class LandingSiteTests
         Assert.Contains($"<html lang=\"{expectedLang}\"", html, StringComparison.Ordinal);
         Assert.Contains($"rel=\"manifest\" href=\"{expectedManifestHref}\"", html, StringComparison.Ordinal);
         Assert.DoesNotContain("thanhtrung", html, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("mã nguồn mở", html, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("open source", html, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("open-source", html, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("opensource.org", html, StringComparison.OrdinalIgnoreCase);
 
         // Strict CSP (style-src 'self'; script-src 'self'): zero inline style="" attributes.
         Assert.DoesNotMatch("\\sstyle\\s*=", html);
@@ -156,11 +160,12 @@ public sealed class LandingSiteTests
     public void Vietnamese_content_features_two_student_authors_competition_scope_and_privacy_disclosures()
     {
         var distViPath = Path.Combine(DistRoot, "index.html");
+        var dataSource = File.ReadAllText(Path.Combine(LandingRoot, "src", "data", "macDesktopData.ts"));
         var contentSource = File.Exists(distViPath)
             ? File.ReadAllText(distViPath)
-            : File.ReadAllText(Path.Combine(LandingRoot, "src", "data", "landingContent.ts"));
+            : dataSource;
 
-        // Must feature the two student authors and never include legacy Thanhtrungdev branding.
+        // Must feature the two student authors and never include legacy Thanhtrungdev or open-source claims.
         Assert.Contains("Đào Duy Hưng", contentSource, StringComparison.Ordinal);
         Assert.Contains("11B5", contentSource, StringComparison.Ordinal);
         Assert.Contains("10/03/2010", contentSource, StringComparison.Ordinal);
@@ -169,14 +174,20 @@ public sealed class LandingSiteTests
         Assert.Contains("04/12/2011", contentSource, StringComparison.Ordinal);
         Assert.DoesNotContain("thanhtrung", contentSource, StringComparison.OrdinalIgnoreCase);
 
+        foreach (var source in new[] { contentSource, dataSource })
+        {
+            Assert.DoesNotContain("thanhtrung", source, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("mã nguồn mở", source, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("open source", source, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("open-source", source, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("opensource.org", source, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("MIT License", source, StringComparison.OrdinalIgnoreCase);
+        }
+
         Assert.Contains("SQLCipher", contentSource, StringComparison.Ordinal);
         Assert.Contains("Local-first", contentSource, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("WSS", contentSource, StringComparison.Ordinal);
         Assert.Contains("Windows 11", contentSource, StringComparison.Ordinal);
-        Assert.Contains("MIT", contentSource, StringComparison.Ordinal);
-        Assert.Contains("github.com/Cong-ty-TNNH-Q-Tech/EduFocus", contentSource, StringComparison.Ordinal);
-        Assert.Contains("privacy-notice.md", contentSource, StringComparison.Ordinal);
-        Assert.Contains("THIRD-PARTY-NOTICES.md", contentSource, StringComparison.Ordinal);
         Assert.Contains("ước lượng", contentSource, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("best-effort", contentSource, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("dữ liệu mẫu", contentSource, StringComparison.OrdinalIgnoreCase);
@@ -230,6 +241,94 @@ public sealed class LandingSiteTests
         Assert.Contains("LANDING_PORT=8081", envExample, StringComparison.Ordinal);
         Assert.Contains("JOBS_COMMAND_DAYS=30", envExample, StringComparison.Ordinal);
         Assert.Contains("RATE_LIMIT_COMMAND_CREATE_PER_HOUR=10", envExample, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Product_surfaces_landing_installer_release_notes_and_bundled_docs_never_leak_repo_url_or_open_source_claims()
+    {
+        var repoRoot = Directory.GetParent(CloudRoot)!.FullName;
+
+        // 1. Scan all landing source files, HTML templates, manifests, and built prerendered HTML (excluding test files themselves).
+        var landingFilesToScan = new List<string>
+        {
+            Path.Combine(LandingRoot, "index.html"),
+            Path.Combine(LandingRoot, "en", "index.html"),
+        };
+        landingFilesToScan.AddRange(
+            Directory.EnumerateFiles(Path.Combine(LandingRoot, "src"), "*.*", SearchOption.AllDirectories)
+                .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}__tests__{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase)));
+        landingFilesToScan.AddRange(
+            Directory.EnumerateFiles(PublicRoot, "*.*", SearchOption.AllDirectories)
+                .Where(path => path.EndsWith(".webmanifest", StringComparison.OrdinalIgnoreCase)
+                    || path.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)
+                    || path.EndsWith(".txt", StringComparison.OrdinalIgnoreCase)
+                    || path.EndsWith(".svg", StringComparison.OrdinalIgnoreCase)));
+
+        if (Directory.Exists(DistRoot))
+        {
+            var requiredInternalRoutes = new[]
+            {
+                Path.Combine(DistRoot, "privacy", "index.html"),
+                Path.Combine(DistRoot, "dpia", "index.html"),
+                Path.Combine(DistRoot, "security", "index.html"),
+                Path.Combine(DistRoot, "architecture", "index.html"),
+                Path.Combine(DistRoot, "en", "privacy", "index.html"),
+                Path.Combine(DistRoot, "en", "dpia", "index.html"),
+                Path.Combine(DistRoot, "en", "security", "index.html"),
+                Path.Combine(DistRoot, "en", "architecture", "index.html"),
+            };
+            foreach (var routeHtml in requiredInternalRoutes)
+            {
+                Assert.True(File.Exists(routeHtml), $"Expected pre-rendered internal landing route '{routeHtml}'.");
+            }
+
+            landingFilesToScan.AddRange(
+                Directory.EnumerateFiles(DistRoot, "*.html", SearchOption.AllDirectories));
+        }
+
+        var forbiddenLandingTokens = new[]
+        {
+            "github.com/Cong-ty-TNNH-Q-Tech",
+            "github.com",
+            "mã nguồn mở",
+            "open-source",
+            "open source",
+            "opensource.org",
+            "MIT source",
+            "MIT repository",
+            "MIT License",
+        };
+
+        foreach (var filePath in landingFilesToScan)
+        {
+            var text = File.ReadAllText(filePath);
+            foreach (var forbidden in forbiddenLandingTokens)
+            {
+                Assert.DoesNotContain(forbidden, text, StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        // 2. Scan MSI privacy dialog, release notes footer, install guide, bundled docs, and Desktop Parent Mode UI.
+        var shippedSurfaces = new[]
+        {
+            Path.Combine(repoRoot, "installer", "Product.wxs"),
+            Path.Combine(repoRoot, "installer", "release-notes-footer.md"),
+            Path.Combine(repoRoot, "docs", "installer.md"),
+            Path.Combine(repoRoot, "docs", "privacy-notice.md"),
+            Path.Combine(repoRoot, "THIRD-PARTY-NOTICES.md"),
+            Path.Combine(repoRoot, "src", "EduFocus.WPF", "ParentModeWindow.xaml"),
+        };
+
+        foreach (var surfacePath in shippedSurfaces)
+        {
+            Assert.True(File.Exists(surfacePath), $"Expected shipped product surface '{surfacePath}'.");
+            var content = File.ReadAllText(surfacePath);
+            Assert.DoesNotContain("github.com/Cong-ty-TNNH-Q-Tech", content, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("GitHub Releases", content, StringComparison.OrdinalIgnoreCase);
+        }
+
+        var releaseChecklist = File.ReadAllText(Path.Combine(repoRoot, "docs", "release-checklist.md"));
+        Assert.Contains("#211", releaseChecklist, StringComparison.Ordinal);
     }
 
     private static bool IsCiEnvironment() =>
