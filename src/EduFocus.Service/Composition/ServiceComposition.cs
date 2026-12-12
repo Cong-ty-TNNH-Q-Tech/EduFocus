@@ -148,7 +148,8 @@ public static class ServiceComposition
                     runtimeStatus.UpdateHealth(health, reason);
                     runtimeStatus.RecordRemoteCommand(commandId, enabled, timeProvider.GetUtcNow());
                 },
-                pollFilter: CloudCommandPollFilter.ProtectionOnly);
+                pollFilter: CloudCommandPollFilter.ProtectionOnly,
+                pollFilterResolver: InteractiveUiSessionDetector.ResolveServicePollFilter);
         });
         services.AddSingleton<IServiceCloudCoordinator, ServiceCloudCoordinator>();
 
@@ -175,7 +176,8 @@ public static class ServiceComposition
             provider.GetRequiredService<ServiceRuntimeStatus>(),
             provider.GetRequiredService<TimeProvider>(),
             provider.GetRequiredService<IAppLogger>(),
-            wakeCloud: () => provider.GetService<IServiceCloudCoordinator>()?.Wake()));
+            wakeCloud: () => provider.GetService<IServiceCloudCoordinator>()?.Wake(),
+            onClientActivity: () => provider.GetService<CloudCommandWorker>()?.RefreshPollFilterIfChanged()));
         services.AddSingleton<ServiceControlServer>();
         services.AddSingleton<ServiceRuntime>();
 

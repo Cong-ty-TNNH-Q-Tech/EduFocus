@@ -31,6 +31,7 @@ public sealed class ServiceCommandHandler : IServiceControlHandler
     private readonly TimeProvider _timeProvider;
     private readonly IAppLogger? _logger;
     private readonly Action? _wakeCloud;
+    private readonly Action? _onClientActivity;
     private readonly string _version;
 
     public ServiceCommandHandler(
@@ -39,7 +40,8 @@ public sealed class ServiceCommandHandler : IServiceControlHandler
         ServiceRuntimeStatus runtimeStatus,
         TimeProvider timeProvider,
         IAppLogger? logger = null,
-        Action? wakeCloud = null)
+        Action? wakeCloud = null,
+        Action? onClientActivity = null)
     {
         _protection = protection ?? throw new ArgumentNullException(nameof(protection));
         _authorizer = authorizer ?? throw new ArgumentNullException(nameof(authorizer));
@@ -47,6 +49,7 @@ public sealed class ServiceCommandHandler : IServiceControlHandler
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
         _logger = logger;
         _wakeCloud = wakeCloud;
+        _onClientActivity = onClientActivity;
         _version = typeof(ServiceCommandHandler).Assembly
             .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
             .InformationalVersion
@@ -68,6 +71,8 @@ public sealed class ServiceCommandHandler : IServiceControlHandler
 
         if (string.IsNullOrWhiteSpace(request.Command))
             return ServiceControlResponse.Failure(ServiceControlErrorCode.UnknownCommand, UnknownCommandMessage);
+
+        _onClientActivity?.Invoke();
 
         try
         {

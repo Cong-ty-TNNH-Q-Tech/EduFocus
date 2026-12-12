@@ -70,6 +70,7 @@ public sealed class CloudCommandWorker : IDisposable
     private readonly Action<Guid, ProtectionOperationResult, bool>? _onRemoteCommandExecuted;
     private readonly ILiveSnapshotCommandExecutor? _snapshotExecutor;
     private readonly CloudCommandPollFilter _pollFilter;
+    private readonly Func<CloudCommandPollFilter>? _pollFilterResolver;
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
     private readonly int _waitSeconds;
     private readonly bool _allowInsecureDevelopmentEndpoints;
@@ -79,6 +80,8 @@ public sealed class CloudCommandWorker : IDisposable
     private readonly object _lifecycleLock = new();
 
     private CancellationTokenSource? _cts;
+    private CancellationTokenSource? _inFlightPollCts;
+    private CloudCommandPollFilter _inFlightPollFilter;
     private Task? _loop;
     private bool _stopped;
     private bool _disposed;
@@ -106,7 +109,8 @@ public sealed class CloudCommandWorker : IDisposable
         bool? allowInsecureDevelopmentEndpoints = null,
         Action<Guid, ProtectionOperationResult, bool>? onRemoteCommandExecuted = null,
         ILiveSnapshotCommandExecutor? snapshotExecutor = null,
-        CloudCommandPollFilter pollFilter = CloudCommandPollFilter.All)
+        CloudCommandPollFilter pollFilter = CloudCommandPollFilter.All,
+        Func<CloudCommandPollFilter>? pollFilterResolver = null)
     {
         _links = links ?? throw new ArgumentNullException(nameof(links));
         _executedCommands = executedCommands ?? throw new ArgumentNullException(nameof(executedCommands));
@@ -122,6 +126,7 @@ public sealed class CloudCommandWorker : IDisposable
         _onRemoteCommandExecuted = onRemoteCommandExecuted;
         _snapshotExecutor = snapshotExecutor;
         _pollFilter = pollFilter;
+        _pollFilterResolver = pollFilterResolver;
         _delay = delay ?? Task.Delay;
         _waitSeconds = Math.Clamp(waitSeconds, 0, 25);
         _allowInsecureDevelopmentEndpoints = allowInsecureDevelopmentEndpoints ??
@@ -202,7 +207,44 @@ public sealed class CloudCommandWorker : IDisposable
         if (_disposed || _stopped)
             return;
 
+        RefreshPollFilterIfChanged();
         WakeSignalBestEffort();
+    }
+
+    public void RefreshPollFilterIfChanged()
+    {
+        if (_disposed || _stopped || _pollFilterResolver is null)
+            return;
+
+        CloudCommandPollFilter desired;
+        try
+        {
+            desired = _pollFilterResolver();
+        }
+        catch
+        {
+            return;
+        }
+
+        CancellationTokenSource? toCancel = null;
+        lock (_lifecycleLock)
+        {
+            if (_inFlightPollCts is not null && _inFlightPollFilter != desired)
+            {
+                toCancel = _inFlightPollCts;
+            }
+        }
+
+        if (toCancel is not null)
+        {
+            try
+            {
+                toCancel.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }
     }
 
     private void WakeSignalBestEffort()
@@ -255,20 +297,40 @@ public sealed class CloudCommandWorker : IDisposable
                 return new CloudCommandStepResult(CloudCommandStepStatus.Unlinked, IdleUnlinkedDelay);
             }
 
+            var activeFilter = _pollFilterResolver?.Invoke() ?? _pollFilter;
+            using var pollCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            lock (_lifecycleLock)
+            {
+                _inFlightPollCts = pollCts;
+                _inFlightPollFilter = activeFilter;
+            }
+
             CloudRemoteCommand? command;
             try
             {
                 command = await _sync
-                    .PollPendingCommandAsync(baseUrl, link.DesktopToken, _waitSeconds, _pollFilter, cancellationToken)
+                    .PollPendingCommandAsync(baseUrl, link.DesktopToken, _waitSeconds, activeFilter, pollCts.Token)
                     .ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 throw;
             }
+            catch (OperationCanceledException) when (pollCts.IsCancellationRequested)
+            {
+                return new CloudCommandStepResult(CloudCommandStepStatus.NoCommand, TimeSpan.Zero);
+            }
             catch (CloudSyncException ex)
             {
                 return await HandlePollFailureAsync(link, ex, cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                lock (_lifecycleLock)
+                {
+                    if (ReferenceEquals(_inFlightPollCts, pollCts))
+                        _inFlightPollCts = null;
+                }
             }
 
             _consecutiveErrors = 0;
