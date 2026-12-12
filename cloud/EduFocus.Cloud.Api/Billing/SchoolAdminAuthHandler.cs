@@ -30,9 +30,8 @@ public static class SchoolAdminKeyGenerator
         return (raw, hash);
     }
 
-    public static bool TryHash(string? rawKey, out string hashHex)
+    public static bool IsWellFormed(string? rawKey)
     {
-        hashHex = string.Empty;
         if (string.IsNullOrWhiteSpace(rawKey))
         {
             return false;
@@ -45,7 +44,27 @@ public static class SchoolAdminKeyGenerator
             return false;
         }
 
-        hashHex = Hash(trimmed);
+        var secretSpan = trimmed.AsSpan(SchoolAdminAuthenticationDefaults.KeyPrefix.Length);
+        foreach (var ch in secretSpan)
+        {
+            if (!char.IsAsciiLetterOrDigit(ch) && ch is not ('-' or '_'))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    public static bool TryHash(string? rawKey, out string hashHex)
+    {
+        hashHex = string.Empty;
+        if (!IsWellFormed(rawKey))
+        {
+            return false;
+        }
+
+        hashHex = Hash(rawKey!.Trim());
         return true;
     }
 

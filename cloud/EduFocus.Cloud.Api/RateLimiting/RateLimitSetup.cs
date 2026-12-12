@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Threading.RateLimiting;
+using EduFocus.Cloud.Api.Billing;
 using EduFocus.Cloud.Api.Options;
 using EduFocus.Cloud.Contracts.Common;
 using Microsoft.AspNetCore.RateLimiting;
@@ -91,6 +92,12 @@ public static class RateLimitSetup
             if (!string.IsNullOrWhiteSpace(deviceId))
             {
                 return "device:" + deviceId;
+            }
+
+            var schoolId = context.User.FindFirst(SchoolAdminAuthenticationDefaults.SchoolIdClaim)?.Value;
+            if (!string.IsNullOrWhiteSpace(schoolId))
+            {
+                return "school:" + schoolId;
             }
         }
 

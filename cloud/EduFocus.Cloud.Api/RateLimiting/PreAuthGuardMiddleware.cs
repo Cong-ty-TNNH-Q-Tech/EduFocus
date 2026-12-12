@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Threading.RateLimiting;
 using EduFocus.Cloud.Api.Auth;
+using EduFocus.Cloud.Api.Billing;
 using EduFocus.Cloud.Api.Options;
 using EduFocus.Cloud.Contracts.Common;
 
@@ -139,14 +140,21 @@ public sealed class PreAuthGuardMiddleware(RequestDelegate next, PreAuthGuardSta
 
         var ipKey = PreAuthGuardState.ClientIpKey(context);
         var authHeader = context.Request.Headers.Authorization.ToString();
+        var schoolKeyHeader = context.Request.Headers[SchoolAdminAuthenticationDefaults.HeaderName].ToString();
+        var platformKeyHeader = context.Request.Headers[SchoolAdminAuthenticationDefaults.PlatformHeaderName].ToString();
+
+        var hasAnyAuthHeader = !string.IsNullOrWhiteSpace(authHeader)
+            || !string.IsNullOrWhiteSpace(schoolKeyHeader)
+            || !string.IsNullOrWhiteSpace(platformKeyHeader);
+
+        if (hasAnyAuthHeader && state.IsInvalidAuthBlocked(ipKey, out var blockedRetrySeconds))
+        {
+            await WriteRateLimitedAsync(context, blockedRetrySeconds);
+            return;
+        }
+
         if (!string.IsNullOrWhiteSpace(authHeader))
         {
-            if (state.IsInvalidAuthBlocked(ipKey, out var blockedRetrySeconds))
-            {
-                await WriteRateLimitedAsync(context, blockedRetrySeconds);
-                return;
-            }
-
             if (authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
             {
                 var rawToken = authHeader["Bearer ".Length..].Trim();
@@ -165,6 +173,22 @@ public sealed class PreAuthGuardMiddleware(RequestDelegate next, PreAuthGuardSta
                     return;
                 }
             }
+        }
+
+        if (!string.IsNullOrWhiteSpace(schoolKeyHeader)
+            && !SchoolAdminKeyGenerator.IsWellFormed(schoolKeyHeader))
+        {
+            if (state.RecordInvalidAuthAndCheckExceeded(ipKey, out var malformedSchoolRetrySeconds))
+            {
+                await WriteRateLimitedAsync(context, malformedSchoolRetrySeconds);
+                return;
+            }
+
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            await context.Response.WriteAsJsonAsync(
+                new ApiErrorResponse(new ApiError("invalid_school_admin_key", "Khóa quản trị trường học không hợp lệ.")),
+                context.RequestAborted);
+            return;
         }
 
         await next(context);
