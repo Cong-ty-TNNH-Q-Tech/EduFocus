@@ -137,6 +137,11 @@ public sealed class SubscriptionPaywallViewModelTests
         await vm.RedeemSchoolVoucherAsync();
         Assert.Contains("đã hết hạn sử dụng", vm.StatusMessage);
 
+        // Simulate school_suspended error from Cloud API
+        billing.VoucherFailure = new CloudApiException(403, "school_suspended", "Suspended");
+        await vm.RedeemSchoolVoucherAsync();
+        Assert.Contains("hết hạn hoặc tạm ngưng", vm.StatusMessage);
+
         // Simulate successful school voucher redemption
         billing.VoucherFailure = null;
         billing.RedeemResult = new RedeemVoucherResponse(
@@ -205,6 +210,123 @@ public sealed class SubscriptionPaywallViewModelTests
         var unlinkOutcome = await vm.UnlinkWithoutPayingAsync();
         Assert.Equal(UnlinkOutcome.Revoked, unlinkOutcome);
         Assert.Equal(1, pairing.UnlinkCalls);
+    }
+
+    [Fact]
+    public async Task LoadAsync_from_unloaded_null_store_when_already_Trialing_never_fires_premature_Unlocked_event()
+    {
+        var harness = new ScreenHarness();
+        var billing = new FakeBillingService
+        {
+            Status = CreateStatus(
+                harness.State.FamilyId!.Value,
+                "trial_14d",
+                "Dùng thử 14 ngày",
+                SubscriptionStatusCode.Trialing,
+                SubscriptionSourceCode.Trial,
+                entitlements: EntitlementCodes.AllPro),
+        };
+        using var store = new SubscriptionStateStore(billing, harness.State);
+        Assert.Null(store.CurrentStatus);
+
+        using var vm = new SubscriptionPaywallViewModel(
+            billing,
+            store,
+            new FakePairingService(),
+            new FakeFamilyAdminService(),
+            harness.State,
+            harness.Session);
+
+        var unlockedCount = 0;
+        vm.Unlocked += (_, _) => unlockedCount++;
+
+        await vm.LoadAsync();
+
+        Assert.True(vm.IsUnlocked);
+        Assert.False(vm.IsPaywallLocked);
+        Assert.Equal(0, unlockedCount);
+    }
+
+    [Fact]
+    public async Task Background_WSS_push_marshals_all_property_mutations_through_uiDispatcher_and_foreground_polling_auto_unlocks_without_WSS()
+    {
+        var harness = new ScreenHarness();
+        var pushHub = new PushEventHub();
+        var billing = new FakeBillingService
+        {
+            Status = CreateStatus(
+                harness.State.FamilyId!.Value,
+                SubscriptionPlanCodes.ExpiredUnlicensed,
+                "Hết hạn dùng thử",
+                SubscriptionStatusCode.Expired,
+                SubscriptionSourceCode.Trial,
+                entitlements: []),
+        };
+        using var store = new SubscriptionStateStore(billing, harness.State, pushHub);
+
+        var dispatchedCount = 0;
+        var pollGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var vm = new SubscriptionPaywallViewModel(
+            billing,
+            store,
+            new FakePairingService(),
+            new FakeFamilyAdminService(),
+            harness.State,
+            harness.Session,
+            uiDispatcher: action =>
+            {
+                Interlocked.Increment(ref dispatchedCount);
+                action();
+            },
+            delay: (_, ct) => pollGate.Task.WaitAsync(ct));
+
+        var unlockedEvents = 0;
+        vm.Unlocked += (_, _) => unlockedEvents++;
+
+        vm.SetViewForegroundState(true);
+        await vm.LoadAsync();
+        Assert.True(vm.IsPaywallLocked);
+
+        await vm.CreateVietQrCheckoutAsync();
+        Assert.True(vm.HasActiveCheckout);
+
+        // 1. User pays in banking app while WSS is disconnected -> foreground checkout poll auto-unlocks!
+        billing.Status = CreateStatus(
+            harness.State.FamilyId!.Value,
+            SubscriptionPlanCodes.B2CFamilyMonthly,
+            "Gói Tháng",
+            SubscriptionStatusCode.Active,
+            SubscriptionSourceCode.VietQrPayOs,
+            entitlements: EntitlementCodes.AllPro);
+        pollGate.TrySetResult();
+
+        for (var i = 0; i < 30 && !vm.IsUnlocked; i++)
+            await Task.Delay(15);
+
+        Assert.True(vm.IsUnlocked);
+        Assert.False(vm.HasActiveCheckout);
+        Assert.Equal(1, unlockedEvents);
+        Assert.True(Volatile.Read(ref dispatchedCount) >= 1);
+
+        // 2. Background thread WSS push also routes through uiDispatcher
+        var beforePushDispatches = Volatile.Read(ref dispatchedCount);
+        await Task.Run(() =>
+        {
+            var ok = PushNotificationPayloadParser.TryParse(
+                new Dictionary<string, string>
+                {
+                    ["type"] = "subscription_updated",
+                    ["notificationId"] = Guid.NewGuid().ToString("D"),
+                },
+                out var payload);
+            Assert.True(ok);
+            pushHub.Publish(payload!);
+        });
+
+        for (var i = 0; i < 20 && Volatile.Read(ref dispatchedCount) == beforePushDispatches; i++)
+            await Task.Delay(15);
+
+        Assert.True(Volatile.Read(ref dispatchedCount) > beforePushDispatches);
     }
 
     private static FamilySubscriptionStatusDto CreateStatus(
