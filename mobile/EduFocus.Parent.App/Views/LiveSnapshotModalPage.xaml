@@ -1,0 +1,231 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage x:Class="EduFocus.Parent.App.Views.LiveSnapshotModalPage"
+             xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:EduFocus.Parent.Core.Presentation;assembly=EduFocus.Parent.Core"
+             x:DataType="vm:LiveSnapshotViewModel"
+             Title="Xem nhanh hiện tại"
+             Shell.TabBarIsVisible="False"
+             Shell.NavBarIsVisible="False"
+             SafeAreaEdges="Container">
+    <ScrollView>
+        <VerticalStackLayout Padding="20,16,20,28" Spacing="16" MaximumWidthRequest="680">
+
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                <Button Text="← Đóng &amp; hủy RAM"
+                        Clicked="OnCloseClicked"
+                        Style="{StaticResource GhostButton}"
+                        AutomationId="CloseLiveSnapshotButton"
+                        SemanticProperties.Description="Đóng trình xem và xóa ngay ảnh khỏi bộ nhớ RAM" />
+                <Border Grid.Column="2"
+                        Style="{StaticResource PillBorder}"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource PrimarySoft}, Dark={StaticResource PrimarySoftDark}}"
+                        VerticalOptions="Center">
+                    <Label Text="FLAG_SECURE · E2EE"
+                           Style="{StaticResource PillLabel}"
+                           TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark=#5EEAD4}" />
+                </Border>
+            </Grid>
+
+            <!-- Hero Header -->
+            <Border Style="{StaticResource HeroBorder}">
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="XEM NHANH MÃ HÓA ĐẦU-CUỐI (ZERO-KNOWLEDGE)"
+                           FontSize="10.5"
+                           FontAttributes="Bold"
+                           CharacterSpacing="1.2"
+                           TextColor="#CCFFFFFF" />
+                    <Label Text="{Binding DesktopDisplayName}"
+                           FontSize="20"
+                           FontAttributes="Bold"
+                           TextColor="White"
+                           SemanticProperties.HeadingLevel="Level1" />
+                    <Label Text="{Binding KeyFingerprintText}"
+                           FontSize="11.5"
+                           TextColor="#E6FFFFFF" />
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- Mode Selector -->
+            <Border Style="{StaticResource CardBorder}">
+                <VerticalStackLayout Spacing="12">
+                    <Label Text="Chế độ xem nhanh" Style="{StaticResource SectionLabel}" />
+                    <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
+                        <Button Text="Cả hai"
+                                Command="{Binding SelectModeBothCommand}"
+                                AutomationId="SnapshotModeBothButton"
+                                Style="{StaticResource SecondaryButton}"
+                                Padding="8,0">
+                            <Button.Triggers>
+                                <DataTrigger TargetType="Button" Binding="{Binding IsModeBoth}" Value="True">
+                                    <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                    <Setter Property="TextColor" Value="White" />
+                                </DataTrigger>
+                            </Button.Triggers>
+                        </Button>
+                        <Button Grid.Column="1"
+                                Text="Màn hình"
+                                Command="{Binding SelectModeScreenCommand}"
+                                AutomationId="SnapshotModeScreenButton"
+                                Style="{StaticResource SecondaryButton}"
+                                Padding="8,0">
+                            <Button.Triggers>
+                                <DataTrigger TargetType="Button" Binding="{Binding IsModeScreen}" Value="True">
+                                    <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                    <Setter Property="TextColor" Value="White" />
+                                </DataTrigger>
+                            </Button.Triggers>
+                        </Button>
+                        <Button Grid.Column="2"
+                                Text="Webcam"
+                                Command="{Binding SelectModeWebcamCommand}"
+                                AutomationId="SnapshotModeWebcamButton"
+                                Style="{StaticResource SecondaryButton}"
+                                Padding="8,0">
+                            <Button.Triggers>
+                                <DataTrigger TargetType="Button" Binding="{Binding IsModeWebcam}" Value="True">
+                                    <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                    <Setter Property="TextColor" Value="White" />
+                                </DataTrigger>
+                            </Button.Triggers>
+                        </Button>
+                    </Grid>
+
+                    <Button Text="{Binding CaptureButtonText}"
+                            Command="{Binding CaptureNowCommand}"
+                            IsEnabled="{Binding CanCapture}"
+                            Style="{StaticResource PrimaryButton}"
+                            AutomationId="TriggerLiveSnapshotButton"
+                            SemanticProperties.Description="Xác thực sinh trắc học và yêu cầu ảnh chụp nhanh mã hóa đầu-cuối" />
+
+                    <ActivityIndicator IsRunning="{Binding IsCapturing}"
+                                       IsVisible="{Binding IsCapturing}"
+                                       HorizontalOptions="Center" />
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- Error Banner -->
+            <Border IsVisible="{Binding HasError}"
+                    Style="{StaticResource CardBorder}"
+                    Padding="14"
+                    StrokeThickness="0"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource DangerSoft}, Dark={StaticResource DangerSoftDark}}">
+                <VerticalStackLayout Spacing="10">
+                    <Label Text="{Binding ErrorMessage}"
+                           FontSize="12.5"
+                           LineHeight="1.35"
+                           TextColor="{AppThemeBinding Light=#991B1B, Dark=#FECACA}" />
+                    <Button Text="Mở Gói Bản quyền / Mã Nhà trường"
+                            IsVisible="{Binding IsPaywallRequired}"
+                            Command="{Binding OpenPaywallCommand}"
+                            Style="{StaticResource PrimaryButton}"
+                            AutomationId="SnapshotOpenPaywallButton"
+                            HorizontalOptions="Start"
+                            HeightRequest="40"
+                            Padding="14,0" />
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- Status / Info Banner -->
+            <Border IsVisible="{Binding HasStatus}"
+                    Style="{StaticResource SoftCardBorder}"
+                    Padding="13,11">
+                <Label Text="{Binding StatusMessage}"
+                       Style="{StaticResource BodyLabel}"
+                       FontSize="12.5"
+                       LineHeight="1.35" />
+            </Border>
+
+            <!-- Ephemeral 120s Auto-Purge Viewer (NO Save/Share/Download buttons, RAM only) -->
+            <Border IsVisible="{Binding HasActiveSnapshot}"
+                    Style="{StaticResource CardBorder}"
+                    AutomationId="EphemeralSnapshotViewerCard">
+                <VerticalStackLayout Spacing="14">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                        <VerticalStackLayout Spacing="3">
+                            <Label Text="{Binding ViewerCountdownText}"
+                                   FontSize="13"
+                                   FontAttributes="Bold"
+                                   TextColor="{AppThemeBinding Light={StaticResource Amber}, Dark=#FCD34D}" />
+                            <Label Text="{Binding CapturedAtText}"
+                                   Style="{StaticResource CaptionLabel}" />
+                        </VerticalStackLayout>
+                        <Button Grid.Column="1"
+                                Text="Hủy ngay"
+                                Command="{Binding PurgeSnapshotCommand}"
+                                Style="{StaticResource SecondaryButton}"
+                                AutomationId="PurgeSnapshotNowButton"
+                                HeightRequest="36"
+                                Padding="12,0"
+                                VerticalOptions="Start" />
+                    </Grid>
+
+                    <ProgressBar Progress="{Binding ViewerCountdownProgress}"
+                                 ProgressColor="{AppThemeBinding Light={StaticResource Amber}, Dark=#FCD34D}"
+                                 HeightRequest="6" />
+
+                    <!-- Screen Snapshot RAM Surface (Pinch-to-Zoom enabled) -->
+                    <VerticalStackLayout IsVisible="{Binding HasScreenImage}" Spacing="8">
+                        <Label Text="{Binding ScreenResolutionText}"
+                               Style="{StaticResource SectionLabel}" />
+                        <Border StrokeShape="RoundRectangle 12"
+                                StrokeThickness="1"
+                                Stroke="{AppThemeBinding Light={StaticResource BorderLight}, Dark={StaticResource BorderDark}}"
+                                BackgroundColor="Black"
+                                Padding="0"
+                                InputTransparent="False">
+                            <Grid ClipToBounds="True" MinimumHeightRequest="210">
+                                <Image x:Name="ScreenSnapshotImage"
+                                       Aspect="AspectFit"
+                                       AutomationId="ScreenSnapshotRamImage"
+                                       SemanticProperties.Description="Ảnh xem nhanh màn hình học tập giải mã trong RAM">
+                                    <Image.GestureRecognizers>
+                                        <PinchGestureRecognizer PinchUpdated="OnImagePinchUpdated" />
+                                        <TapGestureRecognizer NumberOfTapsRequired="2" Tapped="OnImageDoubleTapped" />
+                                    </Image.GestureRecognizers>
+                                </Image>
+                            </Grid>
+                        </Border>
+                    </VerticalStackLayout>
+
+                    <!-- Webcam Snapshot RAM Surface (Pinch-to-Zoom enabled) -->
+                    <VerticalStackLayout IsVisible="{Binding HasWebcamImage}" Spacing="8">
+                        <Label Text="{Binding WebcamResolutionText}"
+                               Style="{StaticResource SectionLabel}" />
+                        <Border StrokeShape="RoundRectangle 12"
+                                StrokeThickness="1"
+                                Stroke="{AppThemeBinding Light={StaticResource BorderLight}, Dark={StaticResource BorderDark}}"
+                                BackgroundColor="Black"
+                                Padding="0">
+                            <Grid ClipToBounds="True" MinimumHeightRequest="180">
+                                <Image x:Name="WebcamSnapshotImage"
+                                       Aspect="AspectFit"
+                                       AutomationId="WebcamSnapshotRamImage"
+                                       SemanticProperties.Description="Ảnh xem nhanh webcam giải mã trong RAM">
+                                    <Image.GestureRecognizers>
+                                        <PinchGestureRecognizer PinchUpdated="OnImagePinchUpdated" />
+                                        <TapGestureRecognizer NumberOfTapsRequired="2" Tapped="OnImageDoubleTapped" />
+                                    </Image.GestureRecognizers>
+                                </Image>
+                            </Grid>
+                        </Border>
+                    </VerticalStackLayout>
+
+                    <!-- Graceful Zoom/Meet busy or disabled webcam notice -->
+                    <Border IsVisible="{Binding HasWebcamFallbackNotice}"
+                            Style="{StaticResource SoftCardBorder}"
+                            Padding="12,10"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource AmberSoft}, Dark={StaticResource AmberSoftDark}}">
+                        <Label Text="{Binding WebcamFallbackNotice}"
+                               FontSize="12.5"
+                               TextColor="{AppThemeBinding Light=#92400E, Dark=#FDE68A}" />
+                    </Border>
+
+                    <Label Text="Bảo vệ quyền riêng tư: Cửa sổ này bật FLAG_SECURE chặn chụp/quay màn hình, không có nút lưu hay chia sẻ, và toàn bộ byte ảnh sẽ bị ghi đè 0 ngay khi đóng hoặc chuyển ứng dụng."
+                           Style="{StaticResource CaptionLabel}" />
+                </VerticalStackLayout>
+            </Border>
+
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

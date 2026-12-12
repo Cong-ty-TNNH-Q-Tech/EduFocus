@@ -4,6 +4,7 @@ using EduFocus.Parent.Core;
 using EduFocus.Parent.Core.Billing;
 using EduFocus.Parent.Core.Pairing;
 using EduFocus.Parent.Core.Presentation;
+using EduFocus.Parent.Core.Snapshots;
 
 namespace EduFocus.Parent.App;
 
@@ -20,6 +21,7 @@ public partial class AppShell : Shell
         Routing.RegisterRoute("privacy", typeof(Views.PrivacyPage));
         Routing.RegisterRoute("session-report", typeof(Views.SessionReportPage));
         Routing.RegisterRoute("paywall", typeof(Views.SubscriptionPaywallPage));
+        Routing.RegisterRoute("live-snapshot", typeof(Views.LiveSnapshotModalPage));
     }
 
     internal void Cleanup()
@@ -95,6 +97,7 @@ public partial class AppShell : Shell
             else
             {
                 _ = ServiceHelper.GetService<PushCoordinator>().SyncEndpointAsync();
+                _ = ServiceHelper.GetService<ILiveSnapshotService>().EnsureDeviceSnapshotKeyRegisteredAsync();
 
                 var subscriptionStore = ServiceHelper.GetService<SubscriptionStateStore>();
                 try
@@ -200,6 +203,8 @@ public partial class AppShell : Shell
 
             try
             {
+                ServiceHelper.GetService<LiveSnapshotViewModel>().PurgeNow(showPurgedNotice: false);
+                _ = ServiceHelper.GetService<ISnapshotKeyStore>().ClearAsync();
                 ServiceHelper.GetService<SubscriptionStateStore>().Clear();
                 ServiceHelper.GetService<PushCoordinator>().OnUnlinked();
                 await GoToAsync("//welcome", animate: false);

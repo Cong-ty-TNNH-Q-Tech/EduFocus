@@ -9,6 +9,7 @@ using EduFocus.Parent.Core.Presentation;
 using EduFocus.Parent.Core.Push;
 using EduFocus.Parent.Core.Services;
 using EduFocus.Parent.Core.Settings;
+using EduFocus.Parent.Core.Snapshots;
 using ZXing.Net.Maui.Controls;
 
 namespace EduFocus.Parent.App;
@@ -52,6 +53,17 @@ public static class MauiProgram
             sp.GetRequiredService<PushEventHub>()));
         builder.Services.AddSingleton<SubscriptionPaywallViewModel>();
         builder.Services.AddSingleton<SettingsViewModel>();
+        builder.Services.AddSingleton<ISnapshotKeyStore, Platforms.Android.AndroidSnapshotKeyStore>();
+        builder.Services.AddSingleton<ILiveSnapshotAuthService, AndroidLiveSnapshotAuthService>();
+        builder.Services.AddSingleton<ILiveSnapshotService>(sp => new LiveSnapshotService(
+            sp.GetRequiredService<ICloudApiClient>(),
+            sp.GetRequiredService<ISnapshotKeyStore>(),
+            sp.GetRequiredService<ILiveSnapshotAuthService>(),
+            sp.GetRequiredService<SubscriptionStateStore>(),
+            sp.GetRequiredService<AppState>(),
+            sp.GetRequiredService<SessionExpiryService>(),
+            sp.GetRequiredService<PushEventHub>()));
+        builder.Services.AddSingleton<LiveSnapshotViewModel>();
         builder.Services.AddSingleton<IParentDataService, ParentDataService>();
         builder.Services.AddSingleton<IFamilyAdminService, FamilyAdminService>();
         builder.Services.AddSingleton<IRemoteProtectionAuthService, AndroidRemoteProtectionAuthService>();

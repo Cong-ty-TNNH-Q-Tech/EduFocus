@@ -260,6 +260,13 @@
                                 </DataTrigger>
                             </Button.Triggers>
                         </Button>
+
+                        <Button Text="Xem nhanh hiện tại (E2EE)"
+                                Command="{Binding OpenLiveSnapshotCommand}"
+                                IsEnabled="{Binding CanOpenLiveSnapshot}"
+                                Style="{StaticResource SecondaryButton}"
+                                AutomationId="OpenLiveSnapshotButton"
+                                SemanticProperties.Description="Mở trình xem nhanh màn hình và webcam mã hóa đầu-cuối tự hủy" />
                     </VerticalStackLayout>
                 </Border>
 
