@@ -132,6 +132,83 @@ public sealed class ServiceCloudIntegrationTests
     }
 
     [Fact]
+    public void InteractiveUiSessionDetector_detects_held_app_instance_mutex()
+    {
+        var mutexName = $"EduFocus_Test_UiMutex_{Guid.NewGuid():N}";
+        InteractiveUiSessionDetector.IsAppInstanceMutexHeld(mutexName).Should().BeFalse();
+
+        using (var held = new Mutex(initiallyOwned: true, mutexName, out var createdNew))
+        {
+            createdNew.Should().BeTrue();
+            InteractiveUiSessionDetector.IsAppInstanceMutexHeld(mutexName).Should().BeTrue();
+            held.ReleaseMutex();
+        }
+    }
+
+    [Fact]
+    public async Task Headless_service_immediately_rejects_snapshot_when_ui_closed_and_switches_to_protection_only_when_ui_opens()
+    {
+        await using var temp = new TempDatabase();
+        var isUiRunning = false;
+        await using var harness = await HeadlessServiceCloudHarness.CreateAsync(
+            temp,
+            seedLinked: true,
+            pollFilterResolver: () => isUiRunning
+                ? CloudCommandPollFilter.ProtectionOnly
+                : CloudCommandPollFilter.All);
+
+        await harness.Runtime.StartAsync();
+
+        // 1. UI is closed -> Service polls All and immediately rejects capture_snapshot (< 1s) instead of timing out at 60s.
+        var closedSnapshotId = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        harness.SyncPort.EnqueueCommand(new CloudRemoteCommand(
+            closedSnapshotId,
+            DesktopDeviceId,
+            MobileDeviceId,
+            CloudRemoteCommandKind.CaptureSnapshot,
+            now,
+            now.AddSeconds(60),
+            now));
+
+        var snapshotResult = await harness.SyncPort.WaitForCommandResultAsync(closedSnapshotId, TimeSpan.FromSeconds(5));
+        snapshotResult.Status.Should().Be(CloudRemoteCommandOutcome.Failed);
+        snapshotResult.Code.Should().Be("snapshot_unsupported");
+
+        // 2. Interactive UI launches and connects to Service over Named Pipe -> Service immediately switches to ProtectionOnly.
+        isUiRunning = true;
+        var client = harness.CreateClient();
+        _ = await client.GetServiceInfoAsync();
+
+        var uiSnapshotId = Guid.NewGuid();
+        var enableId = Guid.NewGuid();
+        var secondNow = DateTimeOffset.UtcNow;
+        harness.SyncPort.EnqueueCommand(new CloudRemoteCommand(
+            uiSnapshotId,
+            DesktopDeviceId,
+            MobileDeviceId,
+            CloudRemoteCommandKind.CaptureSnapshot,
+            secondNow,
+            secondNow.AddSeconds(60),
+            secondNow));
+        harness.SyncPort.EnqueueCommand(new CloudRemoteCommand(
+            enableId,
+            DesktopDeviceId,
+            MobileDeviceId,
+            CloudRemoteCommandKind.EnableProtection,
+            secondNow,
+            secondNow.AddMinutes(5),
+            secondNow));
+
+        var enableResult = await harness.SyncPort.WaitForCommandResultAsync(enableId, TimeSpan.FromSeconds(5));
+        enableResult.Status.Should().Be(CloudRemoteCommandOutcome.Succeeded);
+        harness.SyncPort.HasReportedResult(uiSnapshotId).Should().BeFalse(
+            "when the interactive UI is running, Service must poll ProtectionOnly and leave capture_snapshot for EduFocus.exe");
+
+        await harness.Runtime.StopAsync();
+    }
+
+    [Fact]
     public async Task WakeCloud_pipe_command_wakes_service_immediately_after_pairing_completes()
     {
         await using var temp = new TempDatabase();
@@ -204,7 +281,10 @@ public sealed class ServiceCloudIntegrationTests
         public ServiceRuntime Runtime { get; }
         public string PipeName { get; }
 
-        public static async Task<HeadlessServiceCloudHarness> CreateAsync(TempDatabase temp, bool seedLinked)
+        public static async Task<HeadlessServiceCloudHarness> CreateAsync(
+            TempDatabase temp,
+            bool seedLinked,
+            Func<CloudCommandPollFilter>? pollFilterResolver = null)
         {
             var logger = new RecordingLogger();
             var initializer = temp.CreateInitializer(logger);
@@ -318,7 +398,9 @@ public sealed class ServiceCloudIntegrationTests
                     var (health, reason) = ServiceRuntimeStatus.EvaluateOperation(result);
                     status.UpdateHealth(health, reason);
                     status.RecordRemoteCommand(commandId, enabled, timeProvider.GetUtcNow());
-                });
+                },
+                pollFilter: CloudCommandPollFilter.ProtectionOnly,
+                pollFilterResolver: pollFilterResolver);
 
             var cloudCoordinator = new ServiceCloudCoordinator(
                 syncWorker,
@@ -339,7 +421,8 @@ public sealed class ServiceCloudIntegrationTests
                 status,
                 timeProvider,
                 logger,
-                wakeCloud: cloudCoordinator.Wake);
+                wakeCloud: cloudCoordinator.Wake,
+                onClientActivity: commandWorker.RefreshPollFilterIfChanged);
             var server = new ServiceControlServer(
                 new ServiceControlServerOptions
                 {
@@ -472,17 +555,25 @@ public sealed class ServiceCloudIntegrationTests
 
     private sealed class InMemoryCloudSyncPort : ICloudSyncPort
     {
-        private readonly ConcurrentQueue<CloudRemoteCommand> _commands = new();
+        private readonly object _queueLock = new();
+        private readonly List<CloudRemoteCommand> _commands = [];
         private readonly SemaphoreSlim _commandSignal = new(0, int.MaxValue);
         private readonly ConcurrentDictionary<Guid, TaskCompletionSource<CloudRemoteCommandResult>> _results = new();
+        private readonly ConcurrentDictionary<Guid, byte> _reportedIds = new();
         private readonly ConcurrentQueue<CloudSyncEvent> _events = new();
         private readonly SemaphoreSlim _eventSignal = new(0, int.MaxValue);
 
         public void EnqueueCommand(CloudRemoteCommand command)
         {
-            _commands.Enqueue(command);
+            lock (_queueLock)
+            {
+                _commands.Add(command);
+            }
+
             _commandSignal.Release();
         }
+
+        public bool HasReportedResult(Guid commandId) => _reportedIds.ContainsKey(commandId);
 
         public async Task<CloudRemoteCommandResult> WaitForCommandResultAsync(Guid commandId, TimeSpan timeout)
         {
@@ -507,20 +598,54 @@ public sealed class ServiceCloudIntegrationTests
             }
         }
 
+        public Task<CloudRemoteCommand?> PollPendingCommandAsync(
+            Uri cloudBaseUrl,
+            string desktopToken,
+            int waitSeconds,
+            CancellationToken cancellationToken = default) =>
+            PollPendingCommandAsync(cloudBaseUrl, desktopToken, waitSeconds, CloudCommandPollFilter.All, cancellationToken);
+
         public async Task<CloudRemoteCommand?> PollPendingCommandAsync(
             Uri cloudBaseUrl,
             string desktopToken,
             int waitSeconds,
+            CloudCommandPollFilter filter,
             CancellationToken cancellationToken = default)
         {
-            if (_commands.TryDequeue(out var ready))
+            if (TryDequeueMatching(filter, out var ready))
                 return ready;
 
             var wait = TimeSpan.FromMilliseconds(Math.Max(50, waitSeconds * 150));
-            if (await _commandSignal.WaitAsync(wait, cancellationToken) && _commands.TryDequeue(out var next))
+            if (await _commandSignal.WaitAsync(wait, cancellationToken) && TryDequeueMatching(filter, out var next))
                 return next;
 
             return null;
+        }
+
+        private bool TryDequeueMatching(CloudCommandPollFilter filter, out CloudRemoteCommand? command)
+        {
+            lock (_queueLock)
+            {
+                for (var i = 0; i < _commands.Count; i++)
+                {
+                    var candidate = _commands[i];
+                    var matches = filter switch
+                    {
+                        CloudCommandPollFilter.ProtectionOnly => candidate.Kind != CloudRemoteCommandKind.CaptureSnapshot,
+                        CloudCommandPollFilter.SnapshotOnly => candidate.Kind == CloudRemoteCommandKind.CaptureSnapshot,
+                        _ => true,
+                    };
+                    if (!matches)
+                        continue;
+
+                    _commands.RemoveAt(i);
+                    command = candidate;
+                    return true;
+                }
+            }
+
+            command = null;
+            return false;
         }
 
         public Task ReportCommandResultAsync(
@@ -530,6 +655,7 @@ public sealed class ServiceCloudIntegrationTests
             CloudRemoteCommandResult result,
             CancellationToken cancellationToken = default)
         {
+            _reportedIds.TryAdd(commandId, 1);
             var tcs = _results.GetOrAdd(
                 commandId,
                 _ => new TaskCompletionSource<CloudRemoteCommandResult>(TaskCreationOptions.RunContinuationsAsynchronously));
