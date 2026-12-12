@@ -253,6 +253,39 @@
                             </Grid>
                         </Border>
 
+                        <!-- Mandatory student transparency banner for E2EE live snapshots (#192) -->
+                        <Border Background="{StaticResource WarningSoftBrush}"
+                                BorderBrush="{StaticResource WarningBrush}"
+                                BorderThickness="1"
+                                CornerRadius="14"
+                                Padding="16,12"
+                                Margin="0,0,0,14"
+                                AutomationProperties.AutomationId="SnapshotTransparencyBanner"
+                                AutomationProperties.Name="Thông báo minh bạch xem nhanh từ xa"
+                                Visibility="{Binding Protection.HasSnapshotNotice, Converter={StaticResource BoolToVisibility}}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0"
+                                           Text="{Binding Protection.SnapshotNoticeText}"
+                                           FontSize="13.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{StaticResource TextPrimaryBrush}"
+                                           VerticalAlignment="Center"
+                                           TextWrapping="Wrap" />
+                                <Button Grid.Column="1"
+                                        Content="Đã biết"
+                                        Style="{StaticResource SecondaryButton}"
+                                        Padding="12,5"
+                                        Margin="12,0,0,0"
+                                        AutomationProperties.AutomationId="DismissSnapshotNoticeButton"
+                                        AutomationProperties.Name="Đã biết thông báo xem nhanh từ xa"
+                                        Command="{Binding Protection.DismissSnapshotNoticeCommand}" />
+                            </Grid>
+                        </Border>
+
                         <!-- Non-judgmental student eye-fatigue / break prompt (#184) -->
                         <Border Background="{StaticResource PrimarySoftBrush}"
                                 BorderBrush="{StaticResource PrimaryBrush}"
@@ -1009,6 +1042,26 @@
                                                    FontSize="12" FontWeight="SemiBold"
                                                    Foreground="{StaticResource SuccessBrush}"
                                                    VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Background="{StaticResource SurfaceAltBrush}"
+                                        BorderBrush="{StaticResource BorderBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="12"
+                                        Padding="14,10"
+                                        Margin="0,12,0,0"
+                                        AutomationProperties.AutomationId="StudentSnapshotTransparencyCard"
+                                        AutomationProperties.Name="Trạng thái minh bạch xem nhanh từ xa">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Dashboard.SnapshotPrivacySummaryText}"
+                                                   FontSize="12.5"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{StaticResource TextPrimaryBrush}"
+                                                   TextWrapping="Wrap" />
+                                        <TextBlock Text="{Binding Dashboard.TodaySnapshotAccessText}"
+                                                   Style="{StaticResource CaptionText}"
+                                                   Margin="0,4,0,0"
+                                                   TextWrapping="Wrap" />
                                     </StackPanel>
                                 </Border>
                             </StackPanel>

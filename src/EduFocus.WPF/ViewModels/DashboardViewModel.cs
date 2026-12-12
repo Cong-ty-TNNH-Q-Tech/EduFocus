@@ -1,6 +1,7 @@
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using EduFocus.Domain.Enums;
 using EduFocus.Domain.Reports;
 using EduFocus.Ports.Inbound;
 using EduFocus.Ports.Outbound.Persistence;
@@ -21,12 +22,16 @@ public sealed partial class DashboardViewModel : ObservableObject
     private readonly TimeProvider _timeProvider;
     private readonly IParentModeUseCase? _parentMode;
     private readonly ICloudLinkRepository? _cloudLinks;
+    private readonly IAuditLogRepository? _auditLogs;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     private bool _loaded;
 
     [ObservableProperty] private bool _isLoading = true;
     [ObservableProperty] private bool _isCloudRelayActive;
+    [ObservableProperty] private bool _hasLiveSnapshotConsent;
+    [ObservableProperty] private string _snapshotPrivacySummaryText = "Xem nhanh từ xa: Đang tắt.";
+    [ObservableProperty] private string _todaySnapshotAccessText = "Nhật ký xem nhanh hôm nay: Chưa có lượt xem nhanh nào.";
     [ObservableProperty] private bool _hasError;
     [ObservableProperty] private string _errorMessage = string.Empty;
     [ObservableProperty] private bool _hasSessions;
@@ -52,13 +57,15 @@ public sealed partial class DashboardViewModel : ObservableObject
         IAppLogger logger,
         TimeProvider timeProvider,
         IParentModeUseCase? parentMode = null,
-        ICloudLinkRepository? cloudLinks = null)
+        ICloudLinkRepository? cloudLinks = null,
+        IAuditLogRepository? auditLogs = null)
     {
         _dashboard = dashboard ?? throw new ArgumentNullException(nameof(dashboard));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
         _parentMode = parentMode;
         _cloudLinks = cloudLinks;
+        _auditLogs = auditLogs;
     }
 
     public string EmptyStateText =>
@@ -130,6 +137,19 @@ public sealed partial class DashboardViewModel : ObservableObject
                 {
                     var link = await _cloudLinks.GetAsync(cancellationToken);
                     IsCloudRelayActive = link?.IsEnabled == true;
+                    var screenOn = link?.HasScreenSnapshotConsent == true;
+                    var webcamOn = link?.HasWebcamSnapshotConsent == true;
+                    HasLiveSnapshotConsent = screenOn || webcamOn;
+                    SnapshotPrivacySummaryText = (screenOn, webcamOn) switch
+                    {
+                        (true, true) =>
+                            "Xem nhanh từ xa: Phụ huynh đã bật cho Màn hình & Webcam (chỉ hoạt động khi đang bật Bảo vệ, mã hóa đầu-cuối tự hủy, luôn thông báo minh bạch).",
+                        (true, false) =>
+                            "Xem nhanh từ xa: Phụ huynh đã bật cho Màn hình — Webcam đang tắt (chỉ hoạt động khi đang bật Bảo vệ, mã hóa đầu-cuối tự hủy).",
+                        (false, true) =>
+                            "Xem nhanh từ xa: Phụ huynh đã bật cho Webcam — Màn hình đang tắt (chỉ hoạt động khi đang bật Bảo vệ, mã hóa đầu-cuối tự hủy).",
+                        _ => "Xem nhanh từ xa: Đang tắt.",
+                    };
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
@@ -140,6 +160,42 @@ public sealed partial class DashboardViewModel : ObservableObject
                     _logger.Warning(
                         LogCategories.Cloud,
                         $"Could not read cloud link state for dashboard privacy copy ({ex.GetType().Name}).");
+                }
+            }
+
+            if (_auditLogs is not null)
+            {
+                try
+                {
+                    var localNow = _timeProvider.GetLocalNow();
+                    var localMidnight = new DateTime(localNow.Year, localNow.Month, localNow.Day, 0, 0, 0, DateTimeKind.Unspecified);
+                    var startOfDayUtc = TimeZoneInfo.ConvertTimeToUtc(localMidnight, _timeProvider.LocalTimeZone);
+                    var captures = await _auditLogs.ListByTypeSinceAsync(
+                        AuditEventType.RemoteSnapshotCaptured,
+                        startOfDayUtc,
+                        limit: 50,
+                        cancellationToken);
+                    if (captures.Count == 0)
+                    {
+                        TodaySnapshotAccessText = "Nhật ký xem nhanh hôm nay: Chưa có lượt xem nhanh nào.";
+                    }
+                    else
+                    {
+                        var latestUtc = DateTime.SpecifyKind(captures[^1].CreatedAtUtc, DateTimeKind.Utc);
+                        var latestLocal = TimeZoneInfo.ConvertTimeFromUtc(latestUtc, _timeProvider.LocalTimeZone);
+                        TodaySnapshotAccessText =
+                            $"Nhật ký xem nhanh hôm nay: {captures.Count} lượt (gần nhất lúc {latestLocal:HH:mm}).";
+                    }
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    _logger.Warning(
+                        LogCategories.UI,
+                        $"Could not read today's snapshot transparency audit count ({ex.GetType().Name}).");
                 }
             }
 

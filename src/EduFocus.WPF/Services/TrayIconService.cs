@@ -121,6 +121,32 @@ public sealed class TrayIconService : IDisposable
         }
     }
 
+    public void NotifyRemoteSnapshotCaptured(string message)
+    {
+        var dispatcher = System.Windows.Application.Current?.Dispatcher;
+        if (dispatcher is not null && !dispatcher.CheckAccess())
+        {
+            _ = dispatcher.InvokeAsync(() => NotifyRemoteSnapshotCaptured(message));
+            return;
+        }
+
+        if (_icon is null || string.IsNullOrWhiteSpace(message))
+            return;
+
+        try
+        {
+            _icon.ShowBalloonTip(
+                6000,
+                "EduFocus — Minh bạch quyền riêng tư",
+                message,
+                ToolTipIcon.Info);
+        }
+        catch (Exception ex)
+        {
+            _logger.Error(LogCategories.UI, "Could not show the remote snapshot transparency notification.", ex);
+        }
+    }
+
     public void Dispose()
     {
         _protection.TrayStateChanged -= OnTrayStateChanged;

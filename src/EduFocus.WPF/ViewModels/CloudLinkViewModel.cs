@@ -67,6 +67,9 @@ public sealed partial class CloudLinkViewModel : ObservableObject
     [ObservableProperty] private string _lastErrorText = string.Empty;
 
     [ObservableProperty] private bool _activitySharingConsent;
+    [ObservableProperty] private bool _screenSnapshotConsent;
+    [ObservableProperty] private bool _webcamSnapshotConsent;
+    [ObservableProperty] private IReadOnlyList<TrustedSnapshotDeviceDto> _trustedSnapshotDevices = [];
 
     [ObservableProperty] private bool _showUnlinkConfirm;
     [ObservableProperty] private bool _deleteCloudData;
@@ -124,6 +127,32 @@ public sealed partial class CloudLinkViewModel : ObservableObject
 
     public bool CanToggleActivitySharing => IsLinked && ConsentAccepted && !IsBusy;
 
+    public bool CanToggleSnapshotConsent => IsLinked && ConsentAccepted && !IsBusy;
+
+    public bool HasTrustedSnapshotDevices => TrustedSnapshotDevices.Count > 0;
+
+    public bool HasSnapshotKeyConflict => TrustedSnapshotDevices.Any(d => d.HasRemoteKeyConflict);
+
+    public string ScreenSnapshotButtonText => ScreenSnapshotConsent
+        ? "Tắt xem nhanh Màn hình"
+        : "Bật xem nhanh Màn hình";
+
+    public string WebcamSnapshotButtonText => WebcamSnapshotConsent
+        ? "Tắt xem nhanh Webcam"
+        : "Bật xem nhanh Webcam";
+
+    public string SnapshotConsentStatusText => (ScreenSnapshotConsent, WebcamSnapshotConsent) switch
+    {
+        (true, true) =>
+            "Đang cấp quyền xem nhanh Màn hình & Webcam (chỉ khi đang bật Bảo vệ · mã hóa đầu-cuối tự hủy · luôn báo minh bạch cho học sinh).",
+        (true, false) =>
+            "Đang cấp quyền xem nhanh Màn hình · Webcam đang tắt (chỉ khi đang bật Bảo vệ · mã hóa đầu-cuối tự hủy).",
+        (false, true) =>
+            "Đang cấp quyền xem nhanh Webcam · Màn hình đang tắt (chỉ khi đang bật Bảo vệ · mã hóa đầu-cuối tự hủy).",
+        _ =>
+            "Đang tắt xem nhanh màn hình và webcam từ xa.",
+    };
+
     public bool CanRefreshLicense => IsLinked && !IsBusy && _licenseEntitlements is not null;
 
     public bool HasLicenseSchoolName => LicenseSchoolNameText.Length > 0;
@@ -162,6 +191,24 @@ public sealed partial class CloudLinkViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(ActivitySharingStatusText));
         OnPropertyChanged(nameof(ActivitySharingButtonText));
+    }
+
+    partial void OnScreenSnapshotConsentChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ScreenSnapshotButtonText));
+        OnPropertyChanged(nameof(SnapshotConsentStatusText));
+    }
+
+    partial void OnWebcamSnapshotConsentChanged(bool value)
+    {
+        OnPropertyChanged(nameof(WebcamSnapshotButtonText));
+        OnPropertyChanged(nameof(SnapshotConsentStatusText));
+    }
+
+    partial void OnTrustedSnapshotDevicesChanged(IReadOnlyList<TrustedSnapshotDeviceDto> value)
+    {
+        OnPropertyChanged(nameof(HasTrustedSnapshotDevices));
+        OnPropertyChanged(nameof(HasSnapshotKeyConflict));
     }
 
     partial void OnIsCloudEnabledChanged(bool value) => NotifyStateChanged();
@@ -302,6 +349,86 @@ public sealed partial class CloudLinkViewModel : ObservableObject
         {
             _logger.Error(LogCategories.Cloud, "Changing cloud activity sharing failed.", ex);
             SetStatus("Không thể thay đổi chia sẻ hoạt động lúc này. Vui lòng thử lại.", true);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private Task ToggleScreenSnapshotConsentAsync() =>
+        UpdateSnapshotConsentAsync(!ScreenSnapshotConsent, WebcamSnapshotConsent);
+
+    [RelayCommand]
+    private Task ToggleWebcamSnapshotConsentAsync() =>
+        UpdateSnapshotConsentAsync(ScreenSnapshotConsent, !WebcamSnapshotConsent);
+
+    private async Task UpdateSnapshotConsentAsync(bool screenEnabled, bool webcamEnabled)
+    {
+        if (IsBusy || !IsLinked)
+            return;
+
+        var generation = ++_operationGeneration;
+        IsBusy = true;
+
+        try
+        {
+            await _links.SetSnapshotConsentAsync(screenEnabled, webcamEnabled).ConfigureAwait(true);
+            if (generation != _operationGeneration)
+                return;
+
+            ScreenSnapshotConsent = screenEnabled;
+            WebcamSnapshotConsent = webcamEnabled;
+            SetStatus(
+                (screenEnabled || webcamEnabled)
+                    ? "Đã cập nhật quyền Xem nhanh E2EE. Chỉ hoạt động trong khung giờ đang bật Bảo vệ và luôn thông báo minh bạch cho học sinh."
+                    : "Đã tắt toàn bộ quyền Xem nhanh màn hình và webcam từ xa.",
+                false);
+            await RefreshCoreAsync(showBusy: false, expectedGeneration: generation).ConfigureAwait(true);
+        }
+        catch (ParentAuthorizationException)
+        {
+            SetStatus(SessionExpiredMessage, true);
+        }
+        catch (Exception ex)
+        {
+            _logger.Error(LogCategories.Cloud, "Changing remote live snapshot consent failed.", ex);
+            SetStatus("Không thể thay đổi quyền Xem nhanh lúc này. Vui lòng thử lại.", true);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task ApproveTrustedDeviceKeyAsync(Guid deviceId)
+    {
+        if (IsBusy || !IsLinked || deviceId == Guid.Empty)
+            return;
+
+        var generation = ++_operationGeneration;
+        IsBusy = true;
+        SetStatus("Đang phê duyệt khóa mã hóa X25519 mới cho điện thoại...", false);
+
+        try
+        {
+            await _links.ApproveTrustedSnapshotKeyAsync(deviceId).ConfigureAwait(true);
+            if (generation != _operationGeneration)
+                return;
+
+            SetStatus("Đã phê duyệt và ghim khóa mã hóa đầu-cuối mới cho thiết bị điện thoại.", false);
+            await RefreshCoreAsync(showBusy: false, expectedGeneration: generation).ConfigureAwait(true);
+        }
+        catch (ParentAuthorizationException)
+        {
+            SetStatus(SessionExpiredMessage, true);
+        }
+        catch (Exception ex)
+        {
+            _logger.Error(LogCategories.Cloud, "Approving rotated snapshot public key failed.", ex);
+            SetStatus($"Không thể phê duyệt khóa mã hóa: {ex.Message}", true);
         }
         finally
         {
@@ -604,6 +731,9 @@ public sealed partial class CloudLinkViewModel : ObservableObject
         IsCloudEnabled = snapshot.IsEnabled;
         IsLinked = snapshot.IsLinked;
         ActivitySharingConsent = snapshot.HasActivitySharingConsent;
+        ScreenSnapshotConsent = snapshot.HasScreenSnapshotConsent;
+        WebcamSnapshotConsent = snapshot.HasWebcamSnapshotConsent;
+        TrustedSnapshotDevices = snapshot.TrustedSnapshotDevices ?? [];
 
         if (snapshot.HasConsent)
             ConsentAccepted = true;
@@ -765,6 +895,9 @@ public sealed partial class CloudLinkViewModel : ObservableObject
         IsLinked = false;
         IsCloudEnabled = false;
         ActivitySharingConsent = false;
+        ScreenSnapshotConsent = false;
+        WebcamSnapshotConsent = false;
+        TrustedSnapshotDevices = [];
         LinkedDeviceText = "Chưa có điện thoại nào được ghép nối.";
         LinkedSinceText = "Chưa ghép nối.";
         LastSyncText = "Chưa đồng bộ lần nào.";
@@ -791,6 +924,7 @@ public sealed partial class CloudLinkViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowPairingPrompt));
         OnPropertyChanged(nameof(ConnectionStateText));
         OnPropertyChanged(nameof(CanToggleActivitySharing));
+        OnPropertyChanged(nameof(CanToggleSnapshotConsent));
         OnPropertyChanged(nameof(CanRefreshLicense));
     }
 

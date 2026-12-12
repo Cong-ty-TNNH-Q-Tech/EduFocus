@@ -130,6 +130,7 @@ public partial class App : Application
             }
             else
             {
+                Services.GetRequiredService<CloudCommandWorker>().Start();
                 Services.GetRequiredService<ServiceCloudWakeNotifier>().NotifyNewEvent();
             }
 
@@ -316,6 +317,7 @@ public partial class App : Application
         services.AddSingleton<ICloudLinkRepository, SqliteCloudLinkRepository>();
         services.AddSingleton<ICloudOutboxRepository, SqliteCloudOutboxRepository>();
         services.AddSingleton<ICloudExecutedCommandRepository, SqliteCloudExecutedCommandRepository>();
+        services.AddSingleton<ICloudTrustedDeviceRepository, SqliteCloudTrustedDeviceRepository>();
         services.AddSingleton<ILicenseLeaseRepository, SqliteLicenseLeaseRepository>();
         // The optional cloud relay stays inert until the parent enables it;
         // resolving these singletons performs no network access. Per-request
@@ -364,11 +366,11 @@ public partial class App : Application
             {
                 if (serviceManaged)
                     provider.GetService<ServiceCloudWakeNotifier>()?.NotifyNewEvent();
-                else
-                    provider.GetService<CloudCommandWorker>()?.NotifyLinkChanged();
+                provider.GetService<CloudCommandWorker>()?.NotifyLinkChanged();
             },
             provider.GetRequiredService<ILicenseLeaseRepository>(),
-            provider.GetRequiredService<ILicenseEntitlementUseCase>()));
+            provider.GetRequiredService<ILicenseEntitlementUseCase>(),
+            provider.GetRequiredService<ICloudTrustedDeviceRepository>()));
         services.AddSingleton<ICloudOutboxUseCase, CloudOutboxService>();
         services.AddSingleton<ICloudEventSink, CloudEventSink>();
         services.AddSingleton<CloudDailySummaryProducer>();
@@ -380,20 +382,49 @@ public partial class App : Application
             provider.GetRequiredService<CloudAttentionAlertProducer>());
         services.AddSingleton<CloudSecurityAlertProducer>();
         services.AddSingleton<CloudBlockedAttemptProducer>();
-        if (!serviceManaged)
-        {
-            services.AddSingleton(provider => new CloudCommandWorker(
-                provider.GetRequiredService<ICloudLinkRepository>(),
-                provider.GetRequiredService<ICloudExecutedCommandRepository>(),
-                provider.GetRequiredService<ICloudSyncPort>(),
-                provider.GetRequiredService<IProtectionUseCase>(),
-                provider.GetRequiredService<IParentAuthorizer>(),
-                provider.GetRequiredService<IMonotonicClockPort>(),
-                provider.GetRequiredService<IAuditLogRepository>(),
-                provider.GetRequiredService<ICorrelationContext>(),
-                provider.GetRequiredService<IAppLogger>(),
-                provider.GetRequiredService<TimeProvider>(),
-                onRemoteCommandApplied: (result, enabled) =>
+        services.AddSingleton<IScreenSnapshotPort, WindowsScreenSnapshotCapturer>();
+        services.AddSingleton<ICameraSnapshotEncoderPort, OpenCvCameraSnapshotEncoder>();
+        services.AddSingleton<ILiveSnapshotCommandExecutor>(provider => new LiveSnapshotCommandExecutor(
+            provider.GetRequiredService<IProtectionUseCase>(),
+            provider.GetRequiredService<ILicenseEntitlementUseCase>(),
+            provider.GetRequiredService<ICloudTrustedDeviceRepository>(),
+            provider.GetRequiredService<ICloudSyncPort>(),
+            provider.GetRequiredService<IScreenSnapshotPort>(),
+            provider.GetRequiredService<ICameraSessionUseCase>(),
+            provider.GetRequiredService<ICameraSnapshotEncoderPort>(),
+            provider.GetRequiredService<IAuditLogRepository>(),
+            provider.GetRequiredService<ICorrelationContext>(),
+            provider.GetRequiredService<IAppLogger>(),
+            provider.GetRequiredService<TimeProvider>(),
+            onStudentSnapshotCaptured: notice =>
+            {
+                Current?.Dispatcher.InvokeAsync(() =>
+                {
+                    var protectionVm = provider.GetService<ProtectionStatusViewModel>();
+                    protectionVm?.NotifySnapshotCaptured(notice);
+                    if (protectionVm is not null)
+                    {
+                        provider.GetService<TrayIconService>()?.NotifyRemoteSnapshotCaptured(protectionVm.SnapshotNoticeText);
+                    }
+
+                    _ = provider.GetService<DashboardViewModel>()?.RefreshAsync();
+                });
+            }));
+
+        services.AddSingleton(provider => new CloudCommandWorker(
+            provider.GetRequiredService<ICloudLinkRepository>(),
+            provider.GetRequiredService<ICloudExecutedCommandRepository>(),
+            provider.GetRequiredService<ICloudSyncPort>(),
+            provider.GetRequiredService<IProtectionUseCase>(),
+            provider.GetRequiredService<IParentAuthorizer>(),
+            provider.GetRequiredService<IMonotonicClockPort>(),
+            provider.GetRequiredService<IAuditLogRepository>(),
+            provider.GetRequiredService<ICorrelationContext>(),
+            provider.GetRequiredService<IAppLogger>(),
+            provider.GetRequiredService<TimeProvider>(),
+            onRemoteCommandApplied: serviceManaged
+                ? null
+                : (result, enabled) =>
                 {
                     Current?.Dispatcher.InvokeAsync(() =>
                     {
@@ -401,8 +432,9 @@ public partial class App : Application
                         provider.GetService<TrayIconService>()?.NotifyRemoteProtectionChanged(enabled);
                         _ = provider.GetService<DashboardViewModel>()?.RefreshAsync();
                     });
-                }));
-        }
+                },
+            snapshotExecutor: provider.GetRequiredService<ILiveSnapshotCommandExecutor>(),
+            pollFilter: serviceManaged ? CloudCommandPollFilter.SnapshotOnly : CloudCommandPollFilter.All));
         services.AddSingleton<ISystemPowerEventPort, WindowsSystemPowerEventPort>();
         services.AddSingleton(new StudySessionHeartbeatOptions());
         services.AddSingleton<IStudySessionHeartbeatUseCase, StudySessionHeartbeatService>();

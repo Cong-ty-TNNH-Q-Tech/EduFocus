@@ -66,6 +66,7 @@ public static class ServiceComposition
         services.AddSingleton<ICloudLinkRepository, SqliteCloudLinkRepository>();
         services.AddSingleton<ICloudOutboxRepository, SqliteCloudOutboxRepository>();
         services.AddSingleton<ICloudExecutedCommandRepository, SqliteCloudExecutedCommandRepository>();
+        services.AddSingleton<ICloudTrustedDeviceRepository, SqliteCloudTrustedDeviceRepository>();
         services.AddSingleton<ILicenseLeaseRepository, SqliteLicenseLeaseRepository>();
 
         services.AddSingleton<ISystemPowerEventPort>(powerNotifier);
@@ -145,7 +146,8 @@ public static class ServiceComposition
                     var (health, reason) = ServiceRuntimeStatus.EvaluateOperation(result);
                     runtimeStatus.UpdateHealth(health, reason);
                     runtimeStatus.RecordRemoteCommand(commandId, enabled, timeProvider.GetUtcNow());
-                });
+                },
+                pollFilter: CloudCommandPollFilter.ProtectionOnly);
         });
         services.AddSingleton<IServiceCloudCoordinator, ServiceCloudCoordinator>();
 

@@ -1923,6 +1923,79 @@
                                                     IsEnabled="{Binding CloudLink.CanToggleActivitySharing}" />
 
                                             <Border Height="1" Background="{StaticResource BorderBrush}" Margin="0,18,0,0" />
+                                            <TextBlock Text="Quyền Xem nhanh Màn hình &amp; Webcam (E2EE tự hủy)"
+                                                       Style="{StaticResource SectionHeaderText}" />
+                                            <TextBlock Text="Mặc định tắt. Khi phụ huynh bật tại đây và gia đình có bản quyền Pro/Nhà trường, điện thoại đã ghép nối có thể yêu cầu 1 ảnh chụp nhanh chỉ trong lúc đang bật Bảo vệ. Ảnh chỉ xử lý trong RAM, mã hóa đầu-cuối X25519+AES-256-GCM, tự hủy ngay sau 1 lần đọc trên máy chủ và luôn hiển thị thông báo minh bạch cho học sinh."
+                                                       Style="{StaticResource SecondaryText}" />
+                                            <TextBlock Text="{Binding CloudLink.SnapshotConsentStatusText}"
+                                                       Style="{StaticResource CaptionText}" Margin="0,8,0,0"
+                                                       TextWrapping="Wrap" />
+                                            <WrapPanel Margin="0,10,0,0">
+                                                <Button Content="{Binding CloudLink.ScreenSnapshotButtonText}"
+                                                        Style="{StaticResource SecondaryButton}"
+                                                        Margin="0,0,8,8"
+                                                        AutomationProperties.AutomationId="ToggleScreenSnapshotConsentButton"
+                                                        AutomationProperties.Name="{Binding CloudLink.ScreenSnapshotButtonText}"
+                                                        Command="{Binding CloudLink.ToggleScreenSnapshotConsentCommand}"
+                                                        IsEnabled="{Binding CloudLink.CanToggleSnapshotConsent}" />
+                                                <Button Content="{Binding CloudLink.WebcamSnapshotButtonText}"
+                                                        Style="{StaticResource SecondaryButton}"
+                                                        Margin="0,0,0,8"
+                                                        AutomationProperties.AutomationId="ToggleWebcamSnapshotConsentButton"
+                                                        AutomationProperties.Name="{Binding CloudLink.WebcamSnapshotButtonText}"
+                                                        Command="{Binding CloudLink.ToggleWebcamSnapshotConsentCommand}"
+                                                        IsEnabled="{Binding CloudLink.CanToggleSnapshotConsent}" />
+                                            </WrapPanel>
+
+                                            <StackPanel Margin="0,8,0,0"
+                                                        Visibility="{Binding CloudLink.HasTrustedSnapshotDevices, Converter={StaticResource BoolToVisibility}}">
+                                                <TextBlock Text="Khóa mã hóa đầu-cuối (X25519) đã ghim trên máy này"
+                                                           Style="{StaticResource CaptionText}" FontWeight="SemiBold" />
+                                                <ItemsControl ItemsSource="{Binding CloudLink.TrustedSnapshotDevices}" Margin="0,6,0,0">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <Border Background="{StaticResource SurfaceAltBrush}"
+                                                                    BorderBrush="{StaticResource BorderBrush}"
+                                                                    BorderThickness="1"
+                                                                    CornerRadius="10"
+                                                                    Padding="10,8"
+                                                                    Margin="0,0,0,6">
+                                                                <Grid>
+                                                                    <Grid.ColumnDefinitions>
+                                                                        <ColumnDefinition Width="*" />
+                                                                        <ColumnDefinition Width="Auto" />
+                                                                    </Grid.ColumnDefinitions>
+                                                                    <StackPanel Grid.Column="0">
+                                                                        <TextBlock FontSize="12.5" FontWeight="SemiBold"
+                                                                                   Foreground="{StaticResource TextPrimaryBrush}">
+                                                                            <Run Text="{Binding DisplayName, Mode=OneWay}" />
+                                                                            <Run Text=" · SHA-256: " />
+                                                                            <Run Text="{Binding ShortFingerprint, Mode=OneWay}" FontFamily="Consolas" />
+                                                                        </TextBlock>
+                                                                        <TextBlock Text="Cảnh báo: Khóa X25519 trên máy chủ đã thay đổi. Cần xác nhận bằng mã PIN tại đây trước khi gửi ảnh."
+                                                                                   FontSize="11.5"
+                                                                                   Foreground="{StaticResource DangerBrush}"
+                                                                                   TextWrapping="Wrap"
+                                                                                   Margin="0,3,0,0"
+                                                                                   Visibility="{Binding HasRemoteKeyConflict, Converter={StaticResource BoolToVisibility}}" />
+                                                                    </StackPanel>
+                                                                    <Button Grid.Column="1"
+                                                                            Content="Phê duyệt khóa mới"
+                                                                            Style="{StaticResource PrimaryButton}"
+                                                                            Padding="10,5"
+                                                                            Margin="10,0,0,0"
+                                                                            VerticalAlignment="Center"
+                                                                            Command="{Binding DataContext.CloudLink.ApproveTrustedDeviceKeyCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                                            CommandParameter="{Binding DeviceId}"
+                                                                            Visibility="{Binding HasRemoteKeyConflict, Converter={StaticResource BoolToVisibility}}" />
+                                                                </Grid>
+                                                            </Border>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </StackPanel>
+
+                                            <Border Height="1" Background="{StaticResource BorderBrush}" Margin="0,18,0,0" />
                                             <TextBlock Text="Ngắt kết nối"
                                                        Style="{StaticResource SectionHeaderText}" />
                                             <TextBlock Text="Xóa token ghép nối trên máy này và thu hồi quyền trên máy chủ cloud. Dữ liệu học tập trên desktop không bị ảnh hưởng."

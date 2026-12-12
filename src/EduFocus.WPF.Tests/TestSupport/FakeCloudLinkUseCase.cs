@@ -21,6 +21,12 @@ internal sealed class FakeCloudLinkUseCase : ICloudLinkUseCase
 
     public bool? LastActivitySharingEnabled { get; private set; }
 
+    public int SnapshotConsentCalls { get; private set; }
+
+    public (bool Screen, bool Webcam)? LastSnapshotConsent { get; private set; }
+
+    public Guid? LastApprovedTrustedDeviceId { get; private set; }
+
     public bool? LastDeleteCloudData { get; private set; }
 
     public CloudLinkOptions? LastOptions { get; private set; }
@@ -88,6 +94,35 @@ internal sealed class FakeCloudLinkUseCase : ICloudLinkUseCase
             ActivitySharingConsentAtUtc = enabled ? DateTime.UtcNow : null
         };
 
+        return Task.CompletedTask;
+    }
+
+    public Task SetSnapshotConsentAsync(
+        bool screenEnabled,
+        bool webcamEnabled,
+        CancellationToken cancellationToken = default)
+    {
+        SnapshotConsentCalls++;
+        LastSnapshotConsent = (screenEnabled, webcamEnabled);
+        Snapshot = Snapshot with
+        {
+            HasScreenSnapshotConsent = screenEnabled,
+            HasWebcamSnapshotConsent = webcamEnabled,
+            ScreenSnapshotConsentAtUtc = screenEnabled ? DateTime.UtcNow : null,
+            WebcamSnapshotConsentAtUtc = webcamEnabled ? DateTime.UtcNow : null,
+        };
+        return Task.CompletedTask;
+    }
+
+    public Task ApproveTrustedSnapshotKeyAsync(
+        Guid deviceId,
+        CancellationToken cancellationToken = default)
+    {
+        LastApprovedTrustedDeviceId = deviceId;
+        var updatedDevices = (Snapshot.TrustedSnapshotDevices ?? [])
+            .Select(d => d.DeviceId == deviceId ? d with { HasRemoteKeyConflict = false } : d)
+            .ToList();
+        Snapshot = Snapshot with { TrustedSnapshotDevices = updatedDevices };
         return Task.CompletedTask;
     }
 

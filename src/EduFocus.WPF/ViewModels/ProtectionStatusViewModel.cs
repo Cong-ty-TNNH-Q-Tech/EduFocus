@@ -32,6 +32,8 @@ public sealed partial class ProtectionStatusViewModel : ObservableObject
     [ObservableProperty] private bool _hasWarning;
     [ObservableProperty] private string _remoteNoticeText = string.Empty;
     [ObservableProperty] private bool _hasRemoteNotice;
+    [ObservableProperty] private string _snapshotNoticeText = string.Empty;
+    [ObservableProperty] private bool _hasSnapshotNotice;
     [ObservableProperty] private bool _isBusy;
 
     public bool IsHealthyEnabled => IsEnabled && !IsDegraded;
@@ -115,6 +117,36 @@ public sealed partial class ProtectionStatusViewModel : ObservableObject
     {
         HasRemoteNotice = false;
         RemoteNoticeText = string.Empty;
+    }
+
+    public void NotifySnapshotCaptured(StudentSnapshotNotice notice)
+    {
+        ArgumentNullException.ThrowIfNull(notice);
+
+        var localTime = TimeZoneInfo.ConvertTimeFromUtc(
+            DateTime.SpecifyKind(notice.CapturedAtUtc, DateTimeKind.Utc),
+            _timeProvider.LocalTimeZone);
+        var streamLabel = (notice.ScreenCaptured, notice.WebcamCaptured) switch
+        {
+            (true, true) => "Màn hình & Webcam",
+            (true, false) => "Màn hình",
+            (false, true) => "Webcam",
+            _ => "Trạng thái học tập",
+        };
+        var deviceSuffix = string.IsNullOrWhiteSpace(notice.RequestedByDeviceName)
+            ? string.Empty
+            : $" từ “{notice.RequestedByDeviceName}”";
+
+        SnapshotNoticeText =
+            $"Phụ huynh vừa xem ảnh nhanh trạng thái học tập lúc {localTime:HH:mm} ({streamLabel}{deviceSuffix}). Ảnh được mã hóa đầu-cuối và tự hủy ngay sau khi xem.";
+        HasSnapshotNotice = true;
+    }
+
+    [RelayCommand]
+    private void DismissSnapshotNotice()
+    {
+        HasSnapshotNotice = false;
+        SnapshotNoticeText = string.Empty;
     }
 
     public void Apply(ProtectionStatus status, IReadOnlyList<string> warnings)
