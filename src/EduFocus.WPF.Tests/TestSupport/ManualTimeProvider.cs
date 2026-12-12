@@ -2,9 +2,17 @@ namespace EduFocus.WPF.Tests.TestSupport;
 
 internal sealed class ManualTimeProvider : TimeProvider
 {
-    public ManualTimeProvider(DateTimeOffset utcNow) => UtcNow = utcNow;
+    private readonly TimeZoneInfo? _localTimeZone;
+
+    public ManualTimeProvider(DateTimeOffset utcNow, TimeZoneInfo? localTimeZone = null)
+    {
+        UtcNow = utcNow;
+        _localTimeZone = localTimeZone;
+    }
 
     public DateTimeOffset UtcNow { get; set; }
+
+    public override TimeZoneInfo LocalTimeZone => _localTimeZone ?? base.LocalTimeZone;
 
     public override DateTimeOffset GetUtcNow() => UtcNow;
 

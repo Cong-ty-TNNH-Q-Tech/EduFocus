@@ -1,3 +1,5 @@
+using System.Drawing;
+using System.IO;
 using EduFocus.Domain.Entities;
 using EduFocus.Domain.Enums;
 using EduFocus.Domain.Reports;
@@ -5,6 +7,7 @@ using EduFocus.Domain.ValueObjects;
 using EduFocus.Ports.DTOs;
 using EduFocus.Ports.Inbound;
 using EduFocus.Ports.Outbound.Persistence;
+using EduFocus.WPF.Services;
 using EduFocus.WPF.Tests.TestSupport;
 using EduFocus.WPF.ViewModels;
 using FluentAssertions;
@@ -127,6 +130,96 @@ public sealed class LiveSnapshotTransparencyAndConsentTests
         vm.TodaySnapshotAccessText.Should().Contain("1 lượt");
     }
 
+    [Fact]
+    public async Task DashboardViewModel_counts_beyond_fifty_snapshots_and_handles_midnight_dst_gap_without_throwing()
+    {
+        // Custom timezone where 00:00:00 -> 01:00:00 springs forward on the first Sunday of November (2026-11-01).
+        var dstZone = TimeZoneInfo.CreateCustomTimeZone(
+            "Test-Midnight-DST",
+            TimeSpan.FromHours(-3),
+            "Test Midnight DST",
+            "Test Standard",
+            "Test Daylight",
+            [
+                TimeZoneInfo.AdjustmentRule.CreateAdjustmentRule(
+                    new DateTime(2020, 1, 1),
+                    new DateTime(2035, 12, 31),
+                    TimeSpan.FromHours(1),
+                    TimeZoneInfo.TransitionTime.CreateFloatingDateRule(
+                        new DateTime(1, 1, 1, 0, 0, 0),
+                        month: 11,
+                        week: 1,
+                        DayOfWeek.Sunday),
+                    TimeZoneInfo.TransitionTime.CreateFloatingDateRule(
+                        new DateTime(1, 1, 1, 0, 0, 0),
+                        month: 2,
+                        week: 3,
+                        DayOfWeek.Sunday))
+            ]);
+
+        // 2026-11-01 00:30 local is invalid; at 12:00 UTC local time is 10:00 DST (UTC-2) on 2026-11-01,
+        // and local midnight 2026-11-01 00:00:00 is inside the nonexistent DST spring-forward gap!
+        var dstDayUtc = new DateTime(2026, 11, 1, 12, 0, 0, DateTimeKind.Utc);
+        dstZone.IsInvalidTime(new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Unspecified)).Should().BeTrue();
+
+        var link = CloudLink.CreateDefault(dstDayUtc);
+        link.RecordConsent(dstDayUtc);
+        link.BeginPairing("https://cloud.edufocus.test", Guid.NewGuid(), "ABCD2345", "efd_tok", dstDayUtc.AddMinutes(10), dstDayUtc);
+        link.CompletePairing(Guid.NewGuid(), Guid.NewGuid(), dstDayUtc, dstDayUtc);
+        link.SetSnapshotConsent(screenEnabled: true, webcamEnabled: true, dstDayUtc);
+
+        var auditsRepo = new InMemoryAudits();
+        DateTime latestCaptureUtc = dstDayUtc;
+        for (var i = 1; i <= 65; i++)
+        {
+            latestCaptureUtc = new DateTime(2026, 11, 1, 4, 0, 0, DateTimeKind.Utc).AddMinutes(i);
+            await auditsRepo.AddAsync(AuditLog.Record(
+                AuditActor.Parent,
+                AuditEventType.RemoteSnapshotCaptured,
+                $"Captured #{i}",
+                latestCaptureUtc,
+                "{\"mode\":\"Both\"}"));
+        }
+
+        var expectedLatestLocal = TimeZoneInfo.ConvertTimeFromUtc(latestCaptureUtc, dstZone);
+        var vm = new DashboardViewModel(
+            new StubDashboardUseCase(),
+            new RecordingLogger(),
+            new ManualTimeProvider(new DateTimeOffset(dstDayUtc), dstZone),
+            cloudLinks: new SingleLinkRepo(link),
+            auditLogs: auditsRepo);
+
+        await vm.RefreshAsync();
+
+        vm.HasError.Should().BeFalse();
+        vm.TodaySnapshotAccessText.Should().Contain("65 lượt");
+        vm.TodaySnapshotAccessText.Should().Contain($"{expectedLatestLocal:HH:mm}");
+    }
+
+    [Fact]
+    public void WindowsScreenSnapshotCapturer_resolves_multi_monitor_virtual_screen_and_zeroes_memory_stream_buffer()
+    {
+        var multiMonitorVirtual = new Rectangle(-1920, -120, 3840, 1200);
+        var primary = new Rectangle(0, 0, 1920, 1080);
+
+        var resolved = WindowsScreenSnapshotCapturer.ResolveCaptureBounds(multiMonitorVirtual, primary);
+        resolved.Should().Be(multiMonitorVirtual);
+
+        var (scaledW, scaledH) = WindowsScreenSnapshotCapturer.ComputeTargetDimensions(resolved.Width, resolved.Height);
+        scaledW.Should().BeLessThanOrEqualTo(WindowsScreenSnapshotCapturer.MaxWidth);
+        scaledH.Should().BeLessThanOrEqualTo(WindowsScreenSnapshotCapturer.MaxHeight);
+        scaledW.Should().Be(1280);
+        scaledH.Should().Be(400);
+
+        using var stream = new MemoryStream(capacity: 256);
+        var secretJpegBytes = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 0x11, 0x22, 0x33, 0x44, 0xFF, 0xD9 };
+        stream.Write(secretJpegBytes, 0, secretJpegBytes.Length);
+
+        var extracted = WindowsScreenSnapshotCapturer.ExtractAndZeroStreamBytes(stream);
+        extracted.Should().Equal(secretJpegBytes);
+        stream.GetBuffer().Should().OnlyContain(b => b == 0);
+    }
+
     private sealed class StubProtectionUseCase : IProtectionUseCase
     {
         public Task<ProtectionStatus> GetStatusAsync(CancellationToken cancellationToken = default) =>
@@ -166,7 +259,21 @@ public sealed class LiveSnapshotTransparencyAndConsentTests
         public Task<IReadOnlyList<AuditLog>> ListByTypeSinceAsync(AuditEventType eventType, DateTime fromUtc, int limit, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<AuditLog>>(_logs.Where(l => l.EventType == eventType && l.CreatedAtUtc >= fromUtc).Take(limit).ToList());
 
-        public Task<IReadOnlyList<AuditLog>> ListByTypeSinceAsync(AuditEventType eventType, DateTime fromUtc, int limit, DateTime? afterCreatedAtUtc, AuditLogId? afterId, CancellationToken cancellationToken = default) =>
-            ListByTypeSinceAsync(eventType, fromUtc, limit, cancellationToken);
+        public Task<IReadOnlyList<AuditLog>> ListByTypeSinceAsync(AuditEventType eventType, DateTime fromUtc, int limit, DateTime? afterCreatedAtUtc, AuditLogId? afterId, CancellationToken cancellationToken = default)
+        {
+            var filtered = _logs
+                .Where(l => l.EventType == eventType && l.OccurredAtUtc >= fromUtc)
+                .OrderBy(l => l.CreatedAtUtc)
+                .ThenBy(l => l.Id)
+                .AsEnumerable();
+            if (afterCreatedAtUtc is { } cursorTime && afterId is { } cursorId)
+            {
+                filtered = filtered.Where(l =>
+                    l.CreatedAtUtc > cursorTime
+                    || (l.CreatedAtUtc == cursorTime && l.Id.CompareTo(cursorId) > 0));
+            }
+
+            return Task.FromResult<IReadOnlyList<AuditLog>>(filtered.Take(limit).ToList());
+        }
     }
 }

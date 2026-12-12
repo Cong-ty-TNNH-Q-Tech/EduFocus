@@ -136,4 +136,91 @@ public sealed class SnapshotEnvelopeCryptoTests
             Convert.ToBase64String(recipientPublic),
             out _));
     }
+
+    [Fact]
+    public void EncryptManifest_raw_bytes_overload_roundtrips_large_jpegs_and_omits_empty_parts()
+    {
+        var (recipientPrivate, recipientPublic) = SnapshotEnvelopeCrypto.GenerateX25519KeyPair();
+        var familyId = Guid.NewGuid();
+        var desktopId = Guid.NewGuid();
+        var mobileId = Guid.NewGuid();
+        var commandId = Guid.NewGuid();
+        var now = new DateTimeOffset(2026, 12, 12, 11, 30, 0, TimeSpan.Zero);
+        var expiresUnix = now.AddSeconds(60).ToUnixTimeSeconds();
+
+        var largeScreenJpeg = RandomNumberGenerator.GetBytes(96 * 1024);
+        var largeWebcamJpeg = RandomNumberGenerator.GetBytes(48 * 1024);
+
+        var bothEnvelope = SnapshotEnvelopeCrypto.EncryptManifest(
+            commandId,
+            now,
+            SnapshotCaptureMode.Both,
+            SnapshotPartStatuses.Ok,
+            largeScreenJpeg,
+            1280,
+            720,
+            SnapshotPartStatuses.Ok,
+            largeWebcamJpeg,
+            640,
+            480,
+            recipientPublic,
+            familyId,
+            desktopId,
+            mobileId,
+            expiresUnix);
+
+        var decryptedBoth = SnapshotEnvelopeCrypto.DecryptManifest(
+            bothEnvelope,
+            recipientPrivate,
+            commandId,
+            familyId,
+            desktopId,
+            mobileId,
+            expiresUnix);
+
+        Assert.Equal(commandId, decryptedBoth.CommandId);
+        Assert.Equal(now, decryptedBoth.CapturedAtUtc);
+        Assert.Equal(SnapshotCaptureMode.Both, decryptedBoth.CaptureMode);
+        Assert.Equal(1280, decryptedBoth.ScreenWidth);
+        Assert.Equal(720, decryptedBoth.ScreenHeight);
+        Assert.Equal(640, decryptedBoth.WebcamWidth);
+        Assert.Equal(480, decryptedBoth.WebcamHeight);
+        Assert.Equal(largeScreenJpeg, Convert.FromBase64String(decryptedBoth.ScreenJpegBase64!));
+        Assert.Equal(largeWebcamJpeg, Convert.FromBase64String(decryptedBoth.WebcamJpegBase64!));
+
+        var screenOnlyId = Guid.NewGuid();
+        var screenOnlyEnvelope = SnapshotEnvelopeCrypto.EncryptManifest(
+            screenOnlyId,
+            now,
+            SnapshotCaptureMode.Screen,
+            SnapshotPartStatuses.Ok,
+            largeScreenJpeg,
+            1280,
+            720,
+            SnapshotPartStatuses.NotRequested,
+            ReadOnlySpan<byte>.Empty,
+            null,
+            null,
+            recipientPublic,
+            familyId,
+            desktopId,
+            mobileId,
+            expiresUnix);
+
+        var decryptedScreenOnly = SnapshotEnvelopeCrypto.DecryptManifest(
+            screenOnlyEnvelope,
+            recipientPrivate,
+            screenOnlyId,
+            familyId,
+            desktopId,
+            mobileId,
+            expiresUnix);
+
+        Assert.Equal(SnapshotCaptureMode.Screen, decryptedScreenOnly.CaptureMode);
+        Assert.NotNull(decryptedScreenOnly.ScreenJpegBase64);
+        Assert.Null(decryptedScreenOnly.WebcamJpegBase64);
+        Assert.Null(decryptedScreenOnly.WebcamWidth);
+        Assert.Null(decryptedScreenOnly.WebcamHeight);
+        Assert.Equal(SnapshotPartStatuses.NotRequested, decryptedScreenOnly.WebcamStatus);
+    }
 }
