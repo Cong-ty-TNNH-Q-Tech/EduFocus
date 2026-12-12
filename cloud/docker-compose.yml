@@ -41,6 +41,19 @@ services:
       RateLimiting__SyncRequestsPerMinute: ${RATE_LIMIT_SYNC_REQUESTS_PER_MINUTE:-60}
       RateLimiting__PreAuthRequestsPerMinute: ${RATE_LIMIT_PRE_AUTH_REQUESTS_PER_MINUTE:-480}
       RateLimiting__InvalidAuthPerMinute: ${RATE_LIMIT_INVALID_AUTH_PER_MINUTE:-30}
+      Billing__Provider: ${BILLING_PROVIDER:-VietQrPayOs}
+      Billing__AllowSandboxInProduction: ${BILLING_ALLOW_SANDBOX_IN_PRODUCTION:-false}
+      Billing__TrialDays: ${BILLING_TRIAL_DAYS:-14}
+      Billing__GracePeriodHours: ${BILLING_GRACE_PERIOD_HOURS:-72}
+      Billing__LeaseDurationDays: ${BILLING_LEASE_DURATION_DAYS:-7}
+      Billing__LicenseSigningPrivateKeyBase64: ${BILLING_LICENSE_SIGNING_PRIVATE_KEY_BASE64:-}
+      Billing__PayOsWebhookSecret: ${BILLING_PAYOS_WEBHOOK_SECRET:-}
+      Billing__GooglePlayVerificationSecret: ${BILLING_GOOGLE_PLAY_VERIFICATION_SECRET:-}
+      Billing__PlatformAdminApiKey: ${BILLING_PLATFORM_ADMIN_API_KEY:-}
+      Billing__VietQrBankBin: ${BILLING_VIETQR_BANK_BIN:-970422}
+      Billing__VietQrAccountNumber: ${BILLING_VIETQR_ACCOUNT_NUMBER:-0888999777}
+      Billing__VietQrAccountName: ${BILLING_VIETQR_ACCOUNT_NAME:-CONG TY TNHH Q TECH}
+      Billing__CheckoutBaseUrl: ${BILLING_CHECKOUT_BASE_URL:-https://pay.payos.vn/web}
     volumes:
       - edufocus-data:/data
     ports:

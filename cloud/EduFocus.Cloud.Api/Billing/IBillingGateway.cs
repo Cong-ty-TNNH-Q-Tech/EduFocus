@@ -4,6 +4,7 @@ using System.Text;
 using EduFocus.Cloud.Api.Options;
 using EduFocus.Cloud.Contracts.Billing;
 using EduFocus.Cloud.Data.Entities;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
 namespace EduFocus.Cloud.Api.Billing;
@@ -17,6 +18,21 @@ public sealed record BillingDraftCheckout(
     string AccountName,
     string TransferContent,
     bool IsSandbox);
+
+public interface IOrderCodeGenerator
+{
+    long Next(DateTimeOffset nowUtc);
+}
+
+public sealed class DefaultOrderCodeGenerator : IOrderCodeGenerator
+{
+    public long Next(DateTimeOffset nowUtc)
+    {
+        var secondsPart = nowUtc.ToUnixTimeSeconds() % 10_000_000L;
+        var randomPart = RandomNumberGenerator.GetInt32(100_000, 999_999);
+        return (secondsPart * 1_000_000L) + randomPart;
+    }
+}
 
 public interface IBillingGateway
 {
@@ -102,9 +118,12 @@ public static class VietQrEmvCoBuilder
     }
 }
 
-public sealed class VietQrPayOsBillingGateway(IOptions<BillingOptions> options) : IBillingGateway
+public sealed class VietQrPayOsBillingGateway(
+    IOptions<BillingOptions> options,
+    IHostEnvironment? environment = null) : IBillingGateway
 {
     private readonly BillingOptions _options = options.Value;
+    private readonly bool _isProduction = environment?.IsProduction() == true;
 
     public PaymentProviderKind ProviderKind => PaymentProviderKind.PayOs;
 
@@ -134,13 +153,24 @@ public sealed class VietQrPayOsBillingGateway(IOptions<BillingOptions> options) 
             IsSandbox: false);
     }
 
-    public bool VerifyWebhookSignature(ReadOnlySpan<byte> rawBody, string? providedSignature) =>
-        HmacSignatureVerifier.VerifyHmacSha256(_options.PayOsWebhookSecret, rawBody, providedSignature);
+    public bool VerifyWebhookSignature(ReadOnlySpan<byte> rawBody, string? providedSignature)
+    {
+        if (_isProduction && (string.IsNullOrWhiteSpace(_options.PayOsWebhookSecret)
+                || BillingOptions.UsesDefaultDevelopmentPayOsSecret(_options.PayOsWebhookSecret)))
+        {
+            return false;
+        }
+
+        return HmacSignatureVerifier.VerifyHmacSha256(_options.PayOsWebhookSecret, rawBody, providedSignature);
+    }
 }
 
-public sealed class SandboxBillingGateway(IOptions<BillingOptions> options) : IBillingGateway
+public sealed class SandboxBillingGateway(
+    IOptions<BillingOptions> options,
+    IHostEnvironment? environment = null) : IBillingGateway
 {
     private readonly BillingOptions _options = options.Value;
+    private readonly bool _isProduction = environment?.IsProduction() == true;
 
     public PaymentProviderKind ProviderKind => PaymentProviderKind.Sandbox;
 
@@ -170,13 +200,24 @@ public sealed class SandboxBillingGateway(IOptions<BillingOptions> options) : IB
             IsSandbox: true);
     }
 
-    public bool VerifyWebhookSignature(ReadOnlySpan<byte> rawBody, string? providedSignature) =>
-        HmacSignatureVerifier.VerifyHmacSha256(_options.PayOsWebhookSecret, rawBody, providedSignature);
+    public bool VerifyWebhookSignature(ReadOnlySpan<byte> rawBody, string? providedSignature)
+    {
+        if (_isProduction && (string.IsNullOrWhiteSpace(_options.PayOsWebhookSecret)
+                || BillingOptions.UsesDefaultDevelopmentPayOsSecret(_options.PayOsWebhookSecret)))
+        {
+            return false;
+        }
+
+        return HmacSignatureVerifier.VerifyHmacSha256(_options.PayOsWebhookSecret, rawBody, providedSignature);
+    }
 }
 
-public sealed class GooglePlayBillingVerifier(IOptions<BillingOptions> options)
+public sealed class GooglePlayBillingVerifier(
+    IOptions<BillingOptions> options,
+    IHostEnvironment? environment = null)
 {
     private readonly BillingOptions _options = options.Value;
+    private readonly bool _isProduction = environment?.IsProduction() == true;
 
     public static string ComputeObfuscatedAccountId(Guid familyId) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"edufocus-gplay:{familyId:D}")));
@@ -208,6 +249,13 @@ public sealed class GooglePlayBillingVerifier(IOptions<BillingOptions> options)
 
         var canonical = Encoding.UTF8.GetBytes(
             $"{request.PlanCode.Trim()}|{request.OrderId.Trim()}|{request.PurchaseToken.Trim()}|{expectedAccount}");
+        if (_isProduction && (string.IsNullOrWhiteSpace(_options.GooglePlayVerificationSecret)
+                || BillingOptions.UsesDefaultDevelopmentGooglePlaySecret(_options.GooglePlayVerificationSecret)))
+        {
+            errorCode = "invalid_purchase_signature";
+            return false;
+        }
+
         if (!HmacSignatureVerifier.VerifyHmacSha256(_options.GooglePlayVerificationSecret, canonical, request.SignatureBase64))
         {
             errorCode = "invalid_purchase_signature";

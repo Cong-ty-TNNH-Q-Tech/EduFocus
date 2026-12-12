@@ -238,6 +238,21 @@ builder.Services.AddOptions<JobOptions>()
     .ValidateOnStart();
 builder.Services.AddOptions<BillingOptions>()
     .Bind(builder.Configuration.GetSection(BillingOptions.SectionName))
+    .PostConfigure(options =>
+    {
+        if (!builder.Environment.IsProduction())
+        {
+            if (string.IsNullOrWhiteSpace(options.PayOsWebhookSecret))
+            {
+                options.PayOsWebhookSecret = BillingOptions.DefaultDevelopmentPayOsWebhookSecret;
+            }
+
+            if (string.IsNullOrWhiteSpace(options.GooglePlayVerificationSecret))
+            {
+                options.GooglePlayVerificationSecret = BillingOptions.DefaultDevelopmentGooglePlayVerificationSecret;
+            }
+        }
+    })
     .Validate(
         options => options.TrialDays is >= 0 and <= 90,
         "Billing:TrialDays must be between 0 and 90")
@@ -257,21 +272,31 @@ builder.Services.AddOptions<BillingOptions>()
         "Billing:LicenseSigningPrivateKeyBase64 cannot use the public development seed in Production")
     .Validate(
         options => !builder.Environment.IsProduction()
+            || !BillingOptions.UsesDefaultDevelopmentPayOsSecret(options.PayOsWebhookSecret),
+        "Billing:PayOsWebhookSecret cannot use the public development secret in Production")
+    .Validate(
+        options => !builder.Environment.IsProduction()
+            || !BillingOptions.UsesDefaultDevelopmentGooglePlaySecret(options.GooglePlayVerificationSecret),
+        "Billing:GooglePlayVerificationSecret cannot use the public development secret in Production")
+    .Validate(
+        options => !builder.Environment.IsProduction()
             || options.AllowSandboxInProduction
             || !string.Equals(options.Provider, "Sandbox", StringComparison.OrdinalIgnoreCase),
         "Billing:Provider cannot be Sandbox in Production unless Billing:AllowSandboxInProduction is true")
     .ValidateOnStart();
 builder.Services.AddScoped<IFamilyEntitlementEvaluator, FamilyEntitlementEvaluator>();
 builder.Services.AddSingleton<ILicenseLeaseSigner, Ed25519LicenseLeaseSigner>();
+builder.Services.AddSingleton<IOrderCodeGenerator, DefaultOrderCodeGenerator>();
 builder.Services.AddSingleton<GooglePlayBillingVerifier>();
 builder.Services.AddSingleton<VoucherRedeemAttemptLimiter>();
 builder.Services.AddScoped<SchoolVoucherRedemptionService>();
 builder.Services.AddSingleton<IBillingGateway>(sp =>
 {
     var opts = sp.GetRequiredService<IOptions<BillingOptions>>();
+    var env = sp.GetRequiredService<IHostEnvironment>();
     return string.Equals(opts.Value.Provider, "Sandbox", StringComparison.OrdinalIgnoreCase)
-        ? new SandboxBillingGateway(opts)
-        : new VietQrPayOsBillingGateway(opts);
+        ? new SandboxBillingGateway(opts, env)
+        : new VietQrPayOsBillingGateway(opts, env);
 });
 builder.Services.AddScoped<CloudMaintenanceService>();
 builder.Services.AddHostedService<CloudMaintenanceWorker>();

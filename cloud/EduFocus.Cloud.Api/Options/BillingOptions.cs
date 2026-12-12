@@ -20,13 +20,17 @@ public sealed class BillingOptions
     /// </summary>
     public string LicenseSigningPrivateKeyBase64 { get; set; } = string.Empty;
 
+    public const string DefaultDevelopmentPayOsWebhookSecret = "dev-payos-webhook-hmac-secret-key-2026";
+
+    public const string DefaultDevelopmentGooglePlayVerificationSecret = "dev-google-play-verify-hmac-secret-2026";
+
     public string Provider { get; set; } = "VietQrPayOs";
 
     public bool AllowSandboxInProduction { get; set; }
 
-    public string PayOsWebhookSecret { get; set; } = "dev-payos-webhook-hmac-secret-key-2026";
+    public string PayOsWebhookSecret { get; set; } = string.Empty;
 
-    public string GooglePlayVerificationSecret { get; set; } = "dev-google-play-verify-hmac-secret-2026";
+    public string GooglePlayVerificationSecret { get; set; } = string.Empty;
 
     public string VietQrBankBin { get; set; } = "970422";
 
@@ -69,4 +73,12 @@ public sealed class BillingOptions
     public static bool UsesDefaultDevelopmentKey(string? base64) =>
         TryDecodePrivateSeed(base64, out var decoded)
         && decoded.AsSpan().SequenceEqual(Ed25519LicenseTokenVerifier.DefaultDevelopmentPrivateSeed);
+
+    public static bool UsesDefaultDevelopmentPayOsSecret(string? secret) =>
+        !string.IsNullOrWhiteSpace(secret)
+        && string.Equals(secret.Trim(), DefaultDevelopmentPayOsWebhookSecret, StringComparison.Ordinal);
+
+    public static bool UsesDefaultDevelopmentGooglePlaySecret(string? secret) =>
+        !string.IsNullOrWhiteSpace(secret)
+        && string.Equals(secret.Trim(), DefaultDevelopmentGooglePlayVerificationSecret, StringComparison.Ordinal);
 }
