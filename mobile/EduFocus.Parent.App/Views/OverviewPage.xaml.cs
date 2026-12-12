@@ -11,6 +11,7 @@ public partial class OverviewPage : ContentPage
     private readonly OverviewViewModel _viewModel;
     private readonly PushEventHub _pushEvents;
     private readonly SubscriptionStateStore _subscriptionStore;
+    private int _navigating;
 
     public OverviewPage()
     {
@@ -42,17 +43,24 @@ public partial class OverviewPage : ContentPage
     private void OnLiveSnapshotRequested(Guid deviceId, string desktopName) =>
         MainThread.BeginInvokeOnMainThread(async () =>
         {
-            if (Shell.Current is null)
+            if (Shell.Current is null || Interlocked.CompareExchange(ref _navigating, 1, 0) != 0)
                 return;
 
-            if (_subscriptionStore.CurrentStatus is not null
-                && !_subscriptionStore.HasEntitlement(EntitlementCodes.LiveSnapshot))
+            try
             {
-                await Shell.Current.GoToAsync("paywall");
-                return;
-            }
+                if (_subscriptionStore.CurrentStatus is not null
+                    && !_subscriptionStore.HasEntitlement(EntitlementCodes.LiveSnapshot))
+                {
+                    await Shell.Current.GoToAsync("paywall");
+                    return;
+                }
 
-            var encodedName = Uri.EscapeDataString(desktopName ?? string.Empty);
-            await Shell.Current.GoToAsync($"live-snapshot?deviceId={deviceId:D}&name={encodedName}");
+                var encodedName = Uri.EscapeDataString(desktopName ?? string.Empty);
+                await Shell.Current.GoToAsync($"live-snapshot?deviceId={deviceId:D}&name={encodedName}");
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _navigating, 0);
+            }
         });
 }

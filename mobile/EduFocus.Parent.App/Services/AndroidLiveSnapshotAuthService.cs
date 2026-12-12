@@ -18,6 +18,8 @@ namespace EduFocus.Parent.App.Services;
 /// </summary>
 public sealed class AndroidLiveSnapshotAuthService : ILiveSnapshotAuthService
 {
+    private static readonly TimeSpan PromptTimeout = TimeSpan.FromSeconds(90);
+
     public async Task<bool> AuthorizeSnapshotAsync(
         string desktopName,
         CancellationToken cancellationToken = default)
@@ -60,6 +62,16 @@ public sealed class AndroidLiveSnapshotAuthService : ILiveSnapshotAuthService
                 cancellationToken);
         }
 
+        if (outcome == SystemAuthPromptOutcome.Lockout)
+        {
+            await MainThread.InvokeOnMainThreadAsync(() =>
+                page.DisplayAlertAsync(
+                    "Xác thực sinh trắc học tạm khóa",
+                    "Thiết bị đang tạm khóa sinh trắc học do nhập sai nhiều lần. Vui lòng mở khóa bằng mã PIN/mật khẩu thiết bị hoặc thử lại sau.",
+                    "Đã hiểu"));
+            return false;
+        }
+
         return outcome == SystemAuthPromptOutcome.Authorized;
     }
 
@@ -98,6 +110,10 @@ public sealed class AndroidLiveSnapshotAuthService : ILiveSnapshotAuthService
         bool useApi30StrongPlusCredential,
         CancellationToken cancellationToken)
     {
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(PromptTimeout);
+        var effectiveToken = timeoutCts.Token;
+
         var tcs = new TaskCompletionSource<SystemAuthPromptOutcome>(
             TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -108,7 +124,7 @@ public sealed class AndroidLiveSnapshotAuthService : ILiveSnapshotAuthService
         {
             try
             {
-                if (cancellationToken.IsCancellationRequested)
+                if (effectiveToken.IsCancellationRequested)
                 {
                     tcs.TrySetResult(SystemAuthPromptOutcome.UserCancelled);
                     return;
@@ -166,7 +182,7 @@ public sealed class AndroidLiveSnapshotAuthService : ILiveSnapshotAuthService
             }
         });
 
-        await using var registration = cancellationToken.Register(() =>
+        await using var registration = effectiveToken.Register(() =>
         {
             MainThread.BeginInvokeOnMainThread(() =>
             {

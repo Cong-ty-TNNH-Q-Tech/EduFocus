@@ -42,6 +42,10 @@ public sealed class AndroidSnapshotKeyStore : ISnapshotKeyStore
         {
             return EnsureProvisionedLocked();
         }
+        catch (Exception ex) when (ex is not CryptographicException and not OperationCanceledException)
+        {
+            throw new CryptographicException("Failed to provision hardware-backed X25519 snapshot key.", ex);
+        }
         finally
         {
             _gate.Release();
@@ -69,6 +73,10 @@ public sealed class AndroidSnapshotKeyStore : ISnapshotKeyStore
             _ = EnsureProvisionedLocked();
             unwrappedPrivateKey = UnwrapPrivateKeyLocked();
             return operation(unwrappedPrivateKey);
+        }
+        catch (Exception ex) when (ex is not CryptographicException and not OperationCanceledException)
+        {
+            throw new CryptographicException("Failed to unwrap hardware-backed X25519 snapshot key.", ex);
         }
         finally
         {
@@ -122,7 +130,8 @@ public sealed class AndroidSnapshotKeyStore : ISnapshotKeyStore
             && !string.IsNullOrWhiteSpace(existingWrapped)
             && !string.IsNullOrWhiteSpace(existingIv)
             && ks.ContainsAlias(KeyAlias)
-            && SnapshotEnvelopeCrypto.TryValidateX25519PublicKeyBase64(existingPub, out _))
+            && SnapshotEnvelopeCrypto.TryValidateX25519PublicKeyBase64(existingPub, out var expectedPubBytes)
+            && TryVerifyExistingKeyPairLocked(expectedPubBytes))
         {
             return existingPub.Trim();
         }
@@ -201,5 +210,25 @@ public sealed class AndroidSnapshotKeyStore : ISnapshotKeyStore
         }
 
         return unwrapped;
+    }
+
+    private bool TryVerifyExistingKeyPairLocked(byte[] expectedPublicKey)
+    {
+        byte[]? unwrapped = null;
+        try
+        {
+            unwrapped = UnwrapPrivateKeyLocked();
+            var derivedPublic = SnapshotEnvelopeCrypto.DeriveX25519PublicKey(unwrapped);
+            return CryptographicOperations.FixedTimeEquals(derivedPublic, expectedPublicKey);
+        }
+        catch
+        {
+            return false;
+        }
+        finally
+        {
+            if (unwrapped is not null)
+                CryptographicOperations.ZeroMemory(unwrapped);
+        }
     }
 }

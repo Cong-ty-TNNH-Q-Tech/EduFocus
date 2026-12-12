@@ -21,6 +21,8 @@ namespace EduFocus.Parent.App.Services;
 /// </summary>
 public sealed class AndroidRemoteProtectionAuthService : IRemoteProtectionAuthService
 {
+    private static readonly TimeSpan PromptTimeout = TimeSpan.FromSeconds(90);
+
     public async Task<bool> ConfirmEnableAsync(
         string desktopName,
         CancellationToken cancellationToken = default)
@@ -151,6 +153,10 @@ public sealed class AndroidRemoteProtectionAuthService : IRemoteProtectionAuthSe
         bool useApi30StrongPlusCredential,
         CancellationToken cancellationToken)
     {
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(PromptTimeout);
+        var effectiveToken = timeoutCts.Token;
+
         var tcs = new TaskCompletionSource<SystemAuthPromptOutcome>(
             TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -164,7 +170,7 @@ public sealed class AndroidRemoteProtectionAuthService : IRemoteProtectionAuthSe
                 // AndroidX BiometricPrompt silently drops Authenticate() without firing
                 // any callback when the FragmentManager has already saved instance state
                 // or is destroyed (#167). Fail closed immediately.
-                if (cancellationToken.IsCancellationRequested)
+                if (effectiveToken.IsCancellationRequested)
                 {
                     tcs.TrySetResult(SystemAuthPromptOutcome.UserCancelled);
                     return;
@@ -223,7 +229,7 @@ public sealed class AndroidRemoteProtectionAuthService : IRemoteProtectionAuthSe
             }
         });
 
-        await using var registration = cancellationToken.Register(() =>
+        await using var registration = effectiveToken.Register(() =>
         {
             MainThread.BeginInvokeOnMainThread(() =>
             {

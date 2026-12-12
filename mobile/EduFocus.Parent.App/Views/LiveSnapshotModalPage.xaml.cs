@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Android.Views;
 using EduFocus.Parent.App.Services;
 using EduFocus.Parent.Core.Presentation;
@@ -8,8 +9,17 @@ namespace EduFocus.Parent.App.Views;
 [QueryProperty(nameof(DesktopNameParam), "name")]
 public partial class LiveSnapshotModalPage : ContentPage
 {
+    private static readonly object SecureGate = new();
+    private static int _secureScopeCount;
+    private static bool _windowHadPreExistingSecureFlag;
+
     private readonly LiveSnapshotViewModel _viewModel;
     private Microsoft.Maui.Controls.Window? _attachedWindow;
+    private byte[]? _renderedScreenBytes;
+    private byte[]? _renderedWebcamBytes;
+    private bool _holdsSecureScope;
+    private bool _isAppearingActive;
+    private int _closingOrNavigating;
     private double _startScale = 1.0;
 
     public LiveSnapshotModalPage()
@@ -45,8 +55,15 @@ public partial class LiveSnapshotModalPage : ContentPage
     {
         base.OnAppearing();
 
-        SetFlagSecure(enabled: true);
+        _isAppearingActive = true;
+        Interlocked.Exchange(ref _closingOrNavigating, 0);
+        AcquireFlagSecure();
         AttachWindowLifecycleHooks();
+        _viewModel.OnViewerAttached();
+
+        _viewModel.SnapshotDecoded -= OnSnapshotDecoded;
+        _viewModel.ImagesPurged -= OnImagesPurged;
+        _viewModel.OpenPaywallRequested -= OnOpenPaywallRequested;
 
         _viewModel.SnapshotDecoded += OnSnapshotDecoded;
         _viewModel.ImagesPurged += OnImagesPurged;
@@ -57,18 +74,33 @@ public partial class LiveSnapshotModalPage : ContentPage
 
     protected override void OnDisappearing()
     {
+        TeardownSecureViewer();
+        base.OnDisappearing();
+    }
+
+    protected override void OnHandlerChanging(HandlerChangingEventArgs args)
+    {
+        if (args.NewHandler is null)
+        {
+            TeardownSecureViewer();
+        }
+
+        base.OnHandlerChanging(args);
+    }
+
+    private void TeardownSecureViewer()
+    {
+        _isAppearingActive = false;
         _viewModel.SnapshotDecoded -= OnSnapshotDecoded;
         _viewModel.ImagesPurged -= OnImagesPurged;
         _viewModel.OpenPaywallRequested -= OnOpenPaywallRequested;
 
         DetachWindowLifecycleHooks();
 
-        // Purge RAM buffers and clear ImageSource handles BEFORE releasing FLAG_SECURE.
+        // Purge RAM buffers, cancel any in-flight capture, and clear ImageSource handles BEFORE releasing FLAG_SECURE.
         ClearImageControls();
-        _viewModel.PurgeNow(showPurgedNotice: false);
-        SetFlagSecure(enabled: false);
-
-        base.OnDisappearing();
+        _viewModel.OnViewerDetached();
+        ReleaseFlagSecure();
     }
 
     private void AttachWindowLifecycleHooks()
@@ -80,6 +112,8 @@ public partial class LiveSnapshotModalPage : ContentPage
             return;
 
         _attachedWindow = window;
+        _attachedWindow.Activated += OnWindowForegrounded;
+        _attachedWindow.Resumed += OnWindowForegrounded;
         _attachedWindow.Deactivated += OnWindowBackgrounded;
         _attachedWindow.Stopped += OnWindowBackgrounded;
     }
@@ -89,18 +123,25 @@ public partial class LiveSnapshotModalPage : ContentPage
         if (_attachedWindow is null)
             return;
 
+        _attachedWindow.Activated -= OnWindowForegrounded;
+        _attachedWindow.Resumed -= OnWindowForegrounded;
         _attachedWindow.Deactivated -= OnWindowBackgrounded;
         _attachedWindow.Stopped -= OnWindowBackgrounded;
         _attachedWindow = null;
     }
 
+    private void OnWindowForegrounded(object? sender, EventArgs e)
+    {
+        MainThread.BeginInvokeOnMainThread(() => _viewModel.OnWindowForegrounded());
+    }
+
     private void OnWindowBackgrounded(object? sender, EventArgs e)
     {
-        // Immediately wipe decrypted JPEG bytes if the parent switches apps or locks the screen.
+        // Immediately wipe decrypted JPEG bytes and cancel post-auth in-flight requests if the parent switches apps or locks the screen.
         MainThread.BeginInvokeOnMainThread(() =>
         {
             ClearImageControls();
-            _viewModel.PurgeNow(showPurgedNotice: true);
+            _viewModel.OnWindowBackgrounded();
         });
     }
 
@@ -108,17 +149,29 @@ public partial class LiveSnapshotModalPage : ContentPage
     {
         MainThread.BeginInvokeOnMainThread(() =>
         {
-            ResetImageZoom(ScreenSnapshotImage);
-            ResetImageZoom(WebcamSnapshotImage);
+            ClearImageControls();
+            if (!_isAppearingActive)
+            {
+                _viewModel.PurgeNow(showPurgedNotice: false);
+                return;
+            }
 
             var screenBytes = _viewModel.GetScreenJpegCopyOrNull();
+            _renderedScreenBytes = screenBytes;
             ScreenSnapshotImage.Source = screenBytes is { Length: > 0 }
-                ? ImageSource.FromStream(() => new MemoryStream(screenBytes, writable: false))
+                ? ImageSource.FromStream(() =>
+                    ReferenceEquals(_renderedScreenBytes, screenBytes)
+                        ? new MemoryStream(screenBytes, writable: false)
+                        : Stream.Null)
                 : null;
 
             var webcamBytes = _viewModel.GetWebcamJpegCopyOrNull();
+            _renderedWebcamBytes = webcamBytes;
             WebcamSnapshotImage.Source = webcamBytes is { Length: > 0 }
-                ? ImageSource.FromStream(() => new MemoryStream(webcamBytes, writable: false))
+                ? ImageSource.FromStream(() =>
+                    ReferenceEquals(_renderedWebcamBytes, webcamBytes)
+                        ? new MemoryStream(webcamBytes, writable: false)
+                        : Stream.Null)
                 : null;
         });
     }
@@ -130,6 +183,19 @@ public partial class LiveSnapshotModalPage : ContentPage
     {
         ScreenSnapshotImage.Source = null;
         WebcamSnapshotImage.Source = null;
+
+        if (_renderedScreenBytes is { } screenBuf)
+        {
+            _renderedScreenBytes = null;
+            CryptographicOperations.ZeroMemory(screenBuf);
+        }
+
+        if (_renderedWebcamBytes is { } webcamBuf)
+        {
+            _renderedWebcamBytes = null;
+            CryptographicOperations.ZeroMemory(webcamBuf);
+        }
+
         ResetImageZoom(ScreenSnapshotImage);
         ResetImageZoom(WebcamSnapshotImage);
     }
@@ -138,19 +204,39 @@ public partial class LiveSnapshotModalPage : ContentPage
     {
         MainThread.BeginInvokeOnMainThread(async () =>
         {
-            ClearImageControls();
-            _viewModel.PurgeNow(showPurgedNotice: false);
-            if (Shell.Current is not null)
-                await Shell.Current.GoToAsync("paywall");
+            if (Interlocked.CompareExchange(ref _closingOrNavigating, 1, 0) != 0)
+                return;
+
+            try
+            {
+                ClearImageControls();
+                _viewModel.OnViewerDetached();
+                if (Shell.Current is not null)
+                    await Shell.Current.GoToAsync("paywall");
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _closingOrNavigating, 0);
+            }
         });
     }
 
     private async void OnCloseClicked(object? sender, EventArgs e)
     {
-        ClearImageControls();
-        _viewModel.PurgeNow(showPurgedNotice: false);
-        if (Shell.Current is not null)
-            await Shell.Current.GoToAsync("..");
+        if (Interlocked.CompareExchange(ref _closingOrNavigating, 1, 0) != 0)
+            return;
+
+        try
+        {
+            ClearImageControls();
+            _viewModel.OnViewerDetached();
+            if (Shell.Current is not null)
+                await Shell.Current.GoToAsync("..");
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _closingOrNavigating, 0);
+        }
     }
 
     private void OnImagePinchUpdated(object? sender, PinchGestureUpdatedEventArgs e)
@@ -192,19 +278,56 @@ public partial class LiveSnapshotModalPage : ContentPage
         image.AnchorY = 0.5;
     }
 
-    private static void SetFlagSecure(bool enabled)
+    private void AcquireFlagSecure()
     {
+        if (_holdsSecureScope)
+            return;
+
+        _holdsSecureScope = true;
         try
         {
-            var activity = Platform.CurrentActivity;
-            var androidWindow = activity?.Window;
+            var androidWindow = Platform.CurrentActivity?.Window;
             if (androidWindow is null)
                 return;
 
-            if (enabled)
-                androidWindow.AddFlags(WindowManagerFlags.Secure);
-            else
-                androidWindow.ClearFlags(WindowManagerFlags.Secure);
+            lock (SecureGate)
+            {
+                if (_secureScopeCount == 0)
+                {
+                    var currentFlags = androidWindow.Attributes?.Flags ?? 0;
+                    _windowHadPreExistingSecureFlag = (currentFlags & WindowManagerFlags.Secure) != 0;
+                    androidWindow.AddFlags(WindowManagerFlags.Secure);
+                }
+
+                _secureScopeCount++;
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    private void ReleaseFlagSecure()
+    {
+        if (!_holdsSecureScope)
+            return;
+
+        _holdsSecureScope = false;
+        try
+        {
+            var androidWindow = Platform.CurrentActivity?.Window;
+            lock (SecureGate)
+            {
+                if (_secureScopeCount > 0)
+                    _secureScopeCount--;
+
+                if (_secureScopeCount == 0)
+                {
+                    if (!_windowHadPreExistingSecureFlag)
+                        androidWindow?.ClearFlags(WindowManagerFlags.Secure);
+                    _windowHadPreExistingSecureFlag = false;
+                }
+            }
         }
         catch
         {
