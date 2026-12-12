@@ -41,6 +41,8 @@ public sealed class SyncPayloadValidatorTests
     [InlineData("\"blockedAttempts\":-2")]
     [InlineData("\"attentionPercent\":101")]
     [InlineData("\"coveragePercent\":-1")]
+    [InlineData("\"monitoringEligibleSeconds\":1000,\"monitoredSeconds\":1200,\"focusedSeconds\":800")]
+    [InlineData("\"monitoringEligibleSeconds\":1000,\"monitoredSeconds\":800,\"focusedSeconds\":900")]
     public void Out_of_range_daily_summary_fields_are_rejected(string field)
     {
         var result = Validate(
@@ -49,6 +51,44 @@ public sealed class SyncPayloadValidatorTests
 
         Assert.False(result.IsValid);
         Assert.Equal("invalid_payload", result.Code);
+    }
+
+    [Fact]
+    public void ReportEndpoints_AggregateDay_clamps_multi_desktop_percentages_to_at_most_100()
+    {
+        var date = new DateOnly(2026, 12, 12);
+        var rows = new[]
+        {
+            new EduFocus.Cloud.Data.Entities.DailySummary
+            {
+                Id = Guid.NewGuid(),
+                FamilyId = Guid.NewGuid(),
+                DesktopDeviceId = Guid.NewGuid(),
+                LocalDate = date,
+                MonitoringEligibleSeconds = 1000,
+                MonitoredSeconds = 1200,
+                FocusedSeconds = 1500,
+                UpdatedAtUtc = TestNow,
+            },
+            new EduFocus.Cloud.Data.Entities.DailySummary
+            {
+                Id = Guid.NewGuid(),
+                FamilyId = Guid.NewGuid(),
+                DesktopDeviceId = Guid.NewGuid(),
+                LocalDate = date,
+                MonitoringEligibleSeconds = 1000,
+                MonitoredSeconds = 1000,
+                FocusedSeconds = 1000,
+                UpdatedAtUtc = TestNow,
+            },
+        };
+
+        var aggregated = EduFocus.Cloud.Api.Reports.ReportEndpoints.AggregateDay(
+            rows.GroupBy(r => r.LocalDate).Single(),
+            "Asia/Ho_Chi_Minh");
+
+        Assert.Equal(100.0, aggregated.AttentionPercent);
+        Assert.Equal(100.0, aggregated.CoveragePercent);
     }
 
     [Fact]

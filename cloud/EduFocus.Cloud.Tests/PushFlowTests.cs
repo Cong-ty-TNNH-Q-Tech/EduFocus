@@ -454,6 +454,41 @@ public sealed class PushFlowTests
     }
 
     [Fact]
+    public async Task PushStreamRegistry_does_not_abort_healthy_mobile_websocket_when_caller_token_is_cancelled()
+    {
+        var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<EduFocus.Cloud.Api.Push.PushStreamRegistry>.Instance;
+        var registry = new EduFocus.Cloud.Api.Push.PushStreamRegistry(logger);
+        var familyId = Guid.NewGuid();
+        var mobileDeviceId = Guid.NewGuid();
+        var socket = new StubOpenWebSocket();
+
+        registry.Register(mobileDeviceId, familyId, socket);
+
+        using var cancelledCallerCts = new CancellationTokenSource();
+        await cancelledCallerCts.CancelAsync();
+
+        var results = await registry.SendAsync(
+            familyId,
+            new Dictionary<string, string> { ["type"] = "command_completed" },
+            cancelledCallerCts.Token);
+
+        Assert.Single(results);
+        Assert.False(results[0].Success);
+        Assert.False(socket.Aborted);
+        Assert.Single(registry.GetConnections(familyId));
+
+        // Subsequent normal push delivery on the same WebSocket succeeds cleanly!
+        var followUp = await registry.SendAsync(
+            familyId,
+            new Dictionary<string, string> { ["type"] = "subscription_updated", ["status"] = "active" },
+            CancellationToken.None);
+
+        Assert.Single(followUp);
+        Assert.True(followUp[0].Success);
+        Assert.False(socket.Aborted);
+    }
+
+    [Fact]
     public async Task Alerts_in_same_window_create_one_notification_per_event()
     {
         var connectionString = TestConnectionString();

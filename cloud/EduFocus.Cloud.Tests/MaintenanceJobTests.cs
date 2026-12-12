@@ -526,6 +526,134 @@ public sealed class MaintenanceJobTests
         await db.SaveChangesAsync();
     }
 
+    [Fact]
+    public async Task Retention_prunes_abandoned_pending_payments_keeps_paid_records_and_sweeps_in_memory_rate_limiters()
+    {
+        var tempDbPath = Path.Combine(Path.GetTempPath(), $"edufocus-maint-210-{Guid.NewGuid():N}.db");
+        var connStr = $"Data Source={tempDbPath};Pooling=False";
+        try
+        {
+            var familyId = Guid.NewGuid();
+            var expiredPendingId = Guid.NewGuid();
+            var recentPendingId = Guid.NewGuid();
+            var oldPaidId = Guid.NewGuid();
+
+            await using (var setupDb = CreateContext(connStr))
+            {
+                await setupDb.Database.MigrateAsync();
+                setupDb.Families.Add(new Family
+                {
+                    Id = familyId,
+                    CreatedAtUtc = Now.AddDays(-60),
+                    TimeZoneId = TimeZone,
+                });
+                setupDb.PaymentTransactions.AddRange(
+                    new PaymentTransaction
+                    {
+                        Id = expiredPendingId,
+                        FamilyId = familyId,
+                        Provider = PaymentProviderKind.PayOs,
+                        OrderCode = 910001,
+                        PlanCode = "pro_monthly",
+                        AmountVnd = 49_000,
+                        Status = PaymentTransactionStatus.Pending,
+                        CreatedAtUtc = Now.AddDays(-10),
+                        ExpiresAtUtc = Now.AddDays(-9),
+                    },
+                    new PaymentTransaction
+                    {
+                        Id = recentPendingId,
+                        FamilyId = familyId,
+                        Provider = PaymentProviderKind.PayOs,
+                        OrderCode = 910002,
+                        PlanCode = "pro_monthly",
+                        AmountVnd = 49_000,
+                        Status = PaymentTransactionStatus.Pending,
+                        CreatedAtUtc = Now.AddHours(-1),
+                        ExpiresAtUtc = Now.AddMinutes(-30),
+                    },
+                    new PaymentTransaction
+                    {
+                        Id = oldPaidId,
+                        FamilyId = familyId,
+                        Provider = PaymentProviderKind.PayOs,
+                        OrderCode = 910003,
+                        PlanCode = "pro_monthly",
+                        AmountVnd = 49_000,
+                        Status = PaymentTransactionStatus.Paid,
+                        CreatedAtUtc = Now.AddDays(-40),
+                        PaidAtUtc = Now.AddDays(-40),
+                        ExpiresAtUtc = Now.AddDays(-40),
+                    });
+                await setupDb.SaveChangesAsync();
+            }
+
+            var clock = new FixedTimeProvider(Now.AddDays(-2));
+            var snapshotLimiter = new EduFocus.Cloud.Api.Snapshots.SnapshotRateLimiter();
+            var voucherLimiter = new EduFocus.Cloud.Api.Billing.VoucherRedeemAttemptLimiter(clock);
+
+            var autoSweptFamilyId = Guid.NewGuid();
+            var maintenanceSweptFamilyId = Guid.NewGuid();
+            var activeFamilyId = Guid.NewGuid();
+            var staleDeviceId = Guid.NewGuid();
+            var revokedDeviceId = Guid.NewGuid();
+
+            _ = snapshotLimiter.TryAcquireOrReject(new Microsoft.AspNetCore.Http.DefaultHttpContext(), autoSweptFamilyId, "pro_monthly", Now.AddDays(-2));
+            Assert.Equal(1, snapshotLimiter.TrackedFamilyCount);
+
+            // Advancing > 10m triggers automatic MaybeSweep, evicting autoSweptFamilyId (> 24h old) immediately.
+            _ = snapshotLimiter.TryAcquireOrReject(new Microsoft.AspNetCore.Http.DefaultHttpContext(), maintenanceSweptFamilyId, "pro_monthly", Now.AddHours(-23).AddMinutes(-50));
+            _ = snapshotLimiter.TryAcquireOrReject(new Microsoft.AspNetCore.Http.DefaultHttpContext(), activeFamilyId, "pro_monthly", Now.AddMinutes(-5));
+
+            voucherLimiter.RecordFailure(staleDeviceId);
+            voucherLimiter.RecordFailure(revokedDeviceId);
+            voucherLimiter.RemoveDevice(revokedDeviceId);
+
+            Assert.Equal(2, snapshotLimiter.TrackedFamilyCount);
+            Assert.Equal(1, voucherLimiter.TrackedDeviceCount);
+
+            await using (var runDb = CreateContext(connStr))
+            {
+                var service = new CloudMaintenanceService(
+                    runDb,
+                    Options.Create(new JobOptions()),
+                    new PushDispatchSignal(),
+                    new FixedTimeProvider(Now.AddHours(1)),
+                    NullLogger<CloudMaintenanceService>.Instance,
+                    snapshotLimiter,
+                    voucherLimiter);
+
+                var result = await service.RunAsync(CancellationToken.None);
+                Assert.True(result.LockAcquired);
+                Assert.Equal(1, result.Deleted.ExpiredPendingPayments);
+            }
+
+            Assert.Equal(1, snapshotLimiter.TrackedFamilyCount);
+            Assert.Equal(0, voucherLimiter.TrackedDeviceCount);
+
+            snapshotLimiter.RemoveFamily(activeFamilyId);
+            Assert.Equal(0, snapshotLimiter.TrackedFamilyCount);
+
+            await using (var verifyDb = CreateContext(connStr))
+            {
+                Assert.False(await verifyDb.PaymentTransactions.AnyAsync(t => t.Id == expiredPendingId));
+                Assert.True(await verifyDb.PaymentTransactions.AnyAsync(t => t.Id == recentPendingId));
+                Assert.True(await verifyDb.PaymentTransactions.AnyAsync(t => t.Id == oldPaidId));
+            }
+        }
+        finally
+        {
+            try
+            {
+                if (File.Exists(tempDbPath))
+                    File.Delete(tempDbPath);
+            }
+            catch
+            {
+            }
+        }
+    }
+
     private static string? TestConnectionString() =>
         Environment.GetEnvironmentVariable(TestDbVariable) is { Length: > 0 } value
             ? value
