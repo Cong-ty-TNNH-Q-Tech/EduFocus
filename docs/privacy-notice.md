@@ -37,8 +37,8 @@ thoại, toàn bộ tính năng chặn web/chatbot AI và lịch bảo vệ cụ
   trực tiếp từ backend tới ứng dụng phụ huynh qua kết nối **WebSocket bảo mật (`WSS /v1/push/stream`)**
   không qua bên thứ ba; chỉ khi dùng kênh dự phòng **UnifiedPush/Web Push** (ví dụ ntfy), distributor đã
   chọn mới nhận endpoint, metadata giao nhận và payload đã mã hóa (mục 7.1).
-- Kiểm tra cập nhật mặc định **tắt**; khi phụ huynh bật, ứng dụng chỉ gọi GitHub Releases API và
-  GitHub có thể thấy địa chỉ IP của máy.
+- Kiểm tra cập nhật mặc định **tắt**; khi phụ huynh bật, ứng dụng chỉ gửi số phiên bản tới máy chủ
+  phát hành chính thức và máy chủ này có thể thấy địa chỉ IP kết nối của máy.
 - Để hiển thị trang chặn trên cả trang HTTPS, khi bảo vệ đang bật EduFocus cài một **chứng chỉ gốc
   cục bộ** (chỉ trên máy này) và tự phát hành chứng chỉ ngắn hạn cho đúng tên miền đang bị chặn;
   chứng chỉ gốc bị gỡ khi tắt bảo vệ hoặc gỡ cài đặt và khóa riêng không rời khỏi máy.
@@ -241,8 +241,8 @@ pháp bảo vệ nằm trong [dpia.md](./dpia.md).
   dữ liệu camera hay danh sách hoạt động.
 - Không có telemetry, phân tích từ xa hay quảng cáo.
 - **Kiểm tra cập nhật là tùy chọn và mặc định tắt.** Khi phụ huynh bật, ứng dụng gửi một yêu cầu
-  GET tới GitHub Releases API với `User-Agent: EduFocus/{version}`. Nội dung yêu cầu không chứa
-  dữ liệu học tập, tên máy, danh sách tiến trình hay nội dung màn hình, nhưng GitHub vẫn thấy địa
+  HTTPS `GET` tới dịch vụ phát hành chính thức với `User-Agent: EduFocus/{version}`. Nội dung yêu cầu không chứa
+  dữ liệu học tập, tên máy, danh sách tiến trình hay nội dung màn hình, nhưng máy chủ cập nhật vẫn thấy địa
   chỉ IP và thông tin kết nối tiêu chuẩn. Phụ huynh có thể tắt lại bất kỳ lúc nào trong Parent
   Mode.
 - Thay đổi `hosts` chỉ định tuyến tên miền trên máy; không gửi dữ liệu ra ngoài.
@@ -351,9 +351,8 @@ trình, gồm thu hồi token bị ảnh hưởng và thông báo cho phụ huyn
 
 ## 12. Liên hệ
 
-- Báo cáo riêng tư/bảo mật: https://github.com/Cong-ty-TNNH-Q-Tech/EduFocus/security/advisories/new
-- Yêu cầu về dữ liệu cá nhân: mở báo cáo riêng tư qua liên kết trên, ghi rõ "Yêu cầu dữ liệu cá
-  nhân" và mô tả yêu cầu. Không gửi PIN, mã khôi phục, dữ liệu học tập hoặc tệp DB trong báo cáo.
+- Báo cáo riêng tư/bảo mật: gửi email riêng tư tới `security@edufocus.vn` (hoặc kênh liên hệ bảo mật chính thức của đơn vị phát hành sản phẩm).
+- Yêu cầu về dữ liệu cá nhân: gửi email tới `privacy@edufocus.vn`, ghi rõ tiêu đề `"Yêu cầu dữ liệu cá nhân"` và mô tả yêu cầu. Không gửi PIN, mã khôi phục, dữ liệu học tập hoặc tệp DB trong báo cáo.
 - Tài liệu kỹ thuật: [SECURITY.md](../SECURITY.md), [dpia.md](./dpia.md),
   [cloud-backend.md](./cloud-backend.md), [database_schema.md](./database_schema.md) §14/§16/§18.
 

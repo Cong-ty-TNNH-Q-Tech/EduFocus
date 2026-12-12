@@ -12,8 +12,7 @@
 3. Chạy MSI và làm theo hướng dẫn. Dữ liệu trong `%ProgramData%\EduFocus` được giữ khi nâng cấp
    hoặc gỡ cài đặt, trừ khi bạn chủ động chọn xóa.
 
-Hướng dẫn đầy đủ nằm trong `EduFocus-<version>-install-guide.md` đính kèm và
-[docs/installer.md](https://github.com/Cong-ty-TNNH-Q-Tech/EduFocus/blob/master/docs/installer.md).
+Hướng dẫn cài đặt đầy đủ nằm trong tệp `EduFocus-<version>-install-guide.md` đính kèm cùng gói phát hành.
 
 ### Xác minh bản phát hành
 
@@ -23,6 +22,6 @@ Get-AuthenticodeSignature .\EduFocus-<version>-win-x64.msi | Format-List Status,
 ```
 
 Đối chiếu hash với `SHA256SUMS.txt`. Nếu bản phát hành có chữ ký số (`SignerCertificate` khác rỗng),
-`Status` phải là `Valid`; nếu bản phát hành chưa được ký, chỉ cài khi hash khớp và tải từ release
-chính thức. Khi nghi ngờ, không cài đặt và báo cáo theo
-[SECURITY.md](https://github.com/Cong-ty-TNNH-Q-Tech/EduFocus/blob/master/SECURITY.md).
+`Status` phải là `Valid`; nếu bản phát hành chưa được ký, chỉ cài khi hash khớp và tải từ kênh phát hành
+chính thức. Khi nghi ngờ, không cài đặt và báo cáo ngay qua kênh liên hệ bảo mật chính thức (`security@edufocus.vn`
+hoặc mục Liên hệ trong `docs\privacy-notice.md` đi kèm bộ cài).

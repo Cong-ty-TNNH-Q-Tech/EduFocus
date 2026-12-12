@@ -69,6 +69,11 @@ foreach ($relModel in $requiredModels) {
     }
 }
 
+$privacyNoticeInPayload = Join-Path $publish "docs\privacy-notice.md"
+if (-not (Test-Path -LiteralPath $privacyNoticeInPayload -PathType Leaf)) {
+    throw "Publish folder '$publish' is missing required bundled 'docs\privacy-notice.md' referenced by PrivacyConsentDlg."
+}
+
 if ([string]::IsNullOrWhiteSpace($OutputPath)) {
     $OutputPath = Join-Path (Join-Path $repoRoot "artifacts") ("EduFocus-{0}-win-x64.msi" -f $Version)
 }
@@ -90,6 +95,7 @@ $scannedExtensions = @(
     '.ps1', '.cmd', '.bat', '.ini', '.properties'
 )
 $privateKeyMarker = '-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----'
+$repoLeakMarker = '(?i)github\.com/Cong-ty-TNNH-Q-Tech'
 
 # User data never belongs in an installer, even when the publish folder is dirty.
 $runtimeExtensions = @('.db', '.db-shm', '.db-wal', '.log', '.bak', '.tmp')
@@ -127,8 +133,13 @@ foreach ($file in Get-ChildItem -LiteralPath $publish -Recurse -File | Sort-Obje
 
     if ($scannedExtensions -contains $extension) {
         $content = Get-Content -LiteralPath $file.FullName -Raw
-        if (($null -ne $content) -and ($content -match $privateKeyMarker)) {
-            throw "Refusing to package '$relative': it contains a PEM private key."
+        if ($null -ne $content) {
+            if ($content -match $privateKeyMarker) {
+                throw "Refusing to package '$relative': it contains a PEM private key."
+            }
+            if ($content -match $repoLeakMarker) {
+                throw "Refusing to package '$relative': it exposes the private repository URL (#211)."
+            }
         }
     }
 
@@ -299,6 +310,11 @@ foreach ($warning in $warnings) {
 Write-Host ("Packaging {0} file(s) from '{1}' (version {2})." -f $payloadFiles.Count, $publish, $Version)
 
 $productWxs = Join-Path $installerDir 'Product.wxs'
+$productWxsText = Get-Content -LiteralPath $productWxs -Raw
+if (($null -ne $productWxsText) -and ($productWxsText -match $repoLeakMarker)) {
+    throw "Refusing to build MSI: Product.wxs exposes the repository URL (#211)."
+}
+
 & $Wix build $productWxs $payloadWxs `
     -ext WixToolset.UI.wixext `
     -ext WixToolset.Util.wixext `
@@ -311,4 +327,34 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 $msi = Get-Item -LiteralPath $outputFull
+$msiBytes = [System.IO.File]::ReadAllBytes($msi.FullName)
+$msiAscii = [System.Text.Encoding]::UTF8.GetString($msiBytes)
+$msiUnicode = [System.Text.Encoding]::Unicode.GetString($msiBytes)
+if (($msiAscii -match $repoLeakMarker) -or ($msiUnicode -match $repoLeakMarker)) {
+    throw "Built MSI '$($msi.FullName)' contains forbidden repository URL string (#211)."
+}
+
+if ($msiBytes.Length -ge 8 -and $msiBytes[0] -eq 0xD0 -and $msiBytes[1] -eq 0xCF -and $msiBytes[2] -eq 0x11 -and $msiBytes[3] -eq 0xE0) {
+    $wi = New-Object -ComObject WindowsInstaller.Installer
+    $db = $wi.GetType().InvokeMember("OpenDatabase", "InvokeMethod", $null, $wi, @($msi.FullName, 0))
+    foreach ($query in @(
+        'SELECT `Dialog_`, `Control`, `Text` FROM `Control`',
+        'SELECT `Property`, `Value` FROM `Property`'
+    )) {
+        $view = $db.GetType().InvokeMember("OpenView", "InvokeMethod", $null, $db, @($query))
+        $view.GetType().InvokeMember("Execute", "InvokeMethod", $null, $view, $null) | Out-Null
+        while ($true) {
+            $rec = $view.GetType().InvokeMember("Fetch", "InvokeMethod", $null, $view, $null)
+            if (-not $rec) { break }
+            $fieldCount = [int]$rec.GetType().InvokeMember("FieldCount", "GetProperty", $null, $rec, $null)
+            for ($col = 1; $col -le $fieldCount; $col++) {
+                $val = [string]$rec.GetType().InvokeMember("StringData", "GetProperty", $null, $rec, @($col))
+                if ($val -match $repoLeakMarker) {
+                    throw "MSI table query '$query' exposed forbidden repository URL '$val' (#211)."
+                }
+            }
+        }
+    }
+}
+
 Write-Host ("Created '{0}' ({1:N0} bytes)." -f $msi.FullName, $msi.Length)

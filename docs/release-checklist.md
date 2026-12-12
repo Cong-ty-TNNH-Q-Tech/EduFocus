@@ -38,6 +38,7 @@ Tham chiếu: [release-process.md](./release-process.md),
 - [ ] Artifact có đủ MSI, portable ZIP và hướng dẫn cài đặt.
 - [ ] CHANGELOG có section của version và `### Breaking changes`.
 - [ ] Không có secret, PFX, DB/log/bak/tmp trong artifact.
+- [ ] Quét chống rò rỉ repo (`#211`): không còn chuỗi `github.com/Cong-ty-TNNH-Q-Tech` trong mã nguồn và HTML prerender của Landing Page, bảng `Control`/`Property` của MSI, `installer/release-notes-footer.md`, hướng dẫn cài đặt đính kèm (`docs/installer.md`), `docs/privacy-notice.md` và `THIRD-PARTY-NOTICES.md`; Landing Page VI/EN không chứa cụm `"mã nguồn mở"` / `"open-source"` / `"MIT source"`.
 
 ### 2.2. Bảo mật và quyền riêng tư
 

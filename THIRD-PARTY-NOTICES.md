@@ -178,8 +178,7 @@ trên máy tính học sinh hay APK Android.
   với tài liệu này và xác nhận trong [release-checklist.md](./docs/release-checklist.md). Thay đổi
   thư viện phải cập nhật `THIRD-PARTY-NOTICES.md` trong cùng thay đổi.
 
-Liên hệ về giấy phép: mở báo cáo riêng tư tại
-<https://github.com/Cong-ty-TNNH-Q-Tech/EduFocus/security/advisories/new>.
+Liên hệ về giấy phép: gửi email riêng tư tới `security@edufocus.vn`.
 
 ---
 
