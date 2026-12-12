@@ -22,8 +22,11 @@ public sealed partial class LiveSnapshotViewModel : ObservableObject, IDisposabl
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
 
     private DecryptedLiveSnapshotSession? _activeSession;
+    private CancellationTokenSource? _captureCts;
     private CancellationTokenSource? _viewerTimerCts;
     private CancellationTokenSource? _cooldownTimerCts;
+    private bool _isViewerAttached = true;
+    private bool _isWindowBackgrounded;
     private bool _disposed;
 
     [ObservableProperty] private Guid _targetDesktopDeviceId;
@@ -144,6 +147,55 @@ public sealed partial class LiveSnapshotViewModel : ObservableObject, IDisposabl
         OnPropertyChanged(nameof(CanCapture));
     }
 
+    public void OnViewerAttached()
+    {
+        _isViewerAttached = true;
+        _isWindowBackgrounded = false;
+    }
+
+    public void OnViewerDetached()
+    {
+        _isViewerAttached = false;
+        _isWindowBackgrounded = false;
+        CancelInFlightCapture();
+        PurgeNow(showPurgedNotice: false);
+    }
+
+    public void OnWindowBackgrounded()
+    {
+        // Always purge any already-decoded image buffers immediately when window deactivates/stops.
+        PurgeNow(showPurgedNotice: true);
+
+        // Do not cancel the in-flight request while Android's system Biometric/PIN dialog is active,
+        // because system credential sheets temporarily deactivate the host window.
+        if (_snapshotService.IsAwaitingSystemAuth)
+        {
+            _isWindowBackgrounded = true;
+            return;
+        }
+
+        _isWindowBackgrounded = true;
+        CancelInFlightCapture();
+    }
+
+    public void OnWindowForegrounded()
+    {
+        _isWindowBackgrounded = false;
+    }
+
+    public void ResetAllState()
+    {
+        CancelInFlightCapture();
+        PurgeNow(showPurgedNotice: false);
+        CancelCooldownTimer();
+        TargetDesktopDeviceId = Guid.Empty;
+        DesktopDisplayName = "Máy tính học sinh";
+        ErrorMessage = string.Empty;
+        IsPaywallRequired = false;
+        StatusMessage =
+            "Ảnh chụp nhanh chỉ hoạt động khi Bảo vệ đang bật trên máy tính, được mã hóa đầu-cuối X25519+AES-256-GCM và tự hủy khỏi máy chủ ngay sau 1 lần tải.";
+    }
+
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
         try
@@ -181,10 +233,14 @@ public sealed partial class LiveSnapshotViewModel : ObservableObject, IDisposabl
     [RelayCommand]
     private async Task CaptureNowAsync()
     {
-        if (!CanCapture)
+        if (!CanCapture || !_isViewerAttached)
             return;
 
+        CancelInFlightCapture();
         PurgeNow(showPurgedNotice: false);
+        var captureCts = new CancellationTokenSource();
+        _captureCts = captureCts;
+
         IsCapturing = true;
         IsPaywallRequired = false;
         ErrorMessage = string.Empty;
@@ -196,8 +252,15 @@ public sealed partial class LiveSnapshotViewModel : ObservableObject, IDisposabl
                 .RequestAndDecryptSnapshotAsync(
                     TargetDesktopDeviceId,
                     DesktopDisplayName,
-                    SelectedMode)
+                    SelectedMode,
+                    captureCts.Token)
                 .ConfigureAwait(true);
+
+            if (captureCts.IsCancellationRequested || !_isViewerAttached || _isWindowBackgrounded)
+            {
+                outcome.Session?.Purge();
+                return;
+            }
 
             switch (outcome.Status)
             {
@@ -230,8 +293,21 @@ public sealed partial class LiveSnapshotViewModel : ObservableObject, IDisposabl
                     break;
             }
         }
+        catch (OperationCanceledException)
+        {
+            if (_isViewerAttached)
+            {
+                StatusMessage = "Đã hủy yêu cầu xem nhanh khi ứng dụng rời khỏi màn hình bảo mật.";
+            }
+        }
         finally
         {
+            if (ReferenceEquals(_captureCts, captureCts))
+            {
+                _captureCts = null;
+            }
+
+            captureCts.Dispose();
             IsCapturing = false;
         }
     }
@@ -371,6 +447,21 @@ public sealed partial class LiveSnapshotViewModel : ObservableObject, IDisposabl
         }
     }
 
+    private void CancelInFlightCapture()
+    {
+        if (_captureCts is { } cts)
+        {
+            _captureCts = null;
+            try
+            {
+                cts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }
+    }
+
     private void CancelViewerTimer()
     {
         if (_viewerTimerCts is { } cts)
@@ -399,6 +490,7 @@ public sealed partial class LiveSnapshotViewModel : ObservableObject, IDisposabl
             return;
 
         _disposed = true;
+        CancelInFlightCapture();
         PurgeNow(showPurgedNotice: false);
         CancelCooldownTimer();
     }

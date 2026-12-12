@@ -139,6 +139,8 @@ public sealed record LiveSnapshotCaptureOutcome(
 
 public interface ILiveSnapshotService
 {
+    bool IsAwaitingSystemAuth => false;
+
     Task<string> EnsureDeviceSnapshotKeyRegisteredAsync(CancellationToken cancellationToken = default);
 
     Task<LiveSnapshotCaptureOutcome> RequestAndDecryptSnapshotAsync(
@@ -164,6 +166,9 @@ public sealed class LiveSnapshotService : ILiveSnapshotService
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
 
     private string? _registeredKeyIdentity;
+    private int _awaitingAuthCount;
+
+    public bool IsAwaitingSystemAuth => Volatile.Read(ref _awaitingAuthCount) > 0;
 
     public LiveSnapshotService(
         ICloudApiClient api,
@@ -235,9 +240,19 @@ public sealed class LiveSnapshotService : ILiveSnapshotService
             : desktopDisplayName.Trim();
 
         // Mandatory biometric / device-credential prompt on EVERY capture request.
-        var authorized = await _auth
-            .AuthorizeSnapshotAsync(cleanDesktopName, cancellationToken)
-            .ConfigureAwait(false);
+        bool authorized;
+        Interlocked.Increment(ref _awaitingAuthCount);
+        try
+        {
+            authorized = await _auth
+                .AuthorizeSnapshotAsync(cleanDesktopName, cancellationToken)
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _awaitingAuthCount);
+        }
+
         if (!authorized)
         {
             return new LiveSnapshotCaptureOutcome(

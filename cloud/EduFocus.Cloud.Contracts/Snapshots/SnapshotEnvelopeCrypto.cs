@@ -40,6 +40,14 @@ public static class SnapshotEnvelopeCrypto
         return (privateKey, publicKey);
     }
 
+    public static byte[] DeriveX25519PublicKey(ReadOnlySpan<byte> privateKey)
+    {
+        if (privateKey.Length != PublicKeySizeBytes)
+            throw new ArgumentException("X25519 private key must be 32 bytes.", nameof(privateKey));
+
+        return Curve25519Crypto.GetX25519PublicKey(privateKey);
+    }
+
     public static bool TryValidateX25519PublicKeyBase64(string? publicKeyBase64, out byte[] publicKey)
     {
         publicKey = [];
