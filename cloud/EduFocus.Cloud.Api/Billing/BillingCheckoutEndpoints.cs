@@ -686,6 +686,12 @@ public static class BillingCheckoutEndpoints
         int gracePeriodHours,
         CancellationToken cancellationToken)
     {
+        await SchoolSeatReleaseHelper.ReleaseForFamilyAsync(
+            db,
+            familyId,
+            paidAtUtc,
+            cancellationToken: cancellationToken);
+
         var existing = await db.FamilySubscriptions
             .FirstOrDefaultAsync(s => s.FamilyId == familyId, cancellationToken);
 

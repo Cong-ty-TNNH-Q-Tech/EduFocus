@@ -162,6 +162,21 @@ public sealed class SchoolVoucherRedemptionService(
                     currentStatus!));
             }
 
+            var existingPaidSub = await db.FamilySubscriptions
+                .AsNoTracking()
+                .FirstOrDefaultAsync(s => s.FamilyId == familyId, cancellationToken);
+            if (existingPaidSub is not null
+                && existingPaidSub.Status == FamilySubscriptionStatus.Active
+                && existingPaidSub.Source is FamilySubscriptionSource.VietQrPayOs or FamilySubscriptionSource.GooglePlay
+                && existingPaidSub.CurrentPeriodEndUtc > now
+                && existingPaidSub.CurrentPeriodEndUtc > school.ContractExpiresAtUtc)
+            {
+                return ApiResults.Error(
+                    StatusCodes.Status409Conflict,
+                    "active_subscription_longer",
+                    "Gia đình đang có gói cá nhân trả phí còn thời hạn dài hơn hợp đồng mã trường học này.");
+            }
+
             await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
             // 1. Atomic conditional voucher counter increment
@@ -199,6 +214,14 @@ public sealed class SchoolVoucherRedemptionService(
                     "school_seats_exhausted",
                     "Nhà trường đã sử dụng hết tổng số suất bản quyền trong hợp đồng.");
             }
+
+            // Release any seat previously allocated from a different school organization before linking the new seat.
+            await SchoolSeatReleaseHelper.ReleaseForFamilyAsync(
+                db,
+                familyId,
+                now,
+                excludeSchoolOrganizationId: school.Id,
+                cancellationToken: cancellationToken);
 
             var allocation = new SchoolSeatAllocation
             {
