@@ -155,10 +155,22 @@ public sealed class LiveSnapshotCommandExecutor : ILiveSnapshotCommandExecutor
                 "Phụ huynh chưa bật quyền xem nhanh màn hình/webcam trong Parent Mode trên máy tính.");
         }
 
-        // Gate 4: Locally pinned X25519 public key verification (prevents relay MITM).
+        // Gate 4: Locally Parent-PIN-approved X25519 public key verification (prevents relay MITM & rogue device injection).
         var remoteKeys = await _sync
             .GetFamilySnapshotKeysAsync(baseUrl, link.DesktopToken, cancellationToken)
             .ConfigureAwait(false);
+
+        // Immediately purge locally pinned keys for any mobile device that was revoked on the server.
+        var activeRemoteDeviceIds = remoteKeys.Select(k => k.DeviceId).ToHashSet();
+        var allLocalPinned = await _trustedDevices.ListAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var stalePinned in allLocalPinned)
+        {
+            if (!activeRemoteDeviceIds.Contains(stalePinned.DeviceId))
+            {
+                await _trustedDevices.DeleteByDeviceIdAsync(stalePinned.DeviceId, cancellationToken).ConfigureAwait(false);
+            }
+        }
+
         var remoteKey = remoteKeys.FirstOrDefault(k => k.DeviceId == command.RequestedByDeviceId);
         if (remoteKey is null
             || !SnapshotEnvelopeCrypto.TryValidateX25519PublicKeyBase64(remoteKey.PublicKeyBase64, out var recipientPublicKey))
@@ -186,46 +198,23 @@ public sealed class LiveSnapshotCommandExecutor : ILiveSnapshotCommandExecutor
                 .GetByDeviceIdAsync(command.RequestedByDeviceId, cancellationToken)
                 .ConfigureAwait(false);
 
-            string recipientDisplayName;
-            if (pinned is null)
-            {
-                var newlyPinned = CloudTrustedDevice.PinNew(
-                    command.RequestedByDeviceId,
-                    remoteKey.DisplayName,
-                    remoteKey.Platform,
-                    remoteKey.PublicKeyBase64,
-                    computedFingerprint,
-                    nowUtc,
-                    approvedByParent: false);
-                await _trustedDevices.UpsertAsync(newlyPinned, cancellationToken).ConfigureAwait(false);
-                recipientDisplayName = newlyPinned.DisplayName;
-
-                await WriteAuditAsync(
-                        AuditEventType.SnapshotRecipientKeyPinned,
-                        "Pinned initial X25519 snapshot key (TOFU) during first remote snapshot command.",
-                        nowUtc,
-                        new
-                        {
-                            deviceId = command.RequestedByDeviceId,
-                            displayName = recipientDisplayName,
-                            shortFingerprint = ShortFp(computedFingerprint),
-                        },
-                        cancellationToken)
-                    .ConfigureAwait(false);
-            }
-            else if (!pinned.IsActive
+            if (pinned is null
+                || !pinned.IsActive
+                || pinned.ApprovedByParentAtUtc is null
                 || !string.Equals(pinned.KeyFingerprintSha256, computedFingerprint, StringComparison.OrdinalIgnoreCase))
             {
                 await WriteAuditAsync(
                         AuditEventType.RemoteSnapshotRejected,
-                        "Rejected remote snapshot because server X25519 public key differed from locally pinned key.",
+                        pinned is null || pinned.ApprovedByParentAtUtc is null
+                            ? "Rejected remote snapshot because requesting device X25519 key has not been approved by Parent PIN locally."
+                            : "Rejected remote snapshot because server X25519 public key differed from locally pinned key.",
                         nowUtc,
                         new
                         {
                             commandId = command.Id,
                             deviceId = command.RequestedByDeviceId,
                             reason = SnapshotCommandResultCodes.UntrustedRecipientKey,
-                            expectedFingerprint = ShortFp(pinned.KeyFingerprintSha256),
+                            expectedFingerprint = pinned is null ? "unpinned" : ShortFp(pinned.KeyFingerprintSha256),
                             actualFingerprint = ShortFp(computedFingerprint),
                         },
                         cancellationToken)
@@ -234,12 +223,10 @@ public sealed class LiveSnapshotCommandExecutor : ILiveSnapshotCommandExecutor
                 return new CloudRemoteCommandResult(
                     CloudRemoteCommandOutcome.Failed,
                     SnapshotCommandResultCodes.UntrustedRecipientKey,
-                    "Khóa mã hóa của điện thoại đã thay đổi. Vui lòng mở Parent Mode trên máy tính để xác nhận bằng mã PIN.");
+                    "Khóa mã hóa X25519 của điện thoại chưa được phê duyệt hoặc đã thay đổi. Vui lòng mở Parent Mode trên máy tính để xác nhận bằng mã PIN.");
             }
-            else
-            {
-                recipientDisplayName = pinned.DisplayName;
-            }
+
+            var recipientDisplayName = pinned.DisplayName;
 
             // Capture Screen in RAM (if requested and consented)
             string screenStatus;
