@@ -36,13 +36,23 @@ public sealed partial class SubscriptionPaywallViewModel : ObservableObject, IDi
     public const string SchoolPrivacyWhatSchoolNeverSeesText =
         "• Nhà trường TUYỆT ĐỐI KHÔNG thấy: Ảnh chụp màn hình, ảnh webcam, danh sách trang web/ứng dụng con dùng ở nhà, thời điểm bật/tắt bảo vệ hay bất kỳ thông báo riêng nào của gia đình.";
 
+    public static readonly TimeSpan DefaultCheckoutPollInterval = TimeSpan.FromSeconds(4);
+    public const int MaxCheckoutPollAttempts = 240;
+
     private readonly IBillingService _billing;
     private readonly SubscriptionStateStore _store;
     private readonly IPairingService _pairing;
     private readonly IFamilyAdminService _admin;
     private readonly AppState _appState;
     private readonly SessionExpiryService _session;
+    private readonly Action<Action>? _uiDispatcher;
+    private readonly Func<TimeSpan, CancellationToken, Task> _delay;
 
+    private SynchronizationContext? _uiSyncContext;
+    private CancellationTokenSource? _checkoutPollCts;
+    private bool? _hadKnownMobileAccess;
+    private int _suppressAutoUnlockDepth;
+    private bool _isViewForeground;
     private bool _disposed;
 
     [ObservableProperty] private bool _isBusy;
@@ -78,7 +88,9 @@ public sealed partial class SubscriptionPaywallViewModel : ObservableObject, IDi
         IPairingService pairing,
         IFamilyAdminService admin,
         AppState appState,
-        SessionExpiryService session)
+        SessionExpiryService session,
+        Action<Action>? uiDispatcher = null,
+        Func<TimeSpan, CancellationToken, Task>? delay = null)
     {
         _billing = billing ?? throw new ArgumentNullException(nameof(billing));
         _store = store ?? throw new ArgumentNullException(nameof(store));
@@ -86,6 +98,9 @@ public sealed partial class SubscriptionPaywallViewModel : ObservableObject, IDi
         _admin = admin ?? throw new ArgumentNullException(nameof(admin));
         _appState = appState ?? throw new ArgumentNullException(nameof(appState));
         _session = session ?? throw new ArgumentNullException(nameof(session));
+        _uiDispatcher = uiDispatcher;
+        _delay = delay ?? Task.Delay;
+        _uiSyncContext = SynchronizationContext.Current;
 
         _store.Changed += OnSubscriptionStoreChanged;
         ApplySubscriptionStatus(_store.CurrentStatus, triggerUnlockEvent: false);
@@ -125,11 +140,17 @@ public sealed partial class SubscriptionPaywallViewModel : ObservableObject, IDi
     partial void OnSelectedPlanChanged(PaywallPlanOption? value) =>
         OnPropertyChanged(nameof(CanCreateCheckout));
 
-    partial void OnActiveCheckoutChanged(CheckoutSessionDto? value) =>
+    partial void OnActiveCheckoutChanged(CheckoutSessionDto? value)
+    {
         OnPropertyChanged(nameof(HasActiveCheckout));
+        UpdateCheckoutPollingLoop();
+    }
 
-    partial void OnQrPayloadChanged(string value) =>
+    partial void OnQrPayloadChanged(string value)
+    {
         OnPropertyChanged(nameof(HasActiveCheckout));
+        UpdateCheckoutPollingLoop();
+    }
 
     partial void OnVoucherCodeInputChanged(string value) =>
         OnPropertyChanged(nameof(CanRedeemVoucher));
@@ -171,11 +192,13 @@ public sealed partial class SubscriptionPaywallViewModel : ObservableObject, IDi
 
     public async Task LoadAsync(CancellationToken cancellationToken = default)
     {
+        CaptureUiContextIfAvailable();
         if (IsBusy)
             return;
 
         IsBusy = true;
         SetStatus(string.Empty, false);
+        _suppressAutoUnlockDepth++;
 
         try
         {
@@ -184,9 +207,9 @@ public sealed partial class SubscriptionPaywallViewModel : ObservableObject, IDi
                 ? _store.RefreshAsync(cancellationToken)
                 : Task.FromResult<FamilySubscriptionStatusDto?>(null);
 
-            await Task.WhenAll(plansTask, statusTask).ConfigureAwait(false);
+            await Task.WhenAll(plansTask, statusTask);
 
-            IReadOnlyList<PaywallPlanOption> mappedPlans = (await plansTask.ConfigureAwait(false))
+            IReadOnlyList<PaywallPlanOption> mappedPlans = (await plansTask)
                 .Where(plan => !plan.IsInstitutional)
                 .OrderByDescending(plan => plan.BillingCycle.Equals("yearly", StringComparison.OrdinalIgnoreCase))
                 .Select(ToPlanOption)
@@ -198,12 +221,12 @@ public sealed partial class SubscriptionPaywallViewModel : ObservableObject, IDi
             PersonalPlans = mappedPlans;
             SelectedPlan ??= mappedPlans.FirstOrDefault(p => p.IsRecommended) ?? mappedPlans[0];
 
-            ApplySubscriptionStatus(await statusTask.ConfigureAwait(false), triggerUnlockEvent: false);
+            ApplySubscriptionStatus(await statusTask, triggerUnlockEvent: false);
         }
         catch (Exception ex)
         {
             if (CloudErrors.IsUnauthorized(ex))
-                await _session.HandleUnauthorizedAsync(ex, cancellationToken).ConfigureAwait(false);
+                await _session.HandleUnauthorizedAsync(ex, cancellationToken);
 
             if (PersonalPlans.Count == 0)
             {
@@ -216,13 +239,16 @@ public sealed partial class SubscriptionPaywallViewModel : ObservableObject, IDi
         }
         finally
         {
+            _suppressAutoUnlockDepth--;
             IsBusy = false;
+            UpdateCheckoutPollingLoop();
         }
     }
 
     [RelayCommand]
     public async Task CreateVietQrCheckoutAsync(CancellationToken cancellationToken = default)
     {
+        CaptureUiContextIfAvailable();
         if (IsBusy || SelectedPlan is not { } plan)
             return;
 
@@ -231,7 +257,7 @@ public sealed partial class SubscriptionPaywallViewModel : ObservableObject, IDi
 
         try
         {
-            var session = await _billing.CreateCheckoutAsync(plan.Code, cancellationToken).ConfigureAwait(false);
+            var session = await _billing.CreateCheckoutAsync(plan.Code, cancellationToken);
             ActiveCheckout = session;
             QrPayload = session.QrPayload;
             CheckoutAmountText = FormatVnd(session.AmountVnd);
@@ -244,11 +270,12 @@ public sealed partial class SubscriptionPaywallViewModel : ObservableObject, IDi
             SetStatus(
                 "Quét mã VietQR bằng ứng dụng Ngân hàng. Màn hình sẽ tự động mở khóa ngay khi giao dịch hoàn tất.",
                 isError: false);
+            UpdateCheckoutPollingLoop();
         }
         catch (Exception ex)
         {
             if (CloudErrors.IsUnauthorized(ex))
-                await _session.HandleUnauthorizedAsync(ex, cancellationToken).ConfigureAwait(false);
+                await _session.HandleUnauthorizedAsync(ex, cancellationToken);
 
             SetStatus(DescribeBillingError(ex), isError: true);
         }
@@ -261,6 +288,7 @@ public sealed partial class SubscriptionPaywallViewModel : ObservableObject, IDi
     [RelayCommand]
     public async Task CheckPaymentStatusAsync(CancellationToken cancellationToken = default)
     {
+        CaptureUiContextIfAvailable();
         if (IsBusy)
             return;
 
@@ -269,7 +297,7 @@ public sealed partial class SubscriptionPaywallViewModel : ObservableObject, IDi
 
         try
         {
-            var status = await _store.RefreshAsync(cancellationToken).ConfigureAwait(false);
+            var status = await _store.RefreshAsync(cancellationToken);
             if (SubscriptionStateStore.HasMobileAccess(status))
             {
                 SetStatus($"Đã kích hoạt thành công: {status!.PlanDisplayNameVi}!", isError: false);
@@ -284,7 +312,7 @@ public sealed partial class SubscriptionPaywallViewModel : ObservableObject, IDi
         catch (Exception ex)
         {
             if (CloudErrors.IsUnauthorized(ex))
-                await _session.HandleUnauthorizedAsync(ex, cancellationToken).ConfigureAwait(false);
+                await _session.HandleUnauthorizedAsync(ex, cancellationToken);
 
             SetStatus(CloudErrors.Describe(ex), isError: true);
         }
@@ -297,6 +325,7 @@ public sealed partial class SubscriptionPaywallViewModel : ObservableObject, IDi
     [RelayCommand]
     public async Task CompleteSandboxPaymentAsync(CancellationToken cancellationToken = default)
     {
+        CaptureUiContextIfAvailable();
         if (IsBusy || ActiveCheckout is not { IsSandbox: true } checkout)
             return;
 
@@ -306,20 +335,19 @@ public sealed partial class SubscriptionPaywallViewModel : ObservableObject, IDi
         try
         {
             var result = await _billing
-                .CompleteSandboxCheckoutAsync(checkout.OrderCode, cancellationToken)
-                .ConfigureAwait(false);
+                .CompleteSandboxCheckoutAsync(checkout.OrderCode, cancellationToken);
 
             if (result.Subscription is not null)
                 _store.Apply(result.Subscription);
             else
-                await _store.RefreshAsync(cancellationToken).ConfigureAwait(false);
+                await _store.RefreshAsync(cancellationToken);
 
             SetStatus("Đã kích hoạt Gói Gia đình thành công (Chế độ Demo)!", isError: false);
         }
         catch (Exception ex)
         {
             if (CloudErrors.IsUnauthorized(ex))
-                await _session.HandleUnauthorizedAsync(ex, cancellationToken).ConfigureAwait(false);
+                await _session.HandleUnauthorizedAsync(ex, cancellationToken);
 
             SetStatus(DescribeBillingError(ex), isError: true);
         }
@@ -332,6 +360,7 @@ public sealed partial class SubscriptionPaywallViewModel : ObservableObject, IDi
     [RelayCommand]
     public async Task RedeemSchoolVoucherAsync(CancellationToken cancellationToken = default)
     {
+        CaptureUiContextIfAvailable();
         if (IsBusy)
             return;
 
@@ -357,8 +386,7 @@ public sealed partial class SubscriptionPaywallViewModel : ObservableObject, IDi
         try
         {
             var redeemed = await _billing
-                .RedeemSchoolVoucherAsync(normalized, cancellationToken)
-                .ConfigureAwait(false);
+                .RedeemSchoolVoucherAsync(normalized, cancellationToken);
 
             ActivatedSchoolName = redeemed.SchoolName;
             ActivatedClassLabel = redeemed.ClassLabel ?? string.Empty;
@@ -374,7 +402,7 @@ public sealed partial class SubscriptionPaywallViewModel : ObservableObject, IDi
         catch (Exception ex)
         {
             if (CloudErrors.IsUnauthorized(ex))
-                await _session.HandleUnauthorizedAsync(ex, cancellationToken).ConfigureAwait(false);
+                await _session.HandleUnauthorizedAsync(ex, cancellationToken);
 
             SetStatus(DescribeVoucherError(ex), isError: true);
         }
@@ -390,13 +418,15 @@ public sealed partial class SubscriptionPaywallViewModel : ObservableObject, IDi
     /// </summary>
     public async Task<UnlinkOutcome?> UnlinkWithoutPayingAsync(CancellationToken cancellationToken = default)
     {
+        CaptureUiContextIfAvailable();
         if (IsBusy)
             return null;
 
+        StopCheckoutPollingLoop();
         IsBusy = true;
         try
         {
-            var outcome = await _pairing.UnlinkWithStatusAsync(cancellationToken).ConfigureAwait(false);
+            var outcome = await _pairing.UnlinkWithStatusAsync(cancellationToken);
             _store.Clear();
             return outcome;
         }
@@ -414,6 +444,7 @@ public sealed partial class SubscriptionPaywallViewModel : ObservableObject, IDi
         string confirmation,
         CancellationToken cancellationToken = default)
     {
+        CaptureUiContextIfAvailable();
         if (IsBusy)
             return false;
 
@@ -423,17 +454,18 @@ public sealed partial class SubscriptionPaywallViewModel : ObservableObject, IDi
             return false;
         }
 
+        StopCheckoutPollingLoop();
         IsBusy = true;
         try
         {
-            await _admin.DeleteFamilyAsync(DeleteConfirmationWord, cancellationToken).ConfigureAwait(false);
+            await _admin.DeleteFamilyAsync(DeleteConfirmationWord, cancellationToken);
             _store.Clear();
             return true;
         }
         catch (Exception ex)
         {
             if (CloudErrors.IsUnauthorized(ex))
-                await _session.HandleUnauthorizedAsync(ex, cancellationToken).ConfigureAwait(false);
+                await _session.HandleUnauthorizedAsync(ex, cancellationToken);
 
             SetStatus(CloudErrors.Describe(ex), isError: true);
             return false;
@@ -442,6 +474,40 @@ public sealed partial class SubscriptionPaywallViewModel : ObservableObject, IDi
         {
             IsBusy = false;
         }
+    }
+
+    public void SetViewForegroundState(bool isForeground)
+    {
+        if (_disposed)
+            return;
+
+        _isViewForeground = isForeground;
+        if (isForeground)
+            CaptureUiContextIfAvailable();
+
+        UpdateCheckoutPollingLoop();
+    }
+
+    public async Task OnAppResumedAsync(CancellationToken cancellationToken = default)
+    {
+        CaptureUiContextIfAvailable();
+        if (_disposed || !_appState.IsLinked || IsBusy)
+            return;
+
+        if (!IsUnlocked || HasActiveCheckout)
+        {
+            try
+            {
+                await _store.RefreshAsync(cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                if (CloudErrors.IsUnauthorized(ex))
+                    await _session.HandleUnauthorizedAsync(ex, cancellationToken);
+            }
+        }
+
+        UpdateCheckoutPollingLoop();
     }
 
     public static string NormalizeSchoolVoucherCode(string? raw)
@@ -485,7 +551,7 @@ public sealed partial class SubscriptionPaywallViewModel : ObservableObject, IDi
                     "Mã kích hoạt này đã sử dụng hết số lượt cho phép.",
                 "school_seats_exhausted" =>
                     "Nhà trường đã sử dụng hết tổng số suất bản quyền đã đăng ký. Vui lòng liên hệ ban quản trị nhà trường.",
-                "school_inactive" =>
+                "school_suspended" or "school_inactive" or "school_contract_expired" =>
                     "Hợp đồng gói tập thể của nhà trường hiện đã hết hạn hoặc tạm ngưng.",
                 "voucher_already_redeemed" =>
                     "Gia đình bạn đã kích hoạt mã nhà trường này trước đó rồi.",
@@ -506,25 +572,34 @@ public sealed partial class SubscriptionPaywallViewModel : ObservableObject, IDi
             return;
 
         _disposed = true;
+        _isViewForeground = false;
+        StopCheckoutPollingLoop();
         _store.Changed -= OnSubscriptionStoreChanged;
     }
 
     private void OnSubscriptionStoreChanged(FamilySubscriptionStatusDto? status) =>
-        ApplySubscriptionStatus(status, triggerUnlockEvent: true);
+        InvokeOnUi(() => ApplySubscriptionStatus(status, triggerUnlockEvent: _suppressAutoUnlockDepth == 0));
 
     private void ApplySubscriptionStatus(FamilySubscriptionStatusDto? status, bool triggerUnlockEvent)
     {
         if (status is null)
         {
+            _hadKnownMobileAccess = null;
             IsPaywallLocked = false;
             IsUnlocked = false;
+            ActiveCheckout = null;
+            QrPayload = string.Empty;
+            ActivatedSchoolName = string.Empty;
+            ActivatedClassLabel = string.Empty;
             CurrentStatusBadge = "Chưa tải trạng thái";
             CurrentPlanSummaryText = "Kiểm tra kết nối mạng để đồng bộ trạng thái gói bản quyền gia đình.";
+            StopCheckoutPollingLoop();
             return;
         }
 
         var hasAccess = SubscriptionStateStore.HasMobileAccess(status);
-        var wasLocked = IsPaywallLocked || !IsUnlocked;
+        var wasKnownLocked = _hadKnownMobileAccess == false;
+        _hadKnownMobileAccess = hasAccess;
 
         IsPaywallLocked = !hasAccess;
         IsUnlocked = hasAccess;
@@ -542,6 +617,11 @@ public sealed partial class SubscriptionPaywallViewModel : ObservableObject, IDi
             ActivatedSchoolName = status.SchoolOrganizationName!;
             ActivatedClassLabel = status.ClassLabel ?? string.Empty;
         }
+        else
+        {
+            ActivatedSchoolName = string.Empty;
+            ActivatedClassLabel = string.Empty;
+        }
 
         var zone = FamilyCalendar.Resolve(_appState.TimeZone);
         var expiryText = status.CurrentPeriodEndUtc is { } endUtc
@@ -556,12 +636,133 @@ public sealed partial class SubscriptionPaywallViewModel : ObservableObject, IDi
                 : $"{status.PlanDisplayNameVi} · Hiệu lực đến {expiryText}."
             : "Thời gian dùng thử hoặc gói thuê bao đã kết thúc. Chọn Gói Cá nhân Gia đình hoặc nhập Mã Tập thể Nhà trường để tiếp tục sử dụng ứng dụng di động (Chặn Web/Lịch học cơ bản trên máy tính vẫn hoạt động miễn phí).";
 
-        if (hasAccess && triggerUnlockEvent && wasLocked)
+        if (hasAccess)
+        {
+            StopCheckoutPollingLoop();
+        }
+
+        if (hasAccess && triggerUnlockEvent && wasKnownLocked)
         {
             ActiveCheckout = null;
             QrPayload = string.Empty;
             SetStatus($"Đã mở khóa bản quyền thành công: {status.PlanDisplayNameVi}!", isError: false);
             Unlocked?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    private void CaptureUiContextIfAvailable()
+    {
+        if (_uiSyncContext is null && SynchronizationContext.Current is { } current)
+        {
+            _uiSyncContext = current;
+        }
+    }
+
+    private void InvokeOnUi(Action action)
+    {
+        if (_uiDispatcher is not null)
+        {
+            _uiDispatcher(action);
+            return;
+        }
+
+        if (_uiSyncContext is { } ctx && !ReferenceEquals(SynchronizationContext.Current, ctx))
+        {
+            ctx.Post(static s => ((Action)s!)(), action);
+            return;
+        }
+
+        action();
+    }
+
+    private void UpdateCheckoutPollingLoop()
+    {
+        var shouldPoll = !_disposed
+            && _isViewForeground
+            && _appState.IsLinked
+            && HasActiveCheckout
+            && !IsUnlocked;
+
+        if (!shouldPoll)
+        {
+            StopCheckoutPollingLoop();
+            return;
+        }
+
+        if (_checkoutPollCts is not null)
+            return;
+
+        var cts = new CancellationTokenSource();
+        _checkoutPollCts = cts;
+        _ = RunCheckoutPollingLoopAsync(cts);
+    }
+
+    private void StopCheckoutPollingLoop()
+    {
+        var existing = Interlocked.Exchange(ref _checkoutPollCts, null);
+        if (existing is null)
+            return;
+
+        try
+        {
+            existing.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        finally
+        {
+            existing.Dispose();
+        }
+    }
+
+    private async Task RunCheckoutPollingLoopAsync(CancellationTokenSource cts)
+    {
+        var token = cts.Token;
+        var attempts = 0;
+        try
+        {
+            while (!token.IsCancellationRequested
+                && !_disposed
+                && _isViewForeground
+                && _appState.IsLinked
+                && HasActiveCheckout
+                && !IsUnlocked
+                && attempts < MaxCheckoutPollAttempts)
+            {
+                attempts++;
+                await _delay(DefaultCheckoutPollInterval, token);
+                if (token.IsCancellationRequested || !_isViewForeground || !HasActiveCheckout || IsUnlocked)
+                    break;
+
+                try
+                {
+                    await _store.RefreshAsync(token);
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    if (CloudErrors.IsUnauthorized(ex))
+                    {
+                        await _session.HandleUnauthorizedAsync(ex, CancellationToken.None);
+                        break;
+                    }
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        finally
+        {
+            if (ReferenceEquals(_checkoutPollCts, cts))
+            {
+                _checkoutPollCts = null;
+                cts.Dispose();
+            }
         }
     }
 
