@@ -46,6 +46,7 @@ public static class BillingCheckoutEndpoints
         HttpContext httpContext,
         CloudDbContext db,
         IBillingGateway gateway,
+        IOrderCodeGenerator orderCodeGenerator,
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
@@ -97,7 +98,7 @@ public static class BillingCheckoutEndpoints
         PaymentTransaction? transaction = null;
         for (var attempt = 0; attempt < 5; attempt++)
         {
-            orderCode = GenerateOrderCode(now);
+            orderCode = orderCodeGenerator.Next(now);
             var draft = gateway.BuildCheckout(orderCode, plan, expiresAt);
             transaction = new PaymentTransaction
             {
@@ -112,14 +113,15 @@ public static class BillingCheckoutEndpoints
                 CreatedAtUtc = now,
                 ExpiresAtUtc = expiresAt,
             };
-
-            db.PaymentTransactions.Add(transaction);
-            db.CloudAuditLogs.Add(CloudAudit.Create(
+            var auditLog = CloudAudit.Create(
                 familyId,
                 deviceId,
                 "BillingCheckoutCreated",
                 now,
-                new { orderCode, planCode = plan.Code, amountVnd = plan.PriceVnd }));
+                new { orderCode, planCode = plan.Code, amountVnd = plan.PriceVnd });
+
+            db.PaymentTransactions.Add(transaction);
+            db.CloudAuditLogs.Add(auditLog);
 
             try
             {
@@ -142,6 +144,7 @@ public static class BillingCheckoutEndpoints
             catch (DbUpdateException) when (attempt < 4)
             {
                 db.Entry(transaction).State = EntityState.Detached;
+                db.Entry(auditLog).State = EntityState.Detached;
             }
         }
 
@@ -165,6 +168,14 @@ public static class BillingCheckoutEndpoints
         if (!TryMapWebhookProvider(provider, out var providerKind))
         {
             return ApiResults.NotFound("Cổng thanh toán không được hỗ trợ.");
+        }
+
+        if (providerKind == PaymentProviderKind.Sandbox && !gateway.IsSandbox)
+        {
+            return ApiResults.Error(
+                StatusCodes.Status403Forbidden,
+                "sandbox_disabled",
+                "Webhook sandbox không khả dụng khi cổng thanh toán thực tế đang hoạt động.");
         }
 
         if (httpContext.Request.ContentLength > MaxWebhookBodyBytes)
@@ -220,12 +231,48 @@ public static class BillingCheckoutEndpoints
         if (payload is null
             || payload.OrderCode <= 0
             || string.IsNullOrWhiteSpace(payload.ProviderTransactionId)
-            || payload.ProviderTransactionId.Length > 128)
+            || payload.ProviderTransactionId.Length > 128
+            || string.IsNullOrWhiteSpace(payload.Status))
         {
             return ApiResults.InvalidRequest("Thông tin giao dịch trong webhook không hợp lệ.");
         }
 
+        var normalizedStatus = payload.Status.Trim().ToUpperInvariant();
         var rawHash = Convert.ToHexStringLower(SHA256.HashData(rawBody));
+
+        if (normalizedStatus is "CANCELLED" or "CANCELED" or "FAILED" or "EXPIRED")
+        {
+            return await HandleNonPaidWebhookStatusAsync(
+                db,
+                evaluator,
+                providerKind,
+                payload.OrderCode,
+                normalizedStatus,
+                markFailed: true,
+                rawHash,
+                now,
+                cancellationToken);
+        }
+
+        if (normalizedStatus is "PENDING" or "PROCESSING")
+        {
+            return await HandleNonPaidWebhookStatusAsync(
+                db,
+                evaluator,
+                providerKind,
+                payload.OrderCode,
+                normalizedStatus,
+                markFailed: false,
+                rawHash,
+                now,
+                cancellationToken);
+        }
+
+        if (normalizedStatus != "PAID")
+        {
+            return ApiResults.InvalidRequest("Trạng thái giao dịch trong webhook không hợp lệ.");
+        }
+
         return await CompleteOrderAtomicallyAsync(
             db,
             evaluator,
@@ -246,6 +293,7 @@ public static class BillingCheckoutEndpoints
         HttpContext httpContext,
         CloudDbContext db,
         GooglePlayBillingVerifier verifier,
+        IOrderCodeGenerator orderCodeGenerator,
         IFamilyEntitlementEvaluator evaluator,
         PushStreamRegistry pushStreams,
         IOptions<BillingOptions> billingOptions,
@@ -342,7 +390,7 @@ public static class BillingCheckoutEndpoints
                 FamilyId = familyId,
                 Provider = PaymentProviderKind.GooglePlay,
                 ProviderTransactionId = normalizedOrderId,
-                OrderCode = GenerateOrderCode(now),
+                OrderCode = orderCodeGenerator.Next(now),
                 PlanCode = plan.Code,
                 AmountVnd = plan.PriceVnd,
                 Currency = plan.Currency,
@@ -494,12 +542,28 @@ public static class BillingCheckoutEndpoints
                 return ApiResults.NotFound("Không tìm thấy đơn thanh toán tương ứng.");
             }
 
+            if (payment.Provider != providerKind)
+            {
+                return ApiResults.Error(
+                    StatusCodes.Status400BadRequest,
+                    "provider_mismatch",
+                    "Cổng thanh toán của webhook không khớp với đơn hàng.");
+            }
+
             if (payment.Status == PaymentTransactionStatus.Paid)
             {
                 var existingStatus = payment.FamilyId is { } fid
                     ? await evaluator.EvaluateFamilyAsync(fid, cancellationToken)
                     : null;
                 return Results.Ok(new BillingActivationResultDto(false, true, existingStatus));
+            }
+
+            if (payment.Status != PaymentTransactionStatus.Pending)
+            {
+                return ApiResults.Error(
+                    StatusCodes.Status409Conflict,
+                    "order_not_payable",
+                    "Đơn thanh toán đã bị hủy hoặc kết thúc.");
             }
 
             if (reportedAmountVnd != payment.AmountVnd)
@@ -543,11 +607,12 @@ public static class BillingCheckoutEndpoints
             try
             {
                 var updatedRows = await db.PaymentTransactions
-                    .Where(t => t.Id == payment.Id && t.Status == PaymentTransactionStatus.Pending)
+                    .Where(t => t.Id == payment.Id
+                        && t.Provider == providerKind
+                        && t.Status == PaymentTransactionStatus.Pending)
                     .ExecuteUpdateAsync(
                         setters => setters
                             .SetProperty(t => t.Status, PaymentTransactionStatus.Paid)
-                            .SetProperty(t => t.Provider, providerKind)
                             .SetProperty(t => t.ProviderTransactionId, providerTransactionId)
                             .SetProperty(t => t.PaidAtUtc, paidAtUtc)
                             .SetProperty(t => t.RawWebhookHashSha256, rawHash),
@@ -679,6 +744,84 @@ public static class BillingCheckoutEndpoints
             _ => anchor.AddMonths(1),
         };
 
+    private static async Task<IResult> HandleNonPaidWebhookStatusAsync(
+        CloudDbContext db,
+        IFamilyEntitlementEvaluator evaluator,
+        PaymentProviderKind providerKind,
+        long orderCode,
+        string normalizedStatus,
+        bool markFailed,
+        string rawHash,
+        DateTimeOffset nowUtc,
+        CancellationToken cancellationToken)
+    {
+        await ActivationWriteGate.WaitAsync(cancellationToken);
+        try
+        {
+            var payment = await db.PaymentTransactions
+                .FirstOrDefaultAsync(t => t.OrderCode == orderCode, cancellationToken);
+            if (payment is null)
+            {
+                return ApiResults.NotFound("Không tìm thấy đơn thanh toán tương ứng.");
+            }
+
+            if (payment.Provider != providerKind)
+            {
+                return ApiResults.Error(
+                    StatusCodes.Status400BadRequest,
+                    "provider_mismatch",
+                    "Cổng thanh toán của webhook không khớp với đơn hàng.");
+            }
+
+            var currentStatus = payment.FamilyId is { } fid
+                ? await evaluator.EvaluateFamilyAsync(fid, cancellationToken)
+                : null;
+
+            if (!markFailed || payment.Status == PaymentTransactionStatus.Paid)
+            {
+                return Results.Ok(new BillingActivationResultDto(
+                    Activated: false,
+                    Duplicate: payment.Status == PaymentTransactionStatus.Paid,
+                    currentStatus));
+            }
+
+            var updatedRows = await db.PaymentTransactions
+                .Where(t => t.Id == payment.Id
+                    && t.Provider == providerKind
+                    && t.Status == PaymentTransactionStatus.Pending)
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(t => t.Status, PaymentTransactionStatus.Failed)
+                        .SetProperty(t => t.RawWebhookHashSha256, rawHash),
+                    cancellationToken);
+
+            if (updatedRows > 0)
+            {
+                db.CloudAuditLogs.Add(CloudAudit.Create(
+                    payment.FamilyId,
+                    null,
+                    "BillingWebhookOrderNotPaid",
+                    nowUtc,
+                    new
+                    {
+                        orderCode,
+                        provider = providerKind.ToString(),
+                        status = normalizedStatus,
+                    }));
+                await db.SaveChangesAsync(cancellationToken);
+            }
+
+            return Results.Ok(new BillingActivationResultDto(
+                Activated: false,
+                Duplicate: updatedRows == 0,
+                currentStatus));
+        }
+        finally
+        {
+            ActivationWriteGate.Release();
+        }
+    }
+
     private static bool TryMapWebhookProvider(string? raw, out PaymentProviderKind kind)
     {
         switch (raw?.Trim().ToLowerInvariant())
@@ -694,12 +837,5 @@ public static class BillingCheckoutEndpoints
                 kind = default;
                 return false;
         }
-    }
-
-    private static long GenerateOrderCode(DateTimeOffset nowUtc)
-    {
-        var secondsPart = nowUtc.ToUnixTimeSeconds() % 10_000_000L;
-        var randomPart = RandomNumberGenerator.GetInt32(100_000, 999_999);
-        return (secondsPart * 1_000_000L) + randomPart;
     }
 }
