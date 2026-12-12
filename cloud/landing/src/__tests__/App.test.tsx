@@ -1,80 +1,181 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { App } from '../App';
+import { App, parseRouteOrHashAppId } from '../App';
+import { MAC_DESKTOP_CONTENT } from '../data/macDesktopData';
 import { renderPage } from '../entry-server';
 
-describe('EduFocus Competition Showcase Landing Page', () => {
-  it('prominently displays both student authors (Đào Duy Hưng & Nguyễn Trường Giang) with exact class and birth date', () => {
-    render(<App initialLocale="vi" />);
+describe('EduFocus Authentic MacBook Pro / macOS Sequoia Desktop Experience', () => {
+  it('boots onto a clean MacBook Desktop (no app window open initially) with Finder Menu Bar, Dock, and both student authors', () => {
+    const { container } = render(<App initialLocale="vi" />);
 
-    expect(screen.getAllByText('Đào Duy Hưng').length).toBeGreaterThanOrEqual(2);
-    expect(screen.getAllByText('Nguyễn Trường Giang').length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText('11B5')).toBeInTheDocument();
-    expect(screen.getByText('10/03/2010')).toBeInTheDocument();
-    expect(screen.getByText('10C1')).toBeInTheDocument();
-    expect(screen.getByText('04/12/2011')).toBeInTheDocument();
+    // Single h1 & zero inline styles
+    expect(container.querySelectorAll('h1').length).toBe(1);
+    expect(container.querySelectorAll('[style]').length).toBe(0);
+
+    // No app window controls exist until an app icon is clicked!
+    expect(screen.queryByRole('group', { name: /Window controls/i })).not.toBeInTheDocument();
+
+    // Menu Bar shows Finder by default + Dock Finder icon + Full Screen button
+    expect(screen.getAllByRole('button', { name: 'Finder' }).length).toBe(2);
+    expect(screen.getByRole('button', { name: /Full màn hình/i })).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: /macOS Application Dock/i })).toBeInTheDocument();
+
+    // Both student authors appear on the Sonoma Desktop Widget
+    expect(screen.getAllByText(/Đào Duy Hưng/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/Nguyễn Trường Giang/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/11B5/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/10\/03\/2010/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/10C1/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText(/04\/12\/2011/i).length).toBeGreaterThanOrEqual(1);
   });
 
-  it('contains zero references to Thanhtrungdev anywhere in VI/EN rendered DOM or HTML templates', () => {
+  it('contains zero references to Thanhtrungdev or Open-Source / MIT / GitHub anywhere in VI/EN data, SSR HTML, or templates', () => {
     const viHtml = renderPage('vi');
     const enHtml = renderPage('en');
+    const viPrivacyHtml = renderPage('vi', 'privacy');
+    const enArchHtml = renderPage('en', 'architecture');
     const rootIndex = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8');
     const enIndex = readFileSync(resolve(process.cwd(), 'en/index.html'), 'utf8');
+    const viManifest = readFileSync(resolve(process.cwd(), 'public/site.webmanifest'), 'utf8');
+    const enManifest = readFileSync(resolve(process.cwd(), 'public/en/site.webmanifest'), 'utf8');
+    const dataDump = JSON.stringify(MAC_DESKTOP_CONTENT);
 
-    expect(viHtml.toLowerCase()).not.toContain('thanhtrung');
-    expect(enHtml.toLowerCase()).not.toContain('thanhtrung');
-    expect(rootIndex.toLowerCase()).not.toContain('thanhtrung');
-    expect(enIndex.toLowerCase()).not.toContain('thanhtrung');
+    expect(parseRouteOrHashAppId('/privacy', '')).toBe('privacy');
+    expect(parseRouteOrHashAppId('/dpia/', '')).toBe('privacy');
+    expect(parseRouteOrHashAppId('/en/security', '')).toBe('privacy');
+    expect(parseRouteOrHashAppId('/architecture', '')).toBe('architecture');
+    expect(viPrivacyHtml).toContain('/privacy/');
+    expect(viPrivacyHtml).toContain('/dpia/');
+    expect(viPrivacyHtml).toContain('/security/');
+
+    const forbiddenSubstrings = [
+      'thanhtrung',
+      'mã nguồn mở',
+      'ma nguon mo',
+      'open source',
+      'open-source',
+      'opensource.org',
+      'mit license',
+      'mit source',
+      'mit repository',
+      'giấy phép mit',
+      'github.com',
+      'cong-ty-tnnh-q-tech',
+    ];
+
+    for (const source of [
+      viHtml,
+      enHtml,
+      viPrivacyHtml,
+      enArchHtml,
+      rootIndex,
+      enIndex,
+      viManifest,
+      enManifest,
+      dataDump,
+    ]) {
+      const lower = source.toLowerCase();
+      for (const forbidden of forbiddenSubstrings) {
+        expect(lower).not.toContain(forbidden);
+      }
+    }
   });
 
-  it('emits zero inline style attributes to satisfy strict Content-Security-Policy (style-src self)', () => {
+  it('opens Overview, Authors, Features & AI, and Architecture windows only when clicked on the Dock', () => {
     const { container } = render(<App initialLocale="vi" />);
-    expect(container.querySelectorAll('[style]').length).toBe(0);
+    const dock = screen.getByRole('navigation', { name: /macOS Application Dock/i });
 
-    fireEvent.click(screen.getByRole('tab', { name: /Báo cáo Parent Mode/i }));
-    expect(container.querySelectorAll('[style]').length).toBe(0);
-
+    // 1. Click "EduFocus" on Dock -> opens Overview window & 3-mode simulator
+    fireEvent.click(within(dock).getByRole('button', { name: /EduFocus —/i }));
+    expect(screen.getByRole('group', { name: /Window controls/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('tab', { name: /App Phụ huynh/i }));
+    fireEvent.click(
+      screen.getByRole('button', { name: /Xem nhanh Màn hình & Webcam \(Sinh trắc học\)/i }),
+    );
+    expect(screen.getByText(/Burn-on-Read HTTP 200/i)).toBeInTheDocument();
+    expect(container.querySelectorAll('h1').length).toBe(1);
+    expect(container.querySelectorAll('[style]').length).toBe(0);
+
+    // 2. Click "Tác giả" on Dock -> opens Student Authors window
+    fireEvent.click(within(dock).getByRole('button', { name: /Tác giả —/i }));
+    expect(
+      screen.getByText(/Hai học sinh trực tiếp nghiên cứu, thiết kế và lập trình dự án EduFocus/i),
+    ).toBeInTheDocument();
+    expect(container.querySelectorAll('h1').length).toBe(1);
+
+    // 3. Click "Tính năng & AI" on Dock -> Eye Gaze/Yawn & E2EE Snapshot
+    fireEvent.click(within(dock).getByRole('button', { name: /Tính năng & AI —/i }));
+    expect(
+      screen.getByText(/Nhận dạng Ánh mắt \(Iris Gaze\) & Phát hiện Ngáp \(Yawn MAR\) trên RAM/i),
+    ).toBeInTheDocument();
+
+    // 4. Click "Kiến trúc" on Dock
+    fireEvent.click(within(dock).getByRole('button', { name: /Kiến trúc —/i }));
+    fireEvent.click(screen.getByRole('button', { name: /PHÂN HỆ 02/i }));
+    expect(screen.getByText(/YuNet \+ FaceMesh Iris 478 điểm/i)).toBeInTheDocument();
     expect(container.querySelectorAll('[style]').length).toBe(0);
   });
 
-  it('supports interactive 3-mode simulator, architecture explorer, feature filtering, FAQ accordion, and VI/EN toggle', () => {
-    render(<App initialLocale="vi" />);
+  it('opens Privacy, Plans, Jury Q&A, Finder, and Trash apps and supports Minimize, Full-Screen, and Close', () => {
+    const { container } = render(<App initialLocale="vi" />);
+    const dock = screen.getByRole('navigation', { name: /macOS Application Dock/i });
 
-    // 1. Simulator tabs
-    fireEvent.click(screen.getByRole('tab', { name: /Báo cáo Parent Mode/i }));
+    // Open Plans (B2C + School B2B)
+    fireEvent.click(within(dock).getByRole('button', { name: /Gói triển khai —/i }));
+    expect(screen.getByText('Gói Cá nhân & Gia đình')).toBeInTheDocument();
+    expect(screen.getByText('Gói Tập thể Nhà trường (Seat Pool)')).toBeInTheDocument();
+
+    // Green Traffic Light enters Window Full Screen
+    fireEvent.click(screen.getByRole('button', { name: /Phóng to cửa sổ toàn màn hình/i }));
+    expect(screen.getByText(/Thu nhỏ khung/i)).toBeInTheDocument();
+
+    // Yellow Traffic Light minimizes window to Dock stack -> returns to clean Desktop
+    fireEvent.click(screen.getByRole('button', { name: /Thu nhỏ cửa sổ xuống thanh Dock/i }));
+    expect(screen.queryByRole('group', { name: /Window controls/i })).not.toBeInTheDocument();
+    expect(within(dock).getByTitle(/Khôi phục cửa sổ Gói triển khai/i)).toBeInTheDocument();
+
+    // Restore from minimized Dock icon, then Red Traffic Light closes window completely
+    fireEvent.click(within(dock).getByTitle(/Khôi phục cửa sổ Gói triển khai/i));
+    expect(screen.getByText('Gói Cá nhân & Gia đình')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng cửa sổ' }));
+    expect(screen.queryByRole('group', { name: /Window controls/i })).not.toBeInTheDocument();
+
+    // Open Finder & Trash from Dock
+    fireEvent.click(within(dock).getByRole('button', { name: 'Finder' }));
+    expect(screen.getByText(/7 ứng dụng thuyết trình sẵn sàng/i)).toBeInTheDocument();
+    fireEvent.click(within(dock).getByRole('button', { name: 'Thùng rác' }));
     expect(
-      screen.getByText(/Biểu đồ thời lượng tự học 7 ngày gần nhất/i),
+      screen.getByText(/Thùng rác — Các rào cản học tập đã được EduFocus loại bỏ/i),
     ).toBeInTheDocument();
+    expect(container.querySelectorAll('[style]').length).toBe(0);
+  });
 
-    fireEvent.click(screen.getByRole('tab', { name: /App Phụ huynh/i }));
-    expect(
-      screen.getByText(/Tắt bảo vệ \(Yêu cầu Vân tay \/ Khuôn mặt\)/i),
-    ).toBeInTheDocument();
+  it('supports Control Center wallpaper switching, About This MacBook, Context Menu, Spotlight, and VI/EN toggle', () => {
+    const { container } = render(<App initialLocale="vi" />);
 
-    // 2. Architecture explorer tabs
+    // Control Center -> Switch Wallpaper to Monterey
+    fireEvent.click(screen.getByRole('button', { name: 'Control Center' }));
+    fireEvent.click(screen.getByRole('button', { name: /Monterey/i }));
+    expect(container.firstElementChild?.className).toContain('macos-wallpaper-monterey');
+
+    // System Menu -> About This MacBook
     fireEvent.click(
-      screen.getByRole('tab', {
-        name: /Pipeline AI Thị giác máy tính không lưu trữ/i,
-      }),
+      screen.getByRole('button', { name: /Hồ sơ Đề tài Khoa học Kỹ thuật/i }),
     );
-    expect(screen.getByText(/1 – 2 FPS/i)).toBeInTheDocument();
-
-    // 3. Feature category filter
-    fireEvent.click(screen.getByRole('button', { name: 'AI & Báo cáo' }));
+    fireEvent.click(screen.getByRole('button', { name: /Giới thiệu về MacBook Đề tài/i }));
+    expect(screen.getByRole('dialog', { name: 'About This MacBook' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Hồ sơ chi tiết nhóm tác giả/i }));
     expect(
-      screen.getByText('Ước lượng sự tập trung ngay trên RAM (0 lưu ảnh)'),
+      screen.getByText(/Hai học sinh trực tiếp nghiên cứu, thiết kế và lập trình dự án EduFocus/i),
     ).toBeInTheDocument();
 
-    // 4. Language toggle VI -> EN
-    const enSwitch = screen.getAllByRole('link', { name: 'EN' })[0];
-    fireEvent.click(enSwitch);
+    // Language switch VI -> EN
+    fireEvent.click(screen.getAllByRole('link', { name: 'EN' })[0]);
     expect(
-      screen.getByText(/SCIENCE, ENGINEERING & EDUCATIONAL TECHNOLOGY PROJECT/i),
+      screen.getByText(/Researched, architected, and programmed by two high-school students/i),
     ).toBeInTheDocument();
-    expect(screen.getAllByText('Đào Duy Hưng').length).toBeGreaterThanOrEqual(2);
-    expect(screen.getAllByText('Nguyễn Trường Giang').length).toBeGreaterThanOrEqual(2);
+    expect(container.querySelectorAll('[style]').length).toBe(0);
   });
 });

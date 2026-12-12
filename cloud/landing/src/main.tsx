@@ -1,7 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot, hydrateRoot } from 'react-dom/client';
 import { App } from './App';
-import type { Locale } from './data/landingContent';
+import type { Locale } from './data/macDesktopData';
 import './styles/index.css';
 
 function resolveInitialLocale(): Locale {

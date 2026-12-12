@@ -1,74 +1,682 @@
-import { useEffect, useState } from 'react';
-import { LANDING_CONTENT, type Locale } from './data/landingContent';
-import { Navbar } from './components/Navbar';
-import { HeroSection } from './components/HeroSection';
-import { AuthorsSection } from './components/AuthorsSection';
-import { ProblemMatrixSection } from './components/ProblemMatrixSection';
-import { ArchitectureSection } from './components/ArchitectureSection';
-import { FeaturesBentoSection } from './components/FeaturesBentoSection';
-import { WorkflowSection } from './components/WorkflowSection';
-import { PrivacyEthicsSection } from './components/PrivacyEthicsSection';
-import { FaqSection } from './components/FaqSection';
-import { ClosingShowcaseSection } from './components/ClosingShowcaseSection';
-import { Footer } from './components/Footer';
+import { useCallback, useEffect, useState } from 'react';
+import {
+  MAC_APP_ORDER,
+  MAC_DESKTOP_CONTENT,
+  type Locale,
+  type MacAppId,
+} from './data/macDesktopData';
+import { MacMenuBar, type ActiveSurfaceKind } from './components/mac/MacMenuBar';
+import type {
+  MacBrightnessLevel,
+  MacWallpaperId,
+} from './components/mac/MacControlCenter';
+import { MacDesktopSurface } from './components/mac/MacDesktopSurface';
+import { MacWindow } from './components/mac/MacWindow';
+import { MacDock } from './components/mac/MacDock';
+import { MacLaunchpadModal } from './components/mac/MacLaunchpadModal';
+import { MacSpotlightModal } from './components/mac/MacSpotlightModal';
+import { MacAboutModal } from './components/mac/MacAboutModal';
+import { MacMissionControlModal } from './components/mac/MacMissionControlModal';
+import { MacLockScreen } from './components/mac/MacLockScreen';
+import { MacContextMenu, type ContextZone } from './components/mac/MacContextMenu';
+import { OverviewAppView } from './components/apps/OverviewAppView';
+import { AuthorsAppView } from './components/apps/AuthorsAppView';
+import { FeaturesAiAppView } from './components/apps/FeaturesAiAppView';
+import { ArchitectureAppView } from './components/apps/ArchitectureAppView';
+import { PrivacyAppView } from './components/apps/PrivacyAppView';
+import { PlansAppView } from './components/apps/PlansAppView';
+import { JuryFaqAppView } from './components/apps/JuryFaqAppView';
+import { MacFinderView } from './components/apps/MacFinderView';
+import { MacTrashView } from './components/apps/MacTrashView';
 
 export interface AppProps {
   readonly initialLocale?: Locale;
+  readonly initialAppId?: MacAppId;
 }
 
-export function App({ initialLocale = 'vi' }: AppProps) {
+const WALLPAPER_CLASS_MAP: Record<MacWallpaperId, string> = {
+  sequoia: 'macos-wallpaper-sequoia',
+  sonoma: 'macos-wallpaper-sonoma',
+  monterey: 'macos-wallpaper-monterey',
+  midnight: 'macos-wallpaper-midnight',
+};
+
+const WALLPAPER_ORDER: readonly MacWallpaperId[] = [
+  'sequoia',
+  'sonoma',
+  'monterey',
+  'midnight',
+];
+
+export function parseRouteOrHashAppId(pathname: string, hash: string): MacAppId | null {
+  const cleanedHash = hash.replace(/^#/, '').trim().toLowerCase();
+  if (cleanedHash === 'dpia' || cleanedHash === 'security') {
+    return 'privacy';
+  }
+  if ((MAC_APP_ORDER as readonly string[]).includes(cleanedHash)) {
+    return cleanedHash as MacAppId;
+  }
+
+  const normalizedPath = pathname
+    .replace(/^\/en(?=\/|$)/i, '')
+    .replace(/^\/+|\/+$/g, '')
+    .toLowerCase();
+
+  switch (normalizedPath) {
+    case 'privacy':
+    case 'dpia':
+    case 'security':
+      return 'privacy';
+    case 'architecture':
+      return 'architecture';
+    case 'plans':
+      return 'plans';
+    case 'features':
+      return 'features';
+    case 'authors':
+      return 'authors';
+    case 'faq':
+      return 'faq';
+    default:
+      return null;
+  }
+}
+
+function resolveContextZone(x: number, y: number): ContextZone {
+  const w = typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : 1280;
+  const h = typeof window !== 'undefined' && window.innerHeight > 0 ? window.innerHeight : 800;
+  const col = x < w * 0.34 ? 'l' : x < w * 0.68 ? 'c' : 'r';
+  const row = y < h * 0.34 ? 't' : y < h * 0.68 ? 'm' : 'b';
+  return `${row}${col}` as ContextZone;
+}
+
+export function App({ initialLocale = 'vi', initialAppId }: AppProps) {
   const [locale, setLocale] = useState<Locale>(initialLocale);
-  const content = LANDING_CONTENT[locale];
+  // By default on boot: pure clean MacBook Desktop (unless deep-linked via /privacy, /dpia, /security, /architecture, etc.)
+  const [openAppIds, setOpenAppIds] = useState<readonly MacAppId[]>(
+    initialAppId ? [initialAppId] : [],
+  );
+  const [minimizedAppIds, setMinimizedAppIds] = useState<readonly MacAppId[]>([]);
+  const [isFinderOpen, setIsFinderOpen] = useState<boolean>(false);
+  const [isTrashOpen, setIsTrashOpen] = useState<boolean>(false);
+  const [focusedSurface, setFocusedSurface] = useState<ActiveSurfaceKind>(initialAppId ?? null);
+  const [bouncingId, setBouncingId] = useState<string | null>(null);
+
+  // Fullscreen & MacBook OS settings
+  const [isWindowFullscreen, setIsWindowFullscreen] = useState<boolean>(false);
+  const [isBrowserFullscreen, setIsBrowserFullscreen] = useState<boolean>(false);
+  const [wallpaper, setWallpaper] = useState<MacWallpaperId>('sequoia');
+  const [brightness, setBrightness] = useState<MacBrightnessLevel>('full');
+  const [focusModeOn, setFocusModeOn] = useState<boolean>(true);
+  const [stageManagerOn, setStageManagerOn] = useState<boolean>(true);
+
+  // macOS System Modals
+  const [isLaunchpadOpen, setIsLaunchpadOpen] = useState<boolean>(false);
+  const [isSpotlightOpen, setIsSpotlightOpen] = useState<boolean>(false);
+  const [isAboutMacOpen, setIsAboutMacOpen] = useState<boolean>(false);
+  const [isMissionControlOpen, setIsMissionControlOpen] = useState<boolean>(false);
+  const [isLocked, setIsLocked] = useState<boolean>(false);
+  const [contextZone, setContextZone] = useState<ContextZone | null>(null);
+
+  const content = MAC_DESKTOP_CONTENT[locale];
 
   useEffect(() => {
     document.documentElement.lang = locale;
     document.title = content.metaTitle;
   }, [locale, content.metaTitle]);
 
-  const handleSelectLocale = (next: Locale) => {
-    if (next === locale) {
+  const triggerBounce = useCallback((id: string) => {
+    setBouncingId(id);
+    window.setTimeout(() => {
+      setBouncingId((curr) => (curr === id ? null : curr));
+    }, 650);
+  }, []);
+
+  const handleOpenApp = useCallback(
+    (id: MacAppId) => {
+      setOpenAppIds((prev) => {
+        const without = prev.filter((item) => item !== id);
+        if (!prev.includes(id)) {
+          triggerBounce(id);
+        }
+        return [...without, id];
+      });
+      setMinimizedAppIds((prev) => prev.filter((item) => item !== id));
+      setFocusedSurface(id);
+      setIsLaunchpadOpen(false);
+      setIsSpotlightOpen(false);
+      setIsMissionControlOpen(false);
+      setContextZone(null);
+
+      if (typeof window !== 'undefined') {
+        window.history.replaceState(null, '', `${window.location.pathname}#${id}`);
+      }
+    },
+    [triggerBounce],
+  );
+
+  const handleOpenFinder = useCallback(() => {
+    if (!isFinderOpen) {
+      triggerBounce('finder');
+    }
+    setIsFinderOpen(true);
+    setFocusedSurface('finder');
+    setIsLaunchpadOpen(false);
+    setIsSpotlightOpen(false);
+    setIsMissionControlOpen(false);
+    setContextZone(null);
+  }, [isFinderOpen, triggerBounce]);
+
+  const handleOpenTrash = useCallback(() => {
+    setIsTrashOpen(true);
+    setFocusedSurface('trash');
+    setIsLaunchpadOpen(false);
+    setIsSpotlightOpen(false);
+    setIsMissionControlOpen(false);
+    setContextZone(null);
+  }, []);
+
+  const findNextFocusAfterClosing = useCallback(
+    (
+      nextOpenApps: readonly MacAppId[],
+      nextMinApps: readonly MacAppId[],
+      nextFinder: boolean,
+      nextTrash: boolean,
+    ): ActiveSurfaceKind => {
+      const visibleApps = nextOpenApps.filter((a) => !nextMinApps.includes(a));
+      if (visibleApps.length > 0) {
+        return visibleApps[visibleApps.length - 1];
+      }
+      if (nextFinder) {
+        return 'finder';
+      }
+      if (nextTrash) {
+        return 'trash';
+      }
+      return null;
+    },
+    [],
+  );
+
+  const handleCloseAppById = useCallback(
+    (id: MacAppId) => {
+      const nextOpen = openAppIds.filter((item) => item !== id);
+      const nextMin = minimizedAppIds.filter((item) => item !== id);
+      setOpenAppIds(nextOpen);
+      setMinimizedAppIds(nextMin);
+      if (focusedSurface === id) {
+        const nextFocus = findNextFocusAfterClosing(nextOpen, nextMin, isFinderOpen, isTrashOpen);
+        setFocusedSurface(nextFocus);
+        if (nextFocus === null) {
+          setIsWindowFullscreen(false);
+          if (typeof window !== 'undefined') {
+            window.history.replaceState(null, '', window.location.pathname);
+          }
+        }
+      }
+    },
+    [
+      findNextFocusAfterClosing,
+      focusedSurface,
+      isFinderOpen,
+      isTrashOpen,
+      minimizedAppIds,
+      openAppIds,
+    ],
+  );
+
+  const handleCloseFocusedWindow = useCallback(() => {
+    if (focusedSurface === null) {
       return;
     }
-    setLocale(next);
-    if (typeof window !== 'undefined') {
-      const targetPath = next === 'en' ? '/en/' : '/';
-      const hash = window.location.hash ?? '';
-      window.history.replaceState(null, '', `${targetPath}${hash}`);
+    if (focusedSurface === 'finder') {
+      setIsFinderOpen(false);
+      const next = findNextFocusAfterClosing(openAppIds, minimizedAppIds, false, isTrashOpen);
+      setFocusedSurface(next);
+      if (next === null) setIsWindowFullscreen(false);
+      return;
     }
+    if (focusedSurface === 'trash') {
+      setIsTrashOpen(false);
+      const next = findNextFocusAfterClosing(openAppIds, minimizedAppIds, isFinderOpen, false);
+      setFocusedSurface(next);
+      if (next === null) setIsWindowFullscreen(false);
+      return;
+    }
+    handleCloseAppById(focusedSurface);
+  }, [
+    findNextFocusAfterClosing,
+    focusedSurface,
+    handleCloseAppById,
+    isFinderOpen,
+    isTrashOpen,
+    minimizedAppIds,
+    openAppIds,
+  ]);
+
+  const handleMinimizeFocusedWindow = useCallback(() => {
+    setIsWindowFullscreen(false);
+    if (focusedSurface === null) {
+      return;
+    }
+    if (focusedSurface === 'finder') {
+      setIsFinderOpen(false);
+      setFocusedSurface(
+        findNextFocusAfterClosing(openAppIds, minimizedAppIds, false, isTrashOpen),
+      );
+      return;
+    }
+    if (focusedSurface === 'trash') {
+      setIsTrashOpen(false);
+      setFocusedSurface(
+        findNextFocusAfterClosing(openAppIds, minimizedAppIds, isFinderOpen, false),
+      );
+      return;
+    }
+    const nextMin = minimizedAppIds.includes(focusedSurface)
+      ? minimizedAppIds
+      : [...minimizedAppIds, focusedSurface];
+    setMinimizedAppIds(nextMin);
+    setFocusedSurface(
+      findNextFocusAfterClosing(openAppIds, nextMin, isFinderOpen, isTrashOpen),
+    );
+  }, [
+    findNextFocusAfterClosing,
+    focusedSurface,
+    isFinderOpen,
+    isTrashOpen,
+    minimizedAppIds,
+    openAppIds,
+  ]);
+
+  const handleCloseAllWindows = useCallback(() => {
+    setOpenAppIds([]);
+    setMinimizedAppIds([]);
+    setIsFinderOpen(false);
+    setIsTrashOpen(false);
+    setFocusedSurface(null);
+    setIsWindowFullscreen(false);
+    if (typeof window !== 'undefined') {
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+  }, []);
+
+  const handleToggleBrowserFullscreen = useCallback(() => {
+    if (typeof document === 'undefined') {
+      return;
+    }
+    if (!document.fullscreenElement) {
+      if (typeof document.documentElement.requestFullscreen === 'function') {
+        void document.documentElement
+          .requestFullscreen()
+          .then(() => setIsBrowserFullscreen(true))
+          .catch(() => setIsWindowFullscreen((prev) => !prev));
+      } else {
+        setIsWindowFullscreen((prev) => !prev);
+      }
+    } else if (typeof document.exitFullscreen === 'function') {
+      void document
+        .exitFullscreen()
+        .then(() => setIsBrowserFullscreen(false))
+        .catch(() => {});
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    const fromRouteOrHash = parseRouteOrHashAppId(window.location.pathname, window.location.hash);
+    if (fromRouteOrHash) {
+      setOpenAppIds([fromRouteOrHash]);
+      setFocusedSurface(fromRouteOrHash);
+    }
+
+    const handleFullscreenChange = () => {
+      setIsBrowserFullscreen(Boolean(document.fullscreenElement));
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setIsSpotlightOpen((prev) => !prev);
+        setIsLaunchpadOpen(false);
+        return;
+      }
+      if (event.key === 'F4') {
+        event.preventDefault();
+        setIsLaunchpadOpen((prev) => !prev);
+        return;
+      }
+      if (event.key === 'F3') {
+        event.preventDefault();
+        setIsMissionControlOpen((prev) => !prev);
+        return;
+      }
+      if (event.key === 'Escape' && isWindowFullscreen) {
+        setIsWindowFullscreen(false);
+      }
+    };
+
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('fullscreenchange', handleFullscreenChange);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isWindowFullscreen]);
+
+  const handleSelectLocale = useCallback(
+    (next: Locale) => {
+      if (next === locale) {
+        return;
+      }
+      setLocale(next);
+      if (typeof window !== 'undefined') {
+        const targetPath = next === 'en' ? '/en/' : '/';
+        const hash = window.location.hash ?? '';
+        window.history.replaceState(null, '', `${targetPath}${hash}`);
+      }
+    },
+    [locale],
+  );
+
+  const renderFocusedWindow = () => {
+    if (focusedSurface === null) {
+      return null;
+    }
+
+    const visibleOpenCount =
+      openAppIds.filter((id) => !minimizedAppIds.includes(id)).length +
+      (isFinderOpen ? 1 : 0) +
+      (isTrashOpen ? 1 : 0);
+
+    if (focusedSurface === 'finder') {
+      return (
+        <MacWindow
+          locale={locale}
+          windowId="finder"
+          windowTitle={
+            locale === 'vi'
+              ? 'Finder — Macintosh HD ▸ Ứng dụng Đề tài EduFocus'
+              : 'Finder — Macintosh HD ▸ EduFocus Applications'
+          }
+          apps={content.apps}
+          showAppSidebar={true}
+          isWindowFullscreen={isWindowFullscreen}
+          hasBackgroundWindows={visibleOpenCount > 1}
+          onSelectApp={handleOpenApp}
+          onCloseWindow={handleCloseFocusedWindow}
+          onMinimizeWindow={handleMinimizeFocusedWindow}
+          onToggleWindowFullscreen={() => setIsWindowFullscreen((prev) => !prev)}
+          onOpenLaunchpad={() => setIsLaunchpadOpen(true)}
+        >
+          <MacFinderView
+            locale={locale}
+            apps={content.apps}
+            authors={content.authorsApp.members}
+            onOpenApp={handleOpenApp}
+          />
+        </MacWindow>
+      );
+    }
+
+    if (focusedSurface === 'trash') {
+      return (
+        <MacWindow
+          locale={locale}
+          windowId="trash"
+          windowTitle={locale === 'vi' ? 'Thùng rác — macOS Finder' : 'Trash — macOS Finder'}
+          apps={content.apps}
+          showAppSidebar={false}
+          isWindowFullscreen={isWindowFullscreen}
+          hasBackgroundWindows={visibleOpenCount > 1}
+          onSelectApp={handleOpenApp}
+          onCloseWindow={handleCloseFocusedWindow}
+          onMinimizeWindow={handleMinimizeFocusedWindow}
+          onToggleWindowFullscreen={() => setIsWindowFullscreen((prev) => !prev)}
+          onOpenLaunchpad={() => setIsLaunchpadOpen(true)}
+        >
+          <MacTrashView locale={locale} onOpenApp={handleOpenApp} />
+        </MacWindow>
+      );
+    }
+
+    if (minimizedAppIds.includes(focusedSurface)) {
+      return null;
+    }
+
+    const activeApp =
+      content.apps.find((a) => a.id === focusedSurface) ?? content.apps[0];
+
+    let bodyNode;
+    switch (activeApp.id) {
+      case 'overview':
+        bodyNode = (
+          <OverviewAppView
+            locale={locale}
+            content={content.overviewApp}
+            onOpenApp={handleOpenApp}
+          />
+        );
+        break;
+      case 'authors':
+        bodyNode = <AuthorsAppView content={content.authorsApp} />;
+        break;
+      case 'features':
+        bodyNode = <FeaturesAiAppView content={content.featuresApp} />;
+        break;
+      case 'architecture':
+        bodyNode = <ArchitectureAppView content={content.architectureApp} />;
+        break;
+      case 'privacy':
+        bodyNode = <PrivacyAppView locale={locale} content={content.privacyApp} />;
+        break;
+      case 'plans':
+        bodyNode = <PlansAppView content={content.plansApp} />;
+        break;
+      case 'faq':
+        bodyNode = <JuryFaqAppView content={content.faqApp} />;
+        break;
+    }
+
+    return (
+      <MacWindow
+        locale={locale}
+        windowId={activeApp.id}
+        windowTitle={activeApp.windowTitle}
+        gradientClass={activeApp.gradientClass}
+        apps={content.apps}
+        showAppSidebar={true}
+        isWindowFullscreen={isWindowFullscreen}
+        hasBackgroundWindows={visibleOpenCount > 1}
+        onSelectApp={handleOpenApp}
+        onCloseWindow={handleCloseFocusedWindow}
+        onMinimizeWindow={handleMinimizeFocusedWindow}
+        onToggleWindowFullscreen={() => setIsWindowFullscreen((prev) => !prev)}
+        onOpenLaunchpad={() => setIsLaunchpadOpen(true)}
+      >
+        {bodyNode}
+      </MacWindow>
+    );
   };
 
+  const wallpaperClass = WALLPAPER_CLASS_MAP[wallpaper];
+
   return (
-    <div className="min-h-screen flex flex-col bg-[#050814] text-slate-100">
+    <div
+      className={`${wallpaperClass} relative flex h-screen w-screen flex-col justify-between overflow-hidden select-none text-slate-100`}
+    >
+      {/* Display Brightness Simulation Overlay (Control Center) */}
+      {brightness !== 'full' ? (
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none fixed inset-0 z-40 ${
+            brightness === 'comfortable' ? 'bg-black/15' : 'bg-black/32'
+          }`}
+        />
+      ) : null}
+
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-xl focus:bg-indigo-500 focus:px-4 focus:py-2.5 focus:text-xs focus:font-bold focus:text-white focus:shadow-lg"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-10 focus:z-50 focus:rounded-xl focus:bg-blue-600 focus:px-4 focus:py-2 focus:text-xs focus:font-bold focus:text-white focus:shadow-lg"
       >
         {content.skipLink}
       </a>
 
-      <Navbar
+      <MacMenuBar
         locale={locale}
-        content={content.nav}
+        menuBar={content.menuBar}
+        apps={content.apps}
+        focusedSurface={focusedSurface}
+        openAppIds={openAppIds}
+        minimizedAppIds={minimizedAppIds}
+        isWindowFullscreen={isWindowFullscreen}
+        isBrowserFullscreen={isBrowserFullscreen}
+        wallpaper={wallpaper}
+        brightness={brightness}
+        focusModeOn={focusModeOn}
+        stageManagerOn={stageManagerOn}
+        onOpenApp={handleOpenApp}
+        onOpenFinder={handleOpenFinder}
+        onCloseFocused={handleCloseFocusedWindow}
+        onCloseAllWindows={handleCloseAllWindows}
+        onToggleWindowFullscreen={() => setIsWindowFullscreen((prev) => !prev)}
+        onToggleBrowserFullscreen={handleToggleBrowserFullscreen}
+        onToggleLaunchpad={() => {
+          setIsSpotlightOpen(false);
+          setIsLaunchpadOpen((prev) => !prev);
+        }}
+        onToggleMissionControl={() => {
+          setIsLaunchpadOpen(false);
+          setIsMissionControlOpen((prev) => !prev);
+        }}
+        onOpenSpotlight={() => {
+          setIsLaunchpadOpen(false);
+          setIsSpotlightOpen(true);
+        }}
+        onOpenAboutMac={() => setIsAboutMacOpen(true)}
+        onLockScreen={() => setIsLocked(true)}
+        onSelectWallpaper={setWallpaper}
+        onSelectBrightness={setBrightness}
+        onToggleFocusMode={() => setFocusModeOn((prev) => !prev)}
+        onToggleStageManager={() => setStageManagerOn((prev) => !prev)}
         onSelectLocale={handleSelectLocale}
       />
 
-      <main id="main-content" className="flex-1">
-        <HeroSection locale={locale} content={content.hero} />
-        <AuthorsSection content={content.authors} />
-        <FeaturesBentoSection content={content.features} />
-        <ArchitectureSection locale={locale} content={content.architecture} />
-        <ProblemMatrixSection content={content.problem} />
-        <WorkflowSection content={content.workflow} />
-        <PrivacyEthicsSection content={content.privacy} />
-        <FaqSection content={content.faq} />
-        <ClosingShowcaseSection locale={locale} />
+      <main id="main-content" className="flex min-h-0 flex-1 flex-col">
+        <MacDesktopSurface
+          locale={locale}
+          apps={content.apps}
+          focusedSurface={focusedSurface}
+          openAppIds={openAppIds}
+          minimizedAppIds={minimizedAppIds}
+          stageManagerOn={stageManagerOn}
+          isWindowFullscreen={isWindowFullscreen}
+          isBrowserFullscreen={isBrowserFullscreen}
+          widgets={content.widgets}
+          overviewSeoFallback={content.overviewApp}
+          authors={content.authorsApp.members}
+          onOpenApp={handleOpenApp}
+          onOpenFinder={handleOpenFinder}
+          onToggleBrowserFullscreen={handleToggleBrowserFullscreen}
+          onContextMenuDesktop={(x, y) => setContextZone(resolveContextZone(x, y))}
+          windowElement={renderFocusedWindow()}
+        />
       </main>
 
-      <Footer
+      <MacDock
         locale={locale}
-        content={content.footer}
-        authors={content.authors.members}
-        privacyDocs={content.privacy.docLinks}
+        apps={content.apps}
+        focusedSurface={focusedSurface}
+        openAppIds={openAppIds}
+        minimizedAppIds={minimizedAppIds}
+        bouncingId={bouncingId}
+        isFinderOpen={isFinderOpen}
+        isTrashOpen={isTrashOpen}
+        isLaunchpadOpen={isLaunchpadOpen}
+        isWindowFullscreen={isWindowFullscreen}
+        launchpadLabel={content.menuBar.launchpadLabel}
+        tooltipSuffix={content.dockTooltipSuffix}
+        onOpenApp={handleOpenApp}
+        onOpenFinder={handleOpenFinder}
+        onOpenTrash={handleOpenTrash}
+        onToggleLaunchpad={() => {
+          setIsSpotlightOpen(false);
+          setIsLaunchpadOpen((prev) => !prev);
+        }}
+      />
+
+      {/* Right-Click Desktop Context Menu */}
+      <MacContextMenu
+        zone={contextZone}
+        locale={locale}
+        isBrowserFullscreen={isBrowserFullscreen}
+        onOpenApp={handleOpenApp}
+        onOpenFinder={handleOpenFinder}
+        onOpenLaunchpad={() => setIsLaunchpadOpen(true)}
+        onOpenAboutMac={() => setIsAboutMacOpen(true)}
+        onToggleBrowserFullscreen={handleToggleBrowserFullscreen}
+        onCycleWallpaper={() => {
+          const nextIdx = (WALLPAPER_ORDER.indexOf(wallpaper) + 1) % WALLPAPER_ORDER.length;
+          setWallpaper(WALLPAPER_ORDER[nextIdx]);
+        }}
+        currentWallpaper={wallpaper}
+        onClose={() => setContextZone(null)}
+      />
+
+      {/* Launchpad Full-Screen App Grid */}
+      <MacLaunchpadModal
+        isOpen={isLaunchpadOpen}
+        heading={content.launchpadHeading}
+        subheading={content.launchpadSubheading}
+        closeLabel={locale === 'vi' ? 'Đóng Launchpad' : 'Close Launchpad'}
+        apps={content.apps}
+        activeAppId={
+          focusedSurface &&
+          focusedSurface !== 'finder' &&
+          focusedSurface !== 'trash'
+            ? focusedSurface
+            : 'overview'
+        }
+        onSelectApp={handleOpenApp}
+        onClose={() => setIsLaunchpadOpen(false)}
+      />
+
+      {/* Spotlight Search (⌘K / Ctrl+K) */}
+      <MacSpotlightModal
+        isOpen={isSpotlightOpen}
+        locale={locale}
+        data={content}
+        onSelectApp={handleOpenApp}
+        onClose={() => setIsSpotlightOpen(false)}
+      />
+
+      {/* About This MacBook Dialog */}
+      <MacAboutModal
+        isOpen={isAboutMacOpen}
+        locale={locale}
+        onOpenApp={handleOpenApp}
+        onClose={() => setIsAboutMacOpen(false)}
+      />
+
+      {/* Mission Control Exposé (F3) */}
+      <MacMissionControlModal
+        isOpen={isMissionControlOpen}
+        locale={locale}
+        apps={content.apps}
+        openAppIds={openAppIds}
+        onSelectApp={handleOpenApp}
+        onCloseApp={handleCloseAppById}
+        onClose={() => setIsMissionControlOpen(false)}
+      />
+
+      {/* macOS Sonoma / Sequoia Touch ID Lock Screen */}
+      <MacLockScreen
+        isLocked={isLocked}
+        locale={locale}
+        wallpaperClass={wallpaperClass}
+        onUnlock={() => setIsLocked(false)}
       />
     </div>
   );

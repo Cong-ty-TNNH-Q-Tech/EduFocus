@@ -1,15 +1,15 @@
 {
   "name": "EduFocus — Science & Educational Technology Research Project",
   "short_name": "EduFocus",
-  "description": "Local-first Windows 11 study focus ecosystem researched and built by student authors Dao Duy Hung (11B5) and Nguyen Truong Giang (10C1).",
+  "description": "Windows 11 & Android study focus ecosystem researched and built by student authors Dao Duy Hung (11B5) and Nguyen Truong Giang (10C1).",
   "lang": "en",
   "start_url": "/en/",
   "display": "standalone",
-  "background_color": "#050814",
-  "theme_color": "#050814",
+  "background_color": "#070B19",
+  "theme_color": "#070B19",
   "icons": [
     {
-      "src": "/assets/favicon.svg?v=2.7.0",
+      "src": "/assets/favicon.svg?v=2.8.0",
       "sizes": "any",
       "type": "image/svg+xml"
     }

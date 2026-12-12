@@ -9,17 +9,20 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Be Vietnam Pro", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-sans: "Be Vietnam Pro", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
 }
 
 @layer base {
-  html {
+  html,
+  body {
     font-family: var(--font-sans);
-    scroll-padding-top: 6.5rem;
-    background-color: #050814;
+    scroll-padding-top: 3rem;
+    background-color: #060916;
     color: #F8FAFC;
     color-scheme: dark;
+    overflow: hidden;
+    height: 100%;
   }
 
   code,
@@ -29,93 +32,187 @@
   }
 }
 
-/* Flagship Cosmos Spotlight & Precision Grid */
-.bg-cosmos-hero {
+/* 4 Switchable Authentic macOS Wallpapers */
+.macos-wallpaper-sequoia {
   background:
-    radial-gradient(65rem 36rem at 50% -8%, rgba(99, 102, 241, 0.28), transparent 64%),
-    radial-gradient(42rem 28rem at 85% 18%, rgba(20, 184, 166, 0.17), transparent 62%),
-    radial-gradient(38rem 26rem at 15% 24%, rgba(129, 140, 248, 0.13), transparent 62%),
-    #050814;
+    radial-gradient(64rem 36rem at 16% 88%, rgba(249, 115, 22, 0.42), transparent 60%),
+    radial-gradient(58rem 38rem at 52% 76%, rgba(236, 72, 153, 0.32), transparent 62%),
+    radial-gradient(70rem 46rem at 22% 20%, rgba(59, 130, 246, 0.48), transparent 64%),
+    radial-gradient(60rem 42rem at 85% 22%, rgba(20, 184, 166, 0.42), transparent 60%),
+    linear-gradient(160deg, #091336 0%, #152359 42%, #241b4d 72%, #120d26 100%);
 }
 
-.bg-precision-grid {
-  background-image:
-    linear-gradient(to right, rgba(148, 163, 184, 0.06) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(148, 163, 184, 0.06) 1px, transparent 1px);
-  background-size: 56px 56px;
-  mask-image: radial-gradient(ellipse 80% 65% at 50% 22%, #000 35%, transparent 100%);
+.macos-wallpaper-sonoma {
+  background:
+    radial-gradient(62rem 40rem at 18% 16%, rgba(79, 70, 229, 0.56), transparent 62%),
+    radial-gradient(54rem 38rem at 84% 20%, rgba(13, 148, 136, 0.5), transparent 60%),
+    radial-gradient(48rem 34rem at 74% 84%, rgba(6, 182, 212, 0.34), transparent 64%),
+    radial-gradient(46rem 32rem at 22% 86%, rgba(139, 92, 246, 0.35), transparent 62%),
+    linear-gradient(145deg, #071029 0%, #0f1d47 46%, #08233e 80%, #050a18 100%);
 }
 
-.bg-dot-matrix {
-  background-image: radial-gradient(rgba(148, 163, 184, 0.16) 1px, transparent 1px);
-  background-size: 22px 22px;
+.macos-wallpaper-monterey {
+  background:
+    radial-gradient(60rem 40rem at 25% 22%, rgba(168, 85, 247, 0.56), transparent 60%),
+    radial-gradient(56rem 38rem at 78% 28%, rgba(236, 72, 153, 0.46), transparent 58%),
+    radial-gradient(56rem 42rem at 64% 86%, rgba(79, 70, 229, 0.48), transparent 62%),
+    linear-gradient(145deg, #120729 0%, #28104e 48%, #14123b 82%, #070617 100%);
 }
 
-/* Specular Glass Surfaces */
-.glass-surface {
-  background: linear-gradient(180deg, rgba(19, 25, 48, 0.78) 0%, rgba(11, 15, 31, 0.88) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.085);
+.macos-wallpaper-midnight {
+  background:
+    radial-gradient(56rem 38rem at 20% 20%, rgba(30, 58, 138, 0.48), transparent 62%),
+    radial-gradient(50rem 36rem at 82% 76%, rgba(15, 118, 110, 0.34), transparent 62%),
+    linear-gradient(155deg, #030611 0%, #091024 48%, #070d1c 80%, #02040a 100%);
+}
+
+/* macOS Top Frosted Menu Bar */
+.macos-menubar {
+  background: rgba(10, 14, 28, 0.54);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(32px) saturate(190%);
+  -webkit-backdrop-filter: blur(32px) saturate(190%);
+}
+
+/* MacBook Pro Liquid Retina Camera Notch */
+.macos-notch {
+  background: #030407;
+  border-left: 1px solid rgba(255, 255, 255, 0.1);
+  border-right: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.65);
+}
+
+/* macOS Translucent Vibrancy App Window */
+.macos-window {
+  background: rgba(15, 20, 38, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.2);
   box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.12),
-    0 20px 50px -20px rgba(0, 0, 0, 0.7);
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.25),
+    0 36px 100px -14px rgba(0, 0, 0, 0.82),
+    0 0 0 0.5px rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(40px) saturate(195%);
+  -webkit-backdrop-filter: blur(40px) saturate(195%);
 }
 
-.glass-surface-hover {
-  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), border-color 240ms ease, box-shadow 240ms ease;
+.macos-window-sidebar {
+  background: rgba(8, 12, 25, 0.56);
+  border-right: 1px solid rgba(255, 255, 255, 0.09);
 }
 
-.glass-surface-hover:hover {
-  transform: translateY(-3px);
-  border-color: rgba(129, 140, 248, 0.38);
+/* macOS Frosted Popover / Control Center / Context Menu */
+.macos-popover {
+  background: rgba(18, 24, 44, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.22);
   box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.2),
-    0 24px 60px -16px rgba(79, 70, 229, 0.25);
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.24),
+    0 24px 60px -10px rgba(0, 0, 0, 0.78);
+  backdrop-filter: blur(36px) saturate(200%);
+  -webkit-backdrop-filter: blur(36px) saturate(200%);
 }
 
-.stage-frame {
-  background: linear-gradient(180deg, rgba(23, 30, 58, 0.92) 0%, rgba(10, 14, 29, 0.97) 100%);
-  border: 1px solid rgba(165, 180, 252, 0.2);
+/* macOS Sonoma Desktop Widget Glass */
+.macos-widget {
+  background: rgba(13, 18, 36, 0.48);
+  border: 1px solid rgba(255, 255, 255, 0.18);
   box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.18),
-    0 0 0 1px rgba(6, 8, 20, 0.9),
-    0 36px 100px -20px rgba(79, 70, 229, 0.38),
-    0 24px 60px -24px rgba(20, 184, 166, 0.24);
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.22),
+    0 20px 45px -15px rgba(0, 0, 0, 0.58);
+  backdrop-filter: blur(28px) saturate(185%);
+  -webkit-backdrop-filter: blur(28px) saturate(185%);
 }
 
-.section-divider-glow {
-  height: 1px;
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    rgba(99, 102, 241, 0.35) 32%,
-    rgba(20, 184, 166, 0.38) 68%,
-    transparent 100%
-  );
+/* macOS Floating Glass Dock */
+.macos-dock {
+  background: rgba(20, 26, 48, 0.48);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.3),
+    0 24px 64px -8px rgba(0, 0, 0, 0.8);
+  backdrop-filter: blur(34px) saturate(210%);
+  -webkit-backdrop-filter: blur(34px) saturate(210%);
 }
 
-@keyframes pulseScan {
+/* 3D Glossy Apple Squircle App Icon Bevel */
+.macos-squircle {
+  border-radius: 22.5%;
+  box-shadow:
+    inset 0 1.5px 1.5px 0 rgba(255, 255, 255, 0.48),
+    inset 0 -2px 3px 0 rgba(0, 0, 0, 0.32),
+    0 10px 22px -6px rgba(0, 0, 0, 0.6);
+}
+
+/* Smooth Fisheye Dock Transition */
+.dock-item-transition {
+  transition: transform 190ms cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: bottom center;
+}
+
+/* Authentic macOS Dock Launch Bounce */
+@keyframes macDockBounce {
   0%, 100% {
-    opacity: 0.45;
-    transform: scale(0.98);
+    transform: translateY(0) scale(1);
   }
-  50% {
-    opacity: 1;
-    transform: scale(1.03);
+  30% {
+    transform: translateY(-22px) scale(1.08);
+  }
+  55% {
+    transform: translateY(-2px) scale(0.98);
+  }
+  75% {
+    transform: translateY(-11px) scale(1.03);
   }
 }
 
-.animate-pulse-scan {
-  animation: pulseScan 3.4s ease-in-out infinite;
+.animate-dock-bounce {
+  animation: macDockBounce 620ms cubic-bezier(0.28, 0.84, 0.42, 1);
+}
+
+/* macOS Window Genie / Spring Entrance */
+@keyframes windowPopIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.88) translateY(24px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.animate-window-open {
+  animation: windowPopIn 240ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Desktop Icon Label Drop Shadow like macOS Finder */
+.macos-icon-label {
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.92), 0 0 8px rgba(0, 0, 0, 0.65);
+}
+
+/* Custom thin dark scrollbar inside macOS window body */
+.macos-scroll::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+.macos-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.macos-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+}
+
+.macos-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.32);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
-  }
-
-  .animate-pulse-scan,
-  .glass-surface-hover {
-    animation: none;
+  .dock-item-transition,
+  .animate-window-open,
+  .animate-dock-bounce {
     transition: none;
+    animation: none;
   }
 }
