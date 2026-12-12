@@ -92,7 +92,8 @@ public static class ServiceComposition
         services.AddSingleton<ICloudSyncPort>(provider => new CloudSyncClient(
             provider.GetRequiredService<HttpClient>(),
             typeof(ServiceComposition).Assembly.GetName().Version?.ToString(3) ?? "1.0.0"));
-        services.AddSingleton<ILicenseTokenVerifierPort>(_ => new Ed25519LicenseTokenVerifierAdapter());
+        services.AddSingleton<ILicenseTokenVerifierPort>(_ =>
+            Ed25519LicenseTokenVerifierAdapter.CreateForHost(typeof(ServiceComposition).Assembly));
         services.AddSingleton<ILicenseEntitlementUseCase, LicenseEntitlementService>();
         services.AddSingleton(provider => new CloudSyncWorker(
             provider.GetRequiredService<ICloudLinkRepository>(),

@@ -48,6 +48,9 @@
   <ItemGroup Condition="'$(UpdaterPinnedSpkiSha256)' != ''">
     <AssemblyMetadata Include="UpdaterPinnedSpkiSha256" Value="$(UpdaterPinnedSpkiSha256)" />
   </ItemGroup>
+  <ItemGroup Condition="'$(LicensePinnedPublicKeyBase64)' != ''">
+    <AssemblyMetadata Include="LicensePinnedPublicKeyBase64" Value="$(LicensePinnedPublicKeyBase64)" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\EduFocus.Ports\EduFocus.Ports.csproj" />

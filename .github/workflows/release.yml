@@ -28,6 +28,7 @@ env:
   DOTNET_NOLOGO: "true"
   DOTNET_CLI_TELEMETRY_OPTOUT: "true"
   CLOUD_RELAY_BASE_URL: ${{ vars.CLOUD_RELAY_BASE_URL }}
+  LICENSE_PINNED_PUBLIC_KEY_BASE64: ${{ vars.LICENSE_PINNED_PUBLIC_KEY_BASE64 }}
 
 jobs:
   build:
@@ -248,6 +249,7 @@ jobs:
             -p:CloudRelayBaseUrl="$env:CLOUD_RELAY_BASE_URL" `
             -p:UpdaterPinnedThumbprints="${{ steps.pins.outputs.pinned_thumbprints }}" `
             -p:UpdaterPinnedSpkiSha256="${{ steps.pins.outputs.pinned_spki_sha256 }}" `
+            -p:LicensePinnedPublicKeyBase64="$env:LICENSE_PINNED_PUBLIC_KEY_BASE64" `
             --output publish/
 
       - name: Publish Windows service
@@ -264,6 +266,7 @@ jobs:
             -p:Version="${{ steps.ver.outputs.version }}" `
             -p:AssemblyVersion="${{ steps.ver.outputs.numeric }}" `
             -p:FileVersion="${{ steps.ver.outputs.numeric }}" `
+            -p:LicensePinnedPublicKeyBase64="$env:LICENSE_PINNED_PUBLIC_KEY_BASE64" `
             --output publish-service/
           Copy-Item -LiteralPath "publish-service/EduFocus.Service.exe" -Destination "publish/EduFocus.Service.exe" -Force
           Remove-Item -LiteralPath "publish-service" -Recurse -Force

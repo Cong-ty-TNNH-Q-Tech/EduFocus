@@ -19,6 +19,10 @@
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.14" />
   </ItemGroup>
 
+  <ItemGroup Condition="'$(LicensePinnedPublicKeyBase64)' != ''">
+    <AssemblyMetadata Include="LicensePinnedPublicKeyBase64" Value="$(LicensePinnedPublicKeyBase64)" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\EduFocus.Ports\EduFocus.Ports.csproj" />
     <ProjectReference Include="..\EduFocus.Infrastructure\EduFocus.Infrastructure.csproj" />

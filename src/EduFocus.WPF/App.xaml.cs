@@ -329,7 +329,8 @@ public partial class App : Application
         services.AddSingleton<ICloudSyncPort>(provider => new CloudSyncClient(
             provider.GetRequiredService<HttpClient>(),
             typeof(App).Assembly.GetName().Version?.ToString(3) ?? "1.0.0"));
-        services.AddSingleton<ILicenseTokenVerifierPort>(_ => new Ed25519LicenseTokenVerifierAdapter());
+        services.AddSingleton<ILicenseTokenVerifierPort>(_ =>
+            Ed25519LicenseTokenVerifierAdapter.CreateForHost(typeof(App).Assembly));
         services.AddSingleton<ILicenseEntitlementUseCase, LicenseEntitlementService>();
         if (serviceManaged)
         {
