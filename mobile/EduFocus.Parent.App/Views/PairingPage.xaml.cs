@@ -2,7 +2,10 @@ using System.ComponentModel;
 using System.Diagnostics;
 using EduFocus.Parent.App.Services;
 using EduFocus.Parent.App.ViewModels;
+using EduFocus.Parent.Core.Billing;
 using EduFocus.Parent.Core.Presentation;
+using EduFocus.Parent.Core.Push;
+using EduFocus.Parent.Core.Snapshots;
 using ZXing.Net.Maui;
 using ZXing.Net.Maui.Controls;
 
@@ -258,11 +261,27 @@ public partial class PairingPage : ContentPage, IQueryAttributable
         try
         {
             ServiceHelper.GetService<SessionExpiryService>().Reset();
+            ServiceHelper.GetService<PushNotificationDedupe>().Clear();
+            ServiceHelper.GetService<LiveSnapshotViewModel>().ResetAllState();
+
+            var subscriptionStore = ServiceHelper.GetService<SubscriptionStateStore>();
+            subscriptionStore.Clear();
+
+            _ = ServiceHelper.GetService<ILiveSnapshotService>().EnsureDeviceSnapshotKeyRegisteredAsync();
+
+            try
+            {
+                await subscriptionStore.RefreshAsync();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"Post-pairing subscription check failed: {ex.GetType().Name}");
+            }
 
             await DisplayAlertAsync(
                 "Ghép nối thành công",
                 "Từ giờ bạn sẽ nhận thông báo và báo cáo tổng hợp từ máy tính.",
-                "Xem tổng quan");
+                "Tiếp tục");
 
             try
             {
@@ -274,7 +293,15 @@ public partial class PairingPage : ContentPage, IQueryAttributable
                 Debug.WriteLine($"Push setup skipped: {ex.GetType().Name}");
             }
 
-            await Shell.Current.GoToAsync("//overview");
+            if (subscriptionStore.IsPaywallRequired)
+            {
+                PushTapRouter.ConsumePending();
+                await Shell.Current.GoToAsync("paywall");
+            }
+            else
+            {
+                await Shell.Current.GoToAsync("//overview");
+            }
         }
         catch (Exception ex)
         {

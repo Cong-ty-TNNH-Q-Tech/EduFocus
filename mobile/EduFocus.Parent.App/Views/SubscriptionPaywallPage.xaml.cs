@@ -263,7 +263,7 @@ public partial class SubscriptionPaywallPage : ContentPage
             var outcome = await _viewModel.UnlinkWithoutPayingAsync();
             if (outcome is not null)
             {
-                ServiceHelper.GetService<PushCoordinator>().OnUnlinked();
+                await ClearUnlinkedArtifactsAsync();
                 await Shell.Current.GoToAsync("//welcome");
             }
         }
@@ -293,7 +293,7 @@ public partial class SubscriptionPaywallPage : ContentPage
 
             if (await _viewModel.DeleteFamilyCloudDataWithoutPayingAsync(confirmation))
             {
-                ServiceHelper.GetService<PushCoordinator>().OnUnlinked();
+                await ClearUnlinkedArtifactsAsync();
                 await DisplayAlertAsync(
                     "Đã xóa dữ liệu gia đình",
                     "Toàn bộ dữ liệu trên cloud đã được xóa vĩnh viễn.",
@@ -305,5 +305,21 @@ public partial class SubscriptionPaywallPage : ContentPage
         {
             _acting = false;
         }
+    }
+
+    private static async Task ClearUnlinkedArtifactsAsync()
+    {
+        ServiceHelper.GetService<EduFocus.Parent.Core.Presentation.LiveSnapshotViewModel>().ResetAllState();
+        try
+        {
+            await ServiceHelper.GetService<EduFocus.Parent.Core.Snapshots.ISnapshotKeyStore>().ClearAsync();
+        }
+        catch
+        {
+        }
+
+        ServiceHelper.GetService<EduFocus.Parent.Core.Push.PushNotificationDedupe>().Clear();
+        ServiceHelper.GetService<EduFocus.Parent.Core.Presentation.ParentDataCache>().Clear();
+        ServiceHelper.GetService<PushCoordinator>().OnUnlinked();
     }
 }

@@ -6,7 +6,9 @@ using EduFocus.Parent.Core;
 using EduFocus.Parent.Core.Billing;
 using EduFocus.Parent.Core.Pairing;
 using EduFocus.Parent.Core.Presentation;
+using EduFocus.Parent.Core.Push;
 using EduFocus.Parent.Core.Settings;
+using EduFocus.Parent.Core.Snapshots;
 
 namespace EduFocus.Parent.App.ViewModels;
 
@@ -20,7 +22,10 @@ public sealed partial class SettingsViewModel(
     IFamilyAdminService admin,
     ParentDataCache cache,
     SessionExpiryService session,
-    SubscriptionStateStore? subscriptionStore = null) : ObservableObject
+    SubscriptionStateStore? subscriptionStore = null,
+    LiveSnapshotViewModel? liveSnapshotViewModel = null,
+    ISnapshotKeyStore? snapshotKeyStore = null,
+    PushNotificationDedupe? pushDedupe = null) : ObservableObject
 {
     [ObservableProperty] private bool _isLinked;
     [ObservableProperty] private bool _hasPendingRevoke;
@@ -296,8 +301,7 @@ public sealed partial class SettingsViewModel(
         try
         {
             await admin.DeleteFamilyAsync(FamilyAdminService.DeleteConfirmation);
-            subscriptionStore?.Clear();
-            coordinator.OnUnlinked();
+            await ClearLocalLinkedArtifactsAsync();
             Refresh();
             return true;
         }
@@ -330,9 +334,7 @@ public sealed partial class SettingsViewModel(
         try
         {
             var outcome = await pairing.UnlinkWithStatusAsync();
-            subscriptionStore?.Clear();
-            coordinator.OnUnlinked();
-            cache.Clear();
+            await ClearLocalLinkedArtifactsAsync();
             Refresh();
             Unlinked?.Invoke(this, EventArgs.Empty);
             return outcome;
@@ -368,5 +370,25 @@ public sealed partial class SettingsViewModel(
         {
             IsBusy = false;
         }
+    }
+
+    private async Task ClearLocalLinkedArtifactsAsync()
+    {
+        liveSnapshotViewModel?.ResetAllState();
+        if (snapshotKeyStore is not null)
+        {
+            try
+            {
+                await snapshotKeyStore.ClearAsync();
+            }
+            catch
+            {
+            }
+        }
+
+        pushDedupe?.Clear();
+        subscriptionStore?.Clear();
+        coordinator.OnUnlinked();
+        cache.Clear();
     }
 }

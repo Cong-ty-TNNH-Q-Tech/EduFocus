@@ -4,6 +4,7 @@ using EduFocus.Parent.Core;
 using EduFocus.Parent.Core.Billing;
 using EduFocus.Parent.Core.Pairing;
 using EduFocus.Parent.Core.Presentation;
+using EduFocus.Parent.Core.Push;
 using EduFocus.Parent.Core.Snapshots;
 
 namespace EduFocus.Parent.App;
@@ -187,6 +188,9 @@ public partial class AppShell : Shell
                     return;
 
                 PushTapRouter.ConsumePending();
+                if (ServiceHelper.GetService<SubscriptionStateStore>().IsPaywallRequired)
+                    return;
+
                 await GoToAsync(route, animate: false);
             }
             catch (Exception ex)
@@ -203,8 +207,9 @@ public partial class AppShell : Shell
 
             try
             {
-                ServiceHelper.GetService<LiveSnapshotViewModel>().PurgeNow(showPurgedNotice: false);
+                ServiceHelper.GetService<LiveSnapshotViewModel>().ResetAllState();
                 _ = ServiceHelper.GetService<ISnapshotKeyStore>().ClearAsync();
+                ServiceHelper.GetService<PushNotificationDedupe>().Clear();
                 ServiceHelper.GetService<SubscriptionStateStore>().Clear();
                 ServiceHelper.GetService<PushCoordinator>().OnUnlinked();
                 await GoToAsync("//welcome", animate: false);
