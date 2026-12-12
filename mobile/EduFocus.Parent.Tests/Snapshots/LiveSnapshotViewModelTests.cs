@@ -148,17 +148,85 @@ public sealed class LiveSnapshotViewModelTests
         Assert.Null(harness.ViewModel.GetScreenJpegCopyOrNull());
     }
 
+    [Fact]
+    public async Task Detaching_viewer_cancels_in_flight_capture_before_burn_on_read_and_window_deactivation_during_biometric_is_tolerated()
+    {
+        // 1. Verify DeriveX25519PublicKey matches GenerateX25519KeyPair for AndroidSnapshotKeyStore self-healing check
+        var (priv, pub) = SnapshotEnvelopeCrypto.GenerateX25519KeyPair();
+        Assert.Equal(pub, SnapshotEnvelopeCrypto.DeriveX25519PublicKey(priv));
+
+        // 2. Window deactivation WHILE biometric dialog is open does NOT cancel capture once foregrounded
+        var holdViewer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var authGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var authEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var harness1 = new SnapshotMobileHarness(
+            customVmDelay: (_, ct) => holdViewer.Task.WaitAsync(ct),
+            customAuthHook: async ct =>
+            {
+                authEntered.TrySetResult(true);
+                return await authGate.Task.WaitAsync(ct);
+            });
+        harness1.ConfigureServerEncryptedPayload(
+            SnapshotPartStatuses.Ok,
+            [0xFF, 0xD8, 0x11, 0xFF, 0xD9],
+            SnapshotPartStatuses.DisabledByConsent,
+            null);
+
+        harness1.ViewModel.OnViewerAttached();
+        var captureDuringAuthTask = harness1.ViewModel.CaptureNowCommand.ExecuteAsync(null);
+        await authEntered.Task;
+        Assert.True(harness1.Service.IsAwaitingSystemAuth);
+
+        // Simulate Android OS PIN dialog temporarily deactivating the window, then resuming
+        harness1.ViewModel.OnWindowBackgrounded();
+        harness1.ViewModel.OnWindowForegrounded();
+        authGate.TrySetResult(true);
+
+        await captureDuringAuthTask;
+        Assert.True(harness1.ViewModel.HasActiveSnapshot);
+        harness1.ViewModel.PurgeNow();
+
+        // 3. Closing/detaching the modal while waiting on Desktop cancels the token BEFORE DownloadSnapshotCiphertextAsync burns the blob!
+        var pollEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var harness2 = new SnapshotMobileHarness(
+            customServiceDelay: async (_, ct) =>
+            {
+                pollEntered.TrySetResult(true);
+                await Task.Delay(TimeSpan.FromSeconds(30), ct);
+            });
+        harness2.Api.FirstGetStatus = RemoteCommandStatus.Delivered;
+        harness2.ConfigureServerEncryptedPayload(
+            SnapshotPartStatuses.Ok,
+            [0xFF, 0xD8, 0x22, 0xFF, 0xD9],
+            SnapshotPartStatuses.Ok,
+            null);
+
+        harness2.ViewModel.OnViewerAttached();
+        var inFlightTask = harness2.ViewModel.CaptureNowCommand.ExecuteAsync(null);
+        await pollEntered.Task;
+
+        harness2.ViewModel.OnViewerDetached();
+        await inFlightTask;
+
+        Assert.Equal(0, harness2.Api.DownloadBlobCalls);
+        Assert.False(harness2.ViewModel.HasActiveSnapshot);
+        Assert.False(harness2.ViewModel.IsCapturing);
+        Assert.Null(harness2.ViewModel.GetScreenJpegCopyOrNull());
+    }
+
     private sealed class SnapshotMobileHarness
     {
         public SnapshotMobileHarness(
             bool licensed = true,
             bool biometricAuthorized = true,
-            Func<TimeSpan, CancellationToken, Task>? customVmDelay = null)
+            Func<TimeSpan, CancellationToken, Task>? customVmDelay = null,
+            Func<TimeSpan, CancellationToken, Task>? customServiceDelay = null,
+            Func<CancellationToken, Task<bool>>? customAuthHook = null)
         {
             var keyPair = SnapshotEnvelopeCrypto.GenerateX25519KeyPair();
             KeyPair = keyPair;
             KeyStore = new InMemorySnapshotKeyStore(keyPair);
-            Auth = new StubSnapshotAuth(biometricAuthorized);
+            Auth = new StubSnapshotAuth(biometricAuthorized, customAuthHook);
             PushHub = new PushEventHub();
 
             State = new AppState
@@ -204,7 +272,7 @@ public sealed class LiveSnapshotViewModelTests
                 State,
                 sessionExpiry,
                 PushHub,
-                delay: (_, _) => Task.CompletedTask);
+                delay: customServiceDelay ?? ((_, _) => Task.CompletedTask));
 
             ViewModel = new LiveSnapshotViewModel(
                 Service,
@@ -255,14 +323,16 @@ public sealed class LiveSnapshotViewModelTests
         }
     }
 
-    private sealed class StubSnapshotAuth(bool authorized) : ILiveSnapshotAuthService
+    private sealed class StubSnapshotAuth(
+        bool authorized,
+        Func<CancellationToken, Task<bool>>? customHook = null) : ILiveSnapshotAuthService
     {
         public int Calls { get; private set; }
 
         public Task<bool> AuthorizeSnapshotAsync(string desktopName, CancellationToken cancellationToken = default)
         {
             Calls++;
-            return Task.FromResult(authorized);
+            return customHook is not null ? customHook(cancellationToken) : Task.FromResult(authorized);
         }
     }
 
@@ -288,6 +358,7 @@ public sealed class LiveSnapshotViewModelTests
         public int RegisterKeyCalls { get; private set; }
         public int CreateCommandCalls { get; private set; }
         public int DownloadBlobCalls { get; private set; }
+        public RemoteCommandStatus? FirstGetStatus { get; set; }
         public RemoteCommandStatus TerminalCommandStatus { get; set; } = RemoteCommandStatus.Succeeded;
         public string TerminalResultCode { get; set; } = SnapshotCommandResultCodes.Ok;
         public Func<Guid, DateTimeOffset, byte[]>? EnvelopeBuilder { get; set; }
@@ -324,29 +395,36 @@ public sealed class LiveSnapshotViewModelTests
                 _lastExpiresAt,
                 SnapshotMode: request.SnapshotMode);
 
-            // Simulate WSS command_completed push waking the client
-            pushHub.Publish(new PushNotificationPayload(
-                PushNotificationType.CommandCompleted,
-                "command_completed",
-                null,
-                $"command_completed:{_lastCommandId:D}",
-                CommandId: _lastCommandId));
+            // Simulate WSS command_completed push waking the client when command finishes immediately
+            if (FirstGetStatus is null)
+            {
+                pushHub.Publish(new PushNotificationPayload(
+                    PushNotificationType.CommandCompleted,
+                    "command_completed",
+                    null,
+                    $"command_completed:{_lastCommandId:D}",
+                    CommandId: _lastCommandId));
+            }
 
             return Task.FromResult(created);
         }
 
-        public Task<CommandDto> GetCommandAsync(Guid commandId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(new CommandDto(
+        public Task<CommandDto> GetCommandAsync(Guid commandId, CancellationToken cancellationToken = default)
+        {
+            var status = FirstGetStatus ?? TerminalCommandStatus;
+            FirstGetStatus = null;
+            return Task.FromResult(new CommandDto(
                 commandId,
                 DesktopId,
                 MobileId,
                 RemoteCommandKind.CaptureSnapshot,
-                TerminalCommandStatus,
+                status,
                 DateTimeOffset.UtcNow,
                 _lastExpiresAt,
-                CompletedAtUtc: DateTimeOffset.UtcNow,
-                ResultCode: TerminalResultCode,
-                PayloadReadyAtUtc: TerminalCommandStatus == RemoteCommandStatus.Succeeded ? DateTimeOffset.UtcNow : null));
+                CompletedAtUtc: status == TerminalCommandStatus ? DateTimeOffset.UtcNow : null,
+                ResultCode: status == TerminalCommandStatus ? TerminalResultCode : null,
+                PayloadReadyAtUtc: status == RemoteCommandStatus.Succeeded ? DateTimeOffset.UtcNow : null));
+        }
 
         public Task<byte[]> DownloadSnapshotCiphertextAsync(Guid commandId, CancellationToken cancellationToken = default)
         {
