@@ -745,8 +745,10 @@ public static class BillingCheckoutEndpoints
         Guid familyId,
         string planCode,
         DateTimeOffset nowUtc,
-        CancellationToken cancellationToken) =>
-        pushStreams.SendAsync(
+        CancellationToken cancellationToken = default)
+    {
+        _ = cancellationToken;
+        return pushStreams.SendAsync(
             familyId,
             new Dictionary<string, string>
             {
@@ -756,7 +758,8 @@ public static class BillingCheckoutEndpoints
                 ["date"] = DateOnly.FromDateTime(nowUtc.UtcDateTime)
                     .ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             },
-            cancellationToken);
+            CancellationToken.None);
+    }
 
     private static DateTimeOffset AddPlanCycle(DateTimeOffset anchor, string billingCycle) =>
         billingCycle.Trim().ToLowerInvariant() switch

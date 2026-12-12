@@ -45,39 +45,60 @@ public sealed class PushStreamConnection
         ReadOnlyMemory<byte> payload,
         CancellationToken cancellationToken)
     {
+        var (success, _) = await TrySendWithDispositionAsync(payload, cancellationToken);
+        return success;
+    }
+
+    internal async Task<(bool Success, bool ShouldEvict)> TrySendWithDispositionAsync(
+        ReadOnlyMemory<byte> payload,
+        CancellationToken cancellationToken)
+    {
         if (Socket.State != WebSocketState.Open)
         {
-            return false;
+            return (false, true);
         }
 
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return (false, false);
+        }
+
+        using var lockWaitCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        lockWaitCts.CancelAfter(TimeSpan.FromSeconds(10));
         var acquired = false;
         try
         {
-            await _sendLock.WaitAsync(timeout.Token);
+            await _sendLock.WaitAsync(lockWaitCts.Token);
             acquired = true;
             if (Socket.State != WebSocketState.Open)
             {
-                return false;
+                return (false, true);
             }
 
+            // Once the send lock is acquired, use a dedicated 10-second socket timeout
+            // decoupled from the HTTP caller's RequestAborted token so an abrupt caller
+            // disconnect never tears down a healthy mobile WebSocket connection (#210).
+            using var sendTimeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             await Socket.SendAsync(
                 payload,
                 WebSocketMessageType.Text,
                 endOfMessage: true,
-                timeout.Token);
+                sendTimeoutCts.Token);
             Touch(DateTimeOffset.UtcNow);
-            return true;
+            return (true, false);
+        }
+        catch (OperationCanceledException) when (!acquired && cancellationToken.IsCancellationRequested)
+        {
+            return (false, false);
         }
         catch (OperationCanceledException)
         {
-            return false;
+            return (false, true);
         }
         catch (Exception exception) when (
             exception is WebSocketException or ObjectDisposedException or InvalidOperationException)
         {
-            return false;
+            return (false, true);
         }
         finally
         {
@@ -284,8 +305,8 @@ public sealed class PushStreamRegistry
         var tasks = connections
             .Select(async connection =>
             {
-                var success = await connection.TrySendAsync(payload, cancellationToken);
-                if (!success)
+                var (success, shouldEvict) = await connection.TrySendWithDispositionAsync(payload, cancellationToken);
+                if (shouldEvict)
                 {
                     Unregister(connection);
                     connection.Abort();

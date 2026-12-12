@@ -298,7 +298,7 @@ public static class ReportEndpoints
         _ => throw new ArgumentOutOfRangeException(nameof(trigger)),
     };
 
-    private static DailySummaryDto AggregateDay(
+    public static DailySummaryDto AggregateDay(
         IGrouping<DateOnly, EduFocus.Cloud.Data.Entities.DailySummary> group,
         string timeZoneId)
     {
@@ -322,8 +322,8 @@ public static class ReportEndpoints
                 single.AbsentSeconds,
                 single.DrowsySeconds,
                 single.BlockedAttempts,
-                single.AttentionPercent,
-                single.CoveragePercent,
+                single.AttentionPercent is { } ap ? Math.Clamp(ap, 0.0, 100.0) : null,
+                single.CoveragePercent is { } cp ? Math.Clamp(cp, 0.0, 100.0) : null,
                 single.YawnCount,
                 single.GazeDistractedSeconds);
         }
@@ -345,10 +345,10 @@ public static class ReportEndpoints
         var blockedAttempts = list.Sum(s => s.BlockedAttempts);
 
         double? attentionPercent = monitoredSeconds > 0
-            ? Math.Round((focusedSeconds * 100.0) / monitoredSeconds, 1)
+            ? Math.Clamp(Math.Round((focusedSeconds * 100.0) / monitoredSeconds, 1), 0.0, 100.0)
             : null;
         double? coveragePercent = monitoringEligibleSeconds > 0
-            ? Math.Round((monitoredSeconds * 100.0) / monitoringEligibleSeconds, 1)
+            ? Math.Clamp(Math.Round((monitoredSeconds * 100.0) / monitoringEligibleSeconds, 1), 0.0, 100.0)
             : null;
 
         return new DailySummaryDto(

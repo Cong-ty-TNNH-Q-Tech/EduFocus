@@ -209,6 +209,14 @@ public static class SyncPayloadValidator
                 "Số giây phải nằm trong khoảng 0–86400.");
         }
 
+        if (summary.FocusedSeconds > summary.MonitoredSeconds
+            || summary.MonitoredSeconds > summary.MonitoringEligibleSeconds)
+        {
+            return SyncValidationResult.Invalid(
+                "invalid_payload",
+                "FocusedSeconds không được vượt quá MonitoredSeconds và MonitoredSeconds không được vượt quá MonitoringEligibleSeconds.");
+        }
+
         if (IsInvalidPercent(summary.AttentionPercent) || IsInvalidPercent(summary.CoveragePercent))
         {
             return SyncValidationResult.Invalid(
