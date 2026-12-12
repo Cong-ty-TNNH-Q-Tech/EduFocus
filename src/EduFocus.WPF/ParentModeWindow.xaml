@@ -1999,6 +1999,53 @@
                                 </Border>
 
                                 <StackPanel Grid.Column="1" Margin="8,0,0,0">
+                                    <Border Style="{StaticResource CardBorder}" VerticalAlignment="Top"
+                                            Margin="0,0,0,16"
+                                            AutomationProperties.AutomationId="LicenseStatusCard"
+                                            AutomationProperties.Name="Trạng thái gói bản quyền EduFocus">
+                                        <StackPanel>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Text="Trạng thái Gói Bản quyền"
+                                                           Style="{StaticResource CardTitleText}" />
+                                                <Border Grid.Column="1" Style="{StaticResource PillBorder}"
+                                                        VerticalAlignment="Top" Margin="8,0,0,0">
+                                                    <TextBlock Text="{Binding CloudLink.LicenseBadgeText}" FontSize="11.5"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{StaticResource PrimaryDarkBrush}" />
+                                                </Border>
+                                            </Grid>
+
+                                            <TextBlock Text="{Binding CloudLink.LicensePlanText}"
+                                                       Style="{StaticResource BodyText}" FontWeight="SemiBold"
+                                                       TextWrapping="Wrap" Margin="0,10,0,0" />
+                                            <TextBlock Text="{Binding CloudLink.LicenseSchoolNameText}"
+                                                       Style="{StaticResource SecondaryText}" FontWeight="SemiBold"
+                                                       TextWrapping="Wrap" Margin="0,4,0,0"
+                                                       Visibility="{Binding CloudLink.HasLicenseSchoolName, Converter={StaticResource BoolToVisibility}}" />
+                                            <TextBlock Text="{Binding CloudLink.LicenseExpiryText}"
+                                                       Style="{StaticResource CaptionText}" TextWrapping="Wrap"
+                                                       Margin="0,6,0,0" />
+                                            <TextBlock Text="{Binding CloudLink.LicenseEntitlementsText}"
+                                                       Style="{StaticResource SecondaryText}" TextWrapping="Wrap"
+                                                       Margin="0,8,0,0" />
+                                            <TextBlock Text="{Binding CloudLink.LicenseWarningText}"
+                                                       Style="{StaticResource ErrorText}" TextWrapping="Wrap"
+                                                       Margin="0,8,0,0"
+                                                       Visibility="{Binding CloudLink.HasLicenseWarning, Converter={StaticResource BoolToVisibility}}" />
+                                            <Button Content="Làm mới bản quyền"
+                                                    Style="{StaticResource SecondaryButton}"
+                                                    HorizontalAlignment="Left" Margin="0,12,0,0"
+                                                    AutomationProperties.AutomationId="RefreshLicenseButton"
+                                                    AutomationProperties.Name="Làm mới chứng chỉ bản quyền từ Cloud"
+                                                    Command="{Binding CloudLink.RefreshLicenseCommand}"
+                                                    IsEnabled="{Binding CloudLink.CanRefreshLicense}" />
+                                        </StackPanel>
+                                    </Border>
+
                                     <Border Style="{StaticResource CardBorder}" VerticalAlignment="Top">
                                         <StackPanel>
                                             <TextBlock Text="Cloud hoạt động thế nào"

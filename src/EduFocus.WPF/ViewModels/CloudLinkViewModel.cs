@@ -35,6 +35,7 @@ public sealed partial class CloudLinkViewModel : ObservableObject
     private readonly IAppLogger _logger;
     private readonly TimeProvider _timeProvider;
     private readonly ICloudOutboxUseCase? _outbox;
+    private readonly ILicenseEntitlementUseCase? _licenseEntitlements;
 
     private DateTimeOffset? _lastPollAtUtc;
     private DateTime? _pairingExpiresAtUtc;
@@ -71,13 +72,21 @@ public sealed partial class CloudLinkViewModel : ObservableObject
     [ObservableProperty] private bool _deleteCloudData;
     [ObservableProperty] private string _deleteConfirmation = string.Empty;
 
+    [ObservableProperty] private string _licensePlanText = "Bảo vệ cục bộ Miễn phí (Chưa ghép nối Cloud)";
+    [ObservableProperty] private string _licenseBadgeText = "Miễn phí cục bộ";
+    [ObservableProperty] private string _licenseSchoolNameText = string.Empty;
+    [ObservableProperty] private string _licenseExpiryText = "Bảo vệ Web/Chatbot AI & Lịch học cục bộ không giới hạn thời gian.";
+    [ObservableProperty] private string _licenseEntitlementsText = "Chặn Web/Chatbot AI, Lịch học tự động, Chế độ Phụ huynh PIN & Giám sát tư thế cơ bản.";
+    [ObservableProperty] private string _licenseWarningText = string.Empty;
+
     public CloudLinkViewModel(
         ICloudLinkUseCase links,
         ICloudOutboxNotifier notifier,
         IClipboardService clipboard,
         IAppLogger logger,
         TimeProvider timeProvider,
-        ICloudOutboxUseCase? outbox = null)
+        ICloudOutboxUseCase? outbox = null,
+        ILicenseEntitlementUseCase? licenseEntitlements = null)
     {
         _links = links ?? throw new ArgumentNullException(nameof(links));
         _notifier = notifier ?? throw new ArgumentNullException(nameof(notifier));
@@ -85,6 +94,7 @@ public sealed partial class CloudLinkViewModel : ObservableObject
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
         _outbox = outbox;
+        _licenseEntitlements = licenseEntitlements;
     }
 
     public event EventHandler? PrivacyNoticeRequested;
@@ -113,6 +123,12 @@ public sealed partial class CloudLinkViewModel : ObservableObject
     public bool HasLastError => LastErrorText.Length > 0;
 
     public bool CanToggleActivitySharing => IsLinked && ConsentAccepted && !IsBusy;
+
+    public bool CanRefreshLicense => IsLinked && !IsBusy && _licenseEntitlements is not null;
+
+    public bool HasLicenseSchoolName => LicenseSchoolNameText.Length > 0;
+
+    public bool HasLicenseWarning => LicenseWarningText.Length > 0;
 
     public string ActivitySharingStatusText => ActivitySharingConsent
         ? "Đang chia sẻ tên ứng dụng và trang web trong các phiên học được bảo vệ."
@@ -163,6 +179,10 @@ public sealed partial class CloudLinkViewModel : ObservableObject
     partial void OnStatusMessageChanged(string value) => OnPropertyChanged(nameof(HasStatusMessage));
 
     partial void OnLastErrorTextChanged(string value) => OnPropertyChanged(nameof(HasLastError));
+
+    partial void OnLicenseSchoolNameTextChanged(string value) => OnPropertyChanged(nameof(HasLicenseSchoolName));
+
+    partial void OnLicenseWarningTextChanged(string value) => OnPropertyChanged(nameof(HasLicenseWarning));
 
     partial void OnCloudBaseUrlChanged(string value) => OnPropertyChanged(nameof(IsInsecureUrl));
 
@@ -307,6 +327,45 @@ public sealed partial class CloudLinkViewModel : ObservableObject
 
     [RelayCommand]
     private void OpenPrivacyNotice() => PrivacyNoticeRequested?.Invoke(this, EventArgs.Empty);
+
+    [RelayCommand]
+    private async Task RefreshLicenseAsync()
+    {
+        if (IsBusy || !IsLinked || _licenseEntitlements is null)
+            return;
+
+        var generation = ++_operationGeneration;
+        IsBusy = true;
+        SetStatus("Đang làm mới chứng chỉ bản quyền từ Cloud...", false);
+
+        try
+        {
+            var license = await _licenseEntitlements.RefreshFromCloudAsync().ConfigureAwait(true);
+            if (generation != _operationGeneration)
+                return;
+
+            ApplyLicenseSnapshot(license);
+            SetStatus(
+                license.IsProActive
+                    ? $"Đã làm mới bản quyền thành công: {license.PlanDisplayNameVi}."
+                    : "Đã kiểm tra bản quyền. Gia đình có thể mua gói Cá nhân hoặc nhập Mã Nhà trường trên ứng dụng điện thoại.",
+                false);
+        }
+        catch (CloudSyncException ex)
+        {
+            _logger.Warning(LogCategories.Cloud, $"Manual license refresh failed ('{ex.Code}').");
+            SetStatus($"Không kết nối được Cloud để làm mới ({ex.Message}). Máy vẫn giữ chứng chỉ ngoại tuyến hiện có.", true);
+        }
+        catch (Exception ex)
+        {
+            _logger.Error(LogCategories.Cloud, "Manual license refresh failed unexpectedly.", ex);
+            SetStatus("Không thể làm mới bản quyền lúc này. Vui lòng thử lại sau.", true);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
 
     [RelayCommand]
     private async Task UnlinkAsync()
@@ -488,10 +547,13 @@ public sealed partial class CloudLinkViewModel : ObservableObject
             var outboxStatus = _outbox is not null
                 ? await _outbox.GetStatusAsync().ConfigureAwait(true)
                 : null;
+            var licenseStatus = _licenseEntitlements is not null
+                ? await _licenseEntitlements.GetCurrentStatusAsync().ConfigureAwait(true)
+                : null;
             if (generation != _operationGeneration)
                 return;
 
-            ApplySnapshot(snapshot, outboxStatus);
+            ApplySnapshot(snapshot, outboxStatus, licenseStatus);
         }
         catch (Exception ex)
         {
@@ -534,7 +596,10 @@ public sealed partial class CloudLinkViewModel : ObservableObject
         }
     }
 
-    private void ApplySnapshot(CloudLinkStatusSnapshot snapshot, CloudOutboxStatus? outboxStatus = null)
+    private void ApplySnapshot(
+        CloudLinkStatusSnapshot snapshot,
+        CloudOutboxStatus? outboxStatus = null,
+        LocalLicenseStatusSnapshot? licenseStatus = null)
     {
         IsCloudEnabled = snapshot.IsEnabled;
         IsLinked = snapshot.IsLinked;
@@ -560,8 +625,70 @@ public sealed partial class CloudLinkViewModel : ObservableObject
         LastSyncText = FormatLocal(snapshot.LastSyncAtUtc, "Chưa đồng bộ lần nào.");
         PendingEventsText = BuildPendingEventsText(snapshot, outboxStatus);
         LastErrorText = snapshot.LastError ?? string.Empty;
+        if (licenseStatus is not null)
+            ApplyLicenseSnapshot(licenseStatus);
 
         UpdatePairingState();
+    }
+
+    private void ApplyLicenseSnapshot(LocalLicenseStatusSnapshot license)
+    {
+        LicensePlanText = license.PlanDisplayNameVi;
+        LicenseBadgeText = license.State switch
+        {
+            LocalLicenseState.Active => "Đang hoạt động",
+            LocalLicenseState.GracePeriod => "Gia hạn ngoại tuyến",
+            LocalLicenseState.UnlinkedFree => "Miễn phí cục bộ",
+            LocalLicenseState.TamperedOrInvalid => "Cần xác thực lại",
+            _ => "Chưa kích hoạt Pro"
+        };
+
+        LicenseSchoolNameText = !string.IsNullOrWhiteSpace(license.SchoolOrganizationName)
+            ? $"Đơn vị cấp suất: {license.SchoolOrganizationName}"
+            : string.Empty;
+
+        LicenseExpiryText = license.State switch
+        {
+            LocalLicenseState.Active or LocalLicenseState.GracePeriod =>
+                $"Hạn gói: {FormatLocal(license.SubscriptionExpiresAtUtc, "Không giới hạn")} · Chứng chỉ ngoại tuyến đến: {FormatLocal(license.LeaseExpiresAtUtc, "Chưa cấp")}",
+            LocalLicenseState.UnlinkedFree =>
+                "Bảo vệ Web/Chatbot AI & Lịch học cục bộ hoạt động không giới hạn thời gian.",
+            _ =>
+                "Mở ứng dụng EduFocus Phụ huynh trên điện thoại để đăng ký Gói Gia đình hoặc nhập Mã Tập thể Nhà trường."
+        };
+
+        LicenseEntitlementsText = BuildEntitlementsText(license);
+
+        LicenseWarningText = license.State switch
+        {
+            LocalLicenseState.GracePeriod =>
+                "Đang trong thời gian ân hạn ngoại tuyến (72 giờ). Hãy kết nối mạng để tự động gia hạn chứng chỉ.",
+            LocalLicenseState.TamperedOrInvalid =>
+                "Chứng chỉ bản quyền cục bộ không hợp lệ hoặc giờ hệ thống bị lùi. Nhấn “Làm mới bản quyền” để đồng bộ lại.",
+            _ => string.Empty
+        };
+    }
+
+    private static string BuildEntitlementsText(LocalLicenseStatusSnapshot license)
+    {
+        if (!license.IsProActive)
+        {
+            return "Đang bật: Chặn Web/Chatbot AI, Lịch học tự động, Chế độ Phụ huynh PIN & Giám sát tư thế cơ bản.";
+        }
+
+        var unlocked = new List<string>();
+        if (license.HasEntitlement(DesktopEntitlementCodes.AdvancedAttentionAi))
+            unlocked.Add("AI Ánh mắt & Ngáp");
+        if (license.HasEntitlement(DesktopEntitlementCodes.LiveSnapshot))
+            unlocked.Add("Xem nhanh E2EE");
+        if (license.HasEntitlement(DesktopEntitlementCodes.RemoteControl))
+            unlocked.Add("Điều khiển từ xa");
+        if (license.HasEntitlement(DesktopEntitlementCodes.ExtendedReports))
+            unlocked.Add("Báo cáo mở rộng");
+
+        return unlocked.Count > 0
+            ? $"Đã mở khóa Pro: {string.Join(", ", unlocked)}."
+            : "Đã kích hoạt bản quyền.";
     }
 
     private static string BuildPendingEventsText(
@@ -643,6 +770,12 @@ public sealed partial class CloudLinkViewModel : ObservableObject
         LastSyncText = "Chưa đồng bộ lần nào.";
         PendingEventsText = "Không có sự kiện chờ gửi.";
         LastErrorText = string.Empty;
+        LicensePlanText = "Bảo vệ cục bộ Miễn phí (Chưa ghép nối Cloud)";
+        LicenseBadgeText = "Miễn phí cục bộ";
+        LicenseSchoolNameText = string.Empty;
+        LicenseExpiryText = "Bảo vệ Web/Chatbot AI & Lịch học cục bộ không giới hạn thời gian.";
+        LicenseEntitlementsText = "Chặn Web/Chatbot AI, Lịch học tự động, Chế độ Phụ huynh PIN & Giám sát tư thế cơ bản.";
+        LicenseWarningText = string.Empty;
     }
 
     private void NotifyStateChanged()
@@ -658,6 +791,7 @@ public sealed partial class CloudLinkViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowPairingPrompt));
         OnPropertyChanged(nameof(ConnectionStateText));
         OnPropertyChanged(nameof(CanToggleActivitySharing));
+        OnPropertyChanged(nameof(CanRefreshLicense));
     }
 
     private static string BuildDeviceText(CloudLinkStatusSnapshot snapshot)

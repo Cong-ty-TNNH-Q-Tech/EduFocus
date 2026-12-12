@@ -18,6 +18,7 @@ using EduFocus.SqliteDataAccess.Persistence;
 using EduFocus.SqliteDataAccess.Repositories;
 using EduFocus.UseCases.Blocking;
 using EduFocus.UseCases.Cloud;
+using EduFocus.UseCases.Licensing;
 using EduFocus.UseCases.Protection;
 using EduFocus.UseCases.Retention;
 using EduFocus.UseCases.Schedule;
@@ -65,6 +66,7 @@ public static class ServiceComposition
         services.AddSingleton<ICloudLinkRepository, SqliteCloudLinkRepository>();
         services.AddSingleton<ICloudOutboxRepository, SqliteCloudOutboxRepository>();
         services.AddSingleton<ICloudExecutedCommandRepository, SqliteCloudExecutedCommandRepository>();
+        services.AddSingleton<ILicenseLeaseRepository, SqliteLicenseLeaseRepository>();
 
         services.AddSingleton<ISystemPowerEventPort>(powerNotifier);
         services.AddSingleton(new StudySessionHeartbeatOptions());
@@ -89,7 +91,17 @@ public static class ServiceComposition
         services.AddSingleton<ICloudSyncPort>(provider => new CloudSyncClient(
             provider.GetRequiredService<HttpClient>(),
             typeof(ServiceComposition).Assembly.GetName().Version?.ToString(3) ?? "1.0.0"));
-        services.AddSingleton<CloudSyncWorker>();
+        services.AddSingleton<ILicenseTokenVerifierPort>(_ => new Ed25519LicenseTokenVerifierAdapter());
+        services.AddSingleton<ILicenseEntitlementUseCase, LicenseEntitlementService>();
+        services.AddSingleton(provider => new CloudSyncWorker(
+            provider.GetRequiredService<ICloudLinkRepository>(),
+            provider.GetRequiredService<ICloudOutboxRepository>(),
+            provider.GetRequiredService<ICloudSyncPort>(),
+            provider.GetRequiredService<IAuditLogRepository>(),
+            provider.GetRequiredService<ICorrelationContext>(),
+            provider.GetRequiredService<IAppLogger>(),
+            provider.GetRequiredService<TimeProvider>(),
+            licenseEntitlements: provider.GetRequiredService<ILicenseEntitlementUseCase>()));
         services.AddSingleton<ICloudOutboxNotifier>(provider =>
             provider.GetRequiredService<CloudSyncWorker>());
         services.AddSingleton<ICloudOutboxUseCase, CloudOutboxService>();

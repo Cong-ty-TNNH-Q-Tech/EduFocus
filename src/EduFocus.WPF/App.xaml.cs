@@ -25,6 +25,7 @@ using EduFocus.UseCases.Attention;
 using EduFocus.UseCases.Auth;
 using EduFocus.UseCases.Blocking;
 using EduFocus.UseCases.Cloud;
+using EduFocus.UseCases.Licensing;
 using EduFocus.UseCases.Lifecycle;
 using EduFocus.UseCases.Onboarding;
 using EduFocus.UseCases.Privacy;
@@ -207,6 +208,16 @@ public partial class App : Application
                 "Không thể khôi phục trạng thái bảo vệ sau khi khởi động. Hãy mở Parent Mode để kiểm tra.");
         }
 
+        // Warm the offline Ed25519 license lease cache before monitoring starts.
+        try
+        {
+            await Services.GetRequiredService<ILicenseEntitlementUseCase>().GetCurrentStatusAsync();
+        }
+        catch (Exception ex)
+        {
+            logger.Warning(LogCategories.Cloud, $"Could not warm local license cache at startup ({ex.GetType().Name}).");
+        }
+
         // Apply the schedule once before any UI shows so a window that started
         // while the app was closed is reflected in the tray and main window.
         await Services.GetRequiredService<ScheduleSchedulerService>().EvaluateNowAsync();
@@ -265,6 +276,15 @@ public partial class App : Application
                 ex);
         }
 
+        try
+        {
+            await Services.GetRequiredService<ILicenseEntitlementUseCase>().GetCurrentStatusAsync();
+        }
+        catch (Exception ex)
+        {
+            logger.Warning(LogCategories.Cloud, $"Could not warm local license cache in service mode ({ex.GetType().Name}).");
+        }
+
         var poller = Services.GetRequiredService<ServiceStatusPoller>();
         await poller.RefreshOnceAsync();
         poller.Start();
@@ -296,6 +316,7 @@ public partial class App : Application
         services.AddSingleton<ICloudLinkRepository, SqliteCloudLinkRepository>();
         services.AddSingleton<ICloudOutboxRepository, SqliteCloudOutboxRepository>();
         services.AddSingleton<ICloudExecutedCommandRepository, SqliteCloudExecutedCommandRepository>();
+        services.AddSingleton<ILicenseLeaseRepository, SqliteLicenseLeaseRepository>();
         // The optional cloud relay stays inert until the parent enables it;
         // resolving these singletons performs no network access. Per-request
         // timeouts are enforced inside CloudSyncClient (15s regular, 40s long-poll).
@@ -306,6 +327,8 @@ public partial class App : Application
         services.AddSingleton<ICloudSyncPort>(provider => new CloudSyncClient(
             provider.GetRequiredService<HttpClient>(),
             typeof(App).Assembly.GetName().Version?.ToString(3) ?? "1.0.0"));
+        services.AddSingleton<ILicenseTokenVerifierPort>(_ => new Ed25519LicenseTokenVerifierAdapter());
+        services.AddSingleton<ILicenseEntitlementUseCase, LicenseEntitlementService>();
         if (serviceManaged)
         {
             services.AddSingleton<ServiceCloudWakeNotifier>();
@@ -314,7 +337,15 @@ public partial class App : Application
         }
         else
         {
-            services.AddSingleton<CloudSyncWorker>();
+            services.AddSingleton(provider => new CloudSyncWorker(
+                provider.GetRequiredService<ICloudLinkRepository>(),
+                provider.GetRequiredService<ICloudOutboxRepository>(),
+                provider.GetRequiredService<ICloudSyncPort>(),
+                provider.GetRequiredService<IAuditLogRepository>(),
+                provider.GetRequiredService<ICorrelationContext>(),
+                provider.GetRequiredService<IAppLogger>(),
+                provider.GetRequiredService<TimeProvider>(),
+                licenseEntitlements: provider.GetRequiredService<ILicenseEntitlementUseCase>()));
             services.AddSingleton<ICloudOutboxNotifier>(provider =>
                 provider.GetRequiredService<CloudSyncWorker>());
         }
@@ -335,7 +366,9 @@ public partial class App : Application
                     provider.GetService<ServiceCloudWakeNotifier>()?.NotifyNewEvent();
                 else
                     provider.GetService<CloudCommandWorker>()?.NotifyLinkChanged();
-            }));
+            },
+            provider.GetRequiredService<ILicenseLeaseRepository>(),
+            provider.GetRequiredService<ILicenseEntitlementUseCase>()));
         services.AddSingleton<ICloudOutboxUseCase, CloudOutboxService>();
         services.AddSingleton<ICloudEventSink, CloudEventSink>();
         services.AddSingleton<CloudDailySummaryProducer>();
@@ -388,7 +421,13 @@ public partial class App : Application
         // actually runs a check so a missing model cannot break startup.
         services.AddSingleton<Func<ICameraCheckUseCase>>(provider =>
             () => provider.GetRequiredService<ICameraCheckUseCase>());
-        services.AddSingleton(new AttentionAnalyzerOptions());
+        services.AddSingleton(provider =>
+        {
+            var licensing = provider.GetRequiredService<ILicenseEntitlementUseCase>();
+            return new AttentionAnalyzerOptions(
+                IsAdvancedAttentionEntitled: () =>
+                    licensing.HasCachedEntitlement(DesktopEntitlementCodes.AdvancedAttentionAi));
+        });
         services.AddSingleton(AttentionPipelineOptions.Default);
         services.AddSingleton<IAttentionFrameAnalyzer>(provider =>
             AttentionAnalyzerFactory.CreateLazy(
