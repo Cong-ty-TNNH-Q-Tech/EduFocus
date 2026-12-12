@@ -564,10 +564,13 @@ namespace EduFocus.Cloud.Data.Migrations
                     b.HasIndex("CreatedAtUtc")
                         .HasDatabaseName("IX_Commands_CreatedAtUtc");
 
-                    b.HasIndex("DesktopDeviceId")
+                    b.HasIndex(new[] { "DesktopDeviceId" }, "UX_Commands_DesktopDeviceId_Active_Protection")
                         .IsUnique()
-                        .HasDatabaseName("UX_Commands_DesktopDeviceId_Active")
-                        .HasFilter("\"Status\" IN ('Pending', 'Delivered')");
+                        .HasFilter("\"Kind\" IN ('EnableProtection', 'DisableProtection') AND \"Status\" IN ('Pending', 'Delivered')");
+
+                    b.HasIndex(new[] { "DesktopDeviceId" }, "UX_Commands_DesktopDeviceId_Active_Snapshot")
+                        .IsUnique()
+                        .HasFilter("\"Kind\" = 'CaptureSnapshot' AND \"Status\" IN ('Pending', 'Delivered')");
 
                     b.HasIndex("RequestedByDeviceId")
                         .HasDatabaseName("IX_Commands_RequestedByDeviceId");

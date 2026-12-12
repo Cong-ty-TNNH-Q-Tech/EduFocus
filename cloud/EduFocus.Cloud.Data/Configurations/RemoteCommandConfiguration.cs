@@ -53,10 +53,12 @@ internal sealed class RemoteCommandConfiguration : IEntityTypeConfiguration<Remo
             .HasForeignKey(x => x.RequestedByDeviceId)
             .OnDelete(DeleteBehavior.Cascade);
 
-        builder.HasIndex(x => x.DesktopDeviceId)
+        builder.HasIndex(x => x.DesktopDeviceId, "UX_Commands_DesktopDeviceId_Active_Protection")
             .IsUnique()
-            .HasFilter("\"Status\" IN ('Pending', 'Delivered')")
-            .HasDatabaseName("UX_Commands_DesktopDeviceId_Active");
+            .HasFilter("\"Kind\" IN ('EnableProtection', 'DisableProtection') AND \"Status\" IN ('Pending', 'Delivered')");
+        builder.HasIndex(x => x.DesktopDeviceId, "UX_Commands_DesktopDeviceId_Active_Snapshot")
+            .IsUnique()
+            .HasFilter("\"Kind\" = 'CaptureSnapshot' AND \"Status\" IN ('Pending', 'Delivered')");
         builder.HasIndex(x => new { x.FamilyId, x.CreatedAtUtc })
             .HasDatabaseName("IX_Commands_FamilyId_CreatedAtUtc");
         builder.HasIndex(x => x.RequestedByDeviceId)
