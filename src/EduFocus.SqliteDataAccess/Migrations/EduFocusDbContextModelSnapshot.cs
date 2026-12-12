@@ -115,6 +115,10 @@ namespace EduFocus.SqliteDataAccess.Migrations
                         .HasColumnType("INTEGER")
                         .HasDefaultValue(30);
 
+                    b.Property<bool>("AllowNoteTakingDownGaze")
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(false);
+
                     b.Property<string>("CameraDeviceId")
                         .HasMaxLength(256)
                         .HasColumnType("TEXT(256)");
@@ -127,9 +131,25 @@ namespace EduFocus.SqliteDataAccess.Migrations
                         .HasColumnType("INTEGER")
                         .HasDefaultValue(20);
 
+                    b.Property<bool>("EnableEyeGazeTracking")
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(true);
+
+                    b.Property<bool>("EnableYawnDetection")
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(true);
+
                     b.Property<int>("EventRetentionDays")
                         .HasColumnType("INTEGER")
                         .HasDefaultValue(90);
+
+                    b.Property<double>("GazeCalibrationOffsetX")
+                        .HasColumnType("REAL")
+                        .HasDefaultValue(0.0);
+
+                    b.Property<double>("GazeCalibrationOffsetY")
+                        .HasColumnType("REAL")
+                        .HasDefaultValue(0.0);
 
                     b.Property<string>("GuardianAcknowledgedAtUtc")
                         .HasColumnType("TEXT(28)");
@@ -242,9 +262,22 @@ namespace EduFocus.SqliteDataAccess.Migrations
                     b.Property<string>("EndedAtUtc")
                         .HasColumnType("TEXT(28)");
 
+                    b.Property<double?>("GazeOffsetRatio")
+                        .HasColumnType("REAL");
+
+                    b.Property<double?>("MeanEar")
+                        .HasColumnType("REAL");
+
                     b.Property<string>("Note")
                         .HasMaxLength(256)
                         .HasColumnType("TEXT(256)");
+
+                    b.Property<double?>("PeakMar")
+                        .HasColumnType("REAL");
+
+                    b.Property<string>("ReasonCode")
+                        .HasMaxLength(48)
+                        .HasColumnType("TEXT(48)");
 
                     b.Property<Guid>("SessionId")
                         .HasColumnType("TEXT(36)");
@@ -799,6 +832,10 @@ namespace EduFocus.SqliteDataAccess.Migrations
                         .HasColumnType("INTEGER")
                         .HasDefaultValue(0);
 
+                    b.Property<int>("GazeDistractedSeconds")
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(0);
+
                     b.Property<int>("IdleSeconds")
                         .HasColumnType("INTEGER")
                         .HasDefaultValue(0);
@@ -868,6 +905,10 @@ namespace EduFocus.SqliteDataAccess.Migrations
                     b.Property<string>("UpdatedAtUtc")
                         .IsRequired()
                         .HasColumnType("TEXT(28)");
+
+                    b.Property<int>("YawnCount")
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(0);
 
                     b.HasKey("Id");
 

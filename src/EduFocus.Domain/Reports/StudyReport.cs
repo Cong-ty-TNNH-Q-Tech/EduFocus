@@ -5,7 +5,7 @@ using EduFocus.Domain.ValueObjects;
 namespace EduFocus.Domain.Reports;
 
 /// <summary>
-/// Day/week report for Parent Mode (UC10, issue #36). Session totals always
+/// Day/week report for Parent Mode (UC10, issue #36, #184). Session totals always
 /// come from StudySessions so they survive sample retention; timeline, top
 /// app/domain and attention events are detail data that may have expired.
 /// </summary>
@@ -60,6 +60,10 @@ public sealed record StudyReport
 
     public int MonitoringEligibleSeconds { get; init; }
 
+    public int YawnCount { get; init; }
+
+    public int GazeDistractedSeconds { get; init; }
+
     /// <summary>Duration-weighted across sessions; null until a session has confidence.</summary>
     public double? ConfidenceAvg { get; init; }
 
@@ -69,16 +73,8 @@ public sealed record StudyReport
 
     public bool AttentionEventsTruncated { get; init; }
 
-    /// <summary>
-    /// A session counted foreground time but none of its samples remain, so
-    /// the period totals cannot be drilled down for that session.
-    /// </summary>
     public bool ActivityDetailsExpired { get; init; }
 
-    /// <summary>
-    /// A session counted monitored time but none of its attention events
-    /// remain, so the period totals cannot be drilled down for that session.
-    /// </summary>
     public bool AttentionDetailsExpired { get; init; }
 
     public bool HasSessions => SessionCount > 0;
@@ -92,7 +88,9 @@ public sealed record StudyReport
         DrowsySeconds,
         CameraUnavailableSeconds,
         MonitoringEligibleSeconds,
-        ConfidenceAvg);
+        ConfidenceAvg,
+        YawnCount: YawnCount,
+        GazeDistractedSeconds: GazeDistractedSeconds);
 
     public IReadOnlyList<string> Warnings
     {
@@ -118,6 +116,6 @@ public sealed record StudyReport
     public static StudyReport Empty(ReportPeriod period) => new()
     {
         Period = period,
-        Days = period.EnumerateDays().Select(DailyStudySummary.Empty).ToArray()
+        Days = period.EnumerateDays().Select(DailyStudySummary.Empty).ToArray(),
     };
 }

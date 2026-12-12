@@ -84,6 +84,12 @@ internal sealed class AppSettingsConfiguration : IEntityTypeConfiguration<AppSet
             .HasConversion<NullableUtcDateTimeConverter>()
             .HasColumnType("TEXT(28)");
 
+        builder.Property(x => x.EnableEyeGazeTracking).HasDefaultValue(true).ValueGeneratedNever();
+        builder.Property(x => x.EnableYawnDetection).HasDefaultValue(true).ValueGeneratedNever();
+        builder.Property(x => x.AllowNoteTakingDownGaze).HasDefaultValue(false).ValueGeneratedNever();
+        builder.Property(x => x.GazeCalibrationOffsetX).HasDefaultValue(0.0).ValueGeneratedNever();
+        builder.Property(x => x.GazeCalibrationOffsetY).HasDefaultValue(0.0).ValueGeneratedNever();
+
         builder.Property(x => x.CreatedAtUtc).IsRequired();
         builder.Property(x => x.UpdatedAtUtc).IsRequired();
     }

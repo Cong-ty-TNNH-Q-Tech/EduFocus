@@ -19,7 +19,10 @@ public sealed record PrivacySettings(
     bool StartWithWindows,
     bool UpdateCheckEnabled,
     AppTheme Theme,
-    AppLanguage Language);
+    AppLanguage Language,
+    bool EnableEyeGazeTracking = true,
+    bool EnableYawnDetection = true,
+    bool AllowNoteTakingDownGaze = false);
 
 /// <summary>Row counts shown in the privacy screen; never contains row content.</summary>
 public sealed record PrivacyDataCounts(

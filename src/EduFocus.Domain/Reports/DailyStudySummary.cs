@@ -43,6 +43,10 @@ public sealed record DailyStudySummary
 
     public int MonitoringEligibleSeconds { get; init; }
 
+    public int YawnCount { get; init; }
+
+    public int GazeDistractedSeconds { get; init; }
+
     public static DailyStudySummary Empty(DateOnly localDate) => new() { LocalDate = localDate };
 
     public bool HasSessions => SessionCount > 0;
@@ -61,5 +65,7 @@ public sealed record DailyStudySummary
         DrowsySeconds,
         CameraUnavailableSeconds,
         MonitoringEligibleSeconds,
-        ConfidenceAvg: null);
+        ConfidenceAvg: null,
+        YawnCount: YawnCount,
+        GazeDistractedSeconds: GazeDistractedSeconds);
 }

@@ -59,6 +59,8 @@ internal sealed class StudySessionConfiguration : IEntityTypeConfiguration<Study
         builder.Property(x => x.OnlineClassSeconds).HasDefaultValue(0).ValueGeneratedNever();
         builder.Property(x => x.MonitoringEligibleSeconds).HasDefaultValue(0).ValueGeneratedNever();
         builder.Property(x => x.BlockedAttemptCount).HasDefaultValue(0).ValueGeneratedNever();
+        builder.Property(x => x.YawnCount).HasDefaultValue(0).ValueGeneratedNever();
+        builder.Property(x => x.GazeDistractedSeconds).HasDefaultValue(0).ValueGeneratedNever();
 
         builder.Ignore(x => x.MonitoredSeconds);
         builder.Ignore(x => x.AttentionPercent);

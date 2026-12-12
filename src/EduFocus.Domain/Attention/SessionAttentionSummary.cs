@@ -48,8 +48,8 @@ public sealed record SessionAttentionSummary(
 
     public static SessionAttentionSummary From(
         StudySession session,
-        int yawnCount = 0,
-        int gazeDistractedSeconds = 0)
+        int? yawnCount = null,
+        int? gazeDistractedSeconds = null)
     {
         ArgumentNullException.ThrowIfNull(session);
 
@@ -61,7 +61,7 @@ public sealed record SessionAttentionSummary(
             session.CameraUnavailableSeconds,
             session.MonitoringEligibleSeconds,
             session.ConfidenceAvg,
-            YawnCount: Math.Max(0, yawnCount),
-            GazeDistractedSeconds: Math.Max(0, gazeDistractedSeconds));
+            YawnCount: Math.Max(0, yawnCount ?? session.YawnCount),
+            GazeDistractedSeconds: Math.Max(0, gazeDistractedSeconds ?? session.GazeDistractedSeconds));
     }
 }

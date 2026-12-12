@@ -118,4 +118,18 @@ public interface IStudySessionRepository
         bool monitoringEnabled,
         DateTime nowUtc,
         CancellationToken cancellationToken = default);
+
+    Task<bool> IncrementYawnCountAsync(
+        StudySessionId sessionId,
+        DateTime nowUtc,
+        int count = 1,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(true);
+
+    Task<bool> AddGazeDistractedSecondsAsync(
+        StudySessionId sessionId,
+        int seconds,
+        DateTime nowUtc,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(true);
 }

@@ -97,6 +97,8 @@ public sealed class SqliteStudySessionRepository : IStudySessionRepository
                 DrowsySeconds = group.Sum(x => x.DrowsySeconds),
                 CameraUnavailableSeconds = group.Sum(x => x.CameraUnavailableSeconds),
                 MonitoringEligibleSeconds = group.Sum(x => x.MonitoringEligibleSeconds),
+                YawnCount = group.Sum(x => x.YawnCount),
+                GazeDistractedSeconds = group.Sum(x => x.GazeDistractedSeconds),
                 ActiveSessionStartedAtUtc = group.Max(x =>
                     x.Status == StudySessionStatus.Active ? (DateTime?)x.StartedAtUtc : null)
             })
@@ -122,7 +124,9 @@ public sealed class SqliteStudySessionRepository : IStudySessionRepository
             AbsentSeconds = totals.AbsentSeconds,
             DrowsySeconds = totals.DrowsySeconds,
             CameraUnavailableSeconds = totals.CameraUnavailableSeconds,
-            MonitoringEligibleSeconds = totals.MonitoringEligibleSeconds
+            MonitoringEligibleSeconds = totals.MonitoringEligibleSeconds,
+            YawnCount = totals.YawnCount,
+            GazeDistractedSeconds = totals.GazeDistractedSeconds
         };
     }
 
@@ -384,6 +388,60 @@ public sealed class SqliteStudySessionRepository : IStudySessionRepository
             .ExecuteUpdateAsync(
                 setters => setters
                     .SetProperty(x => x.MonitoringEnabled, monitoringEnabled)
+                    .SetProperty(
+                        x => x.UpdatedAtUtc,
+                        x => x.UpdatedAtUtc < nowUtc ? nowUtc : x.UpdatedAtUtc),
+                cancellationToken);
+
+        return affected > 0;
+    }
+
+    public async Task<bool> IncrementYawnCountAsync(
+        StudySessionId sessionId,
+        DateTime nowUtc,
+        int count = 1,
+        CancellationToken cancellationToken = default)
+    {
+        if (count < 0)
+            throw new ArgumentOutOfRangeException(nameof(count), count, "Count cannot be negative.");
+        if (nowUtc.Kind != DateTimeKind.Utc)
+            throw new ArgumentException("The timestamp must be UTC.", nameof(nowUtc));
+        if (count == 0)
+            return true;
+
+        await using var context = _contextFactory.CreateDbContext();
+        var affected = await context.StudySessions
+            .Where(x => x.Id == sessionId && x.Status == StudySessionStatus.Active)
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(x => x.YawnCount, x => x.YawnCount + count)
+                    .SetProperty(
+                        x => x.UpdatedAtUtc,
+                        x => x.UpdatedAtUtc < nowUtc ? nowUtc : x.UpdatedAtUtc),
+                cancellationToken);
+
+        return affected > 0;
+    }
+
+    public async Task<bool> AddGazeDistractedSecondsAsync(
+        StudySessionId sessionId,
+        int seconds,
+        DateTime nowUtc,
+        CancellationToken cancellationToken = default)
+    {
+        if (seconds < 0)
+            throw new ArgumentOutOfRangeException(nameof(seconds), seconds, "Seconds cannot be negative.");
+        if (nowUtc.Kind != DateTimeKind.Utc)
+            throw new ArgumentException("The timestamp must be UTC.", nameof(nowUtc));
+        if (seconds == 0)
+            return true;
+
+        await using var context = _contextFactory.CreateDbContext();
+        var affected = await context.StudySessions
+            .Where(x => x.Id == sessionId && x.Status == StudySessionStatus.Active)
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(x => x.GazeDistractedSeconds, x => x.GazeDistractedSeconds + seconds)
                     .SetProperty(
                         x => x.UpdatedAtUtc,
                         x => x.UpdatedAtUtc < nowUtc ? nowUtc : x.UpdatedAtUtc),

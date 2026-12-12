@@ -37,6 +37,11 @@ public sealed class AppSettings
         GuardianAcknowledgedAtUtc = null;
         ScheduleOverrideUntilUtc = null;
         LastCleanShutdownAtUtc = null;
+        EnableEyeGazeTracking = true;
+        EnableYawnDetection = true;
+        AllowNoteTakingDownGaze = false;
+        GazeCalibrationOffsetX = 0.0;
+        GazeCalibrationOffsetY = 0.0;
         CreatedAtUtc = createdAtUtc;
         UpdatedAtUtc = createdAtUtc;
     }
@@ -99,6 +104,16 @@ public sealed class AppSettings
 
     /// <summary>Set only by a valid PIN exit; Windows shutdown leaves it untouched (BR-30).</summary>
     public DateTime? LastCleanShutdownAtUtc { get; private set; }
+
+    public bool EnableEyeGazeTracking { get; private set; }
+
+    public bool EnableYawnDetection { get; private set; }
+
+    public bool AllowNoteTakingDownGaze { get; private set; }
+
+    public double GazeCalibrationOffsetX { get; private set; }
+
+    public double GazeCalibrationOffsetY { get; private set; }
 
     public DateTime CreatedAtUtc { get; }
 
@@ -191,6 +206,33 @@ public sealed class AppSettings
         MonitorOnlyDuringClasses = monitorOnlyDuringClasses;
         Touch(nowUtc);
     }
+
+    public void UpdateGazeAndYawnOptions(
+        bool enableEyeGazeTracking,
+        bool enableYawnDetection,
+        bool allowNoteTakingDownGaze,
+        DateTime nowUtc)
+    {
+        EnableEyeGazeTracking = enableEyeGazeTracking;
+        EnableYawnDetection = enableYawnDetection;
+        AllowNoteTakingDownGaze = allowNoteTakingDownGaze;
+        Touch(nowUtc);
+    }
+
+    public void SetGazeCalibrationOffset(double offsetX, double offsetY, DateTime nowUtc)
+    {
+        if (double.IsNaN(offsetX) || double.IsInfinity(offsetX) || offsetX is < -0.5 or > 0.5)
+            throw new ArgumentOutOfRangeException(nameof(offsetX), offsetX, "Gaze calibration X offset must be within [-0.5, 0.5].");
+        if (double.IsNaN(offsetY) || double.IsInfinity(offsetY) || offsetY is < -0.5 or > 0.5)
+            throw new ArgumentOutOfRangeException(nameof(offsetY), offsetY, "Gaze calibration Y offset must be within [-0.5, 0.5].");
+
+        GazeCalibrationOffsetX = offsetX;
+        GazeCalibrationOffsetY = offsetY;
+        Touch(nowUtc);
+    }
+
+    public void ResetGazeCalibrationOffset(DateTime nowUtc) =>
+        SetGazeCalibrationOffset(0.0, 0.0, nowUtc);
 
     public void SetCameraDevice(string? cameraDeviceId, DateTime nowUtc)
     {

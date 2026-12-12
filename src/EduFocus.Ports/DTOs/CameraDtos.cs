@@ -98,3 +98,10 @@ public sealed record CameraCaptureResult(
     public static CameraCaptureResult Unavailable(CameraFailureKind failure, string? error) =>
         new(false, failure, error, null);
 }
+
+public sealed record GazeCalibrationCheckResult(
+    bool Succeeded,
+    double OffsetX,
+    double OffsetY,
+    int ValidSampleCount,
+    string Message);

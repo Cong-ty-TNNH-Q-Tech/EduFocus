@@ -95,6 +95,10 @@ public sealed class StudySession
 
     public int BlockedAttemptCount { get; private set; }
 
+    public int YawnCount { get; private set; }
+
+    public int GazeDistractedSeconds { get; private set; }
+
     public string? Note { get; private set; }
 
     public DateTime CreatedAtUtc { get; }
@@ -221,6 +225,22 @@ public sealed class StudySession
         EnsureActive();
         Guard.NonNegative(count, nameof(count));
         BlockedAttemptCount += count;
+        Touch(nowUtc);
+    }
+
+    public void IncrementYawnCount(DateTime nowUtc, int count = 1)
+    {
+        EnsureActive();
+        Guard.NonNegative(count, nameof(count));
+        YawnCount += count;
+        Touch(nowUtc);
+    }
+
+    public void AddGazeDistractedSeconds(int seconds, DateTime nowUtc)
+    {
+        EnsureActive();
+        Guard.NonNegative(seconds, nameof(seconds));
+        GazeDistractedSeconds += seconds;
         Touch(nowUtc);
     }
 

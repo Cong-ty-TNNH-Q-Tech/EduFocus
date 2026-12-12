@@ -45,6 +45,10 @@ internal sealed class AttentionEventConfiguration : IEntityTypeConfiguration<Att
         builder.Property(x => x.AppName).HasMaxLength(AttentionEvent.MaxAppNameLength).HasColumnType("TEXT(128)");
         builder.Property(x => x.Domain).HasMaxLength(256).HasColumnType("TEXT(256)");
         builder.Property(x => x.Note).HasMaxLength(AttentionEvent.MaxNoteLength).HasColumnType("TEXT(256)");
+        builder.Property(x => x.ReasonCode).HasMaxLength(AttentionEvent.MaxReasonCodeLength).HasColumnType("TEXT(48)");
+        builder.Property(x => x.MeanEar);
+        builder.Property(x => x.PeakMar);
+        builder.Property(x => x.GazeOffsetRatio);
         builder.Property(x => x.CreatedAtUtc).IsRequired();
 
         builder.HasIndex(x => new { x.SessionId, x.StartedAtUtc })
