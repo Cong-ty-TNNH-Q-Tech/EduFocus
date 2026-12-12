@@ -4,6 +4,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using EduFocus.Cloud.Api.Auth;
+using EduFocus.Cloud.Api.Billing;
 using EduFocus.Cloud.Api.RateLimiting;
 using EduFocus.Cloud.Contracts.Common;
 using EduFocus.Cloud.Contracts.Pairing;
@@ -70,6 +71,19 @@ public sealed class RateLimitTests
         context.User = new ClaimsPrincipal(identity);
 
         Assert.Equal($"device:{deviceId}", RateLimitSetup.TokenKey(context));
+    }
+
+    [Fact]
+    public void Token_key_partitions_school_admin_requests_by_school_org_id()
+    {
+        var schoolId = Guid.NewGuid().ToString();
+        var identity = new ClaimsIdentity(
+            [new Claim(SchoolAdminAuthenticationDefaults.SchoolIdClaim, schoolId)],
+            SchoolAdminAuthenticationDefaults.Scheme);
+        var context = ContextWithAuth(string.Empty, IPAddress.Parse("203.0.113.15"));
+        context.User = new ClaimsPrincipal(identity);
+
+        Assert.Equal($"school:{schoolId}", RateLimitSetup.TokenKey(context));
     }
 
     [Theory]

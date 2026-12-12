@@ -4,12 +4,19 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using EduFocus.Cloud.Api.Auth;
 using EduFocus.Cloud.Api.Billing;
 using EduFocus.Cloud.Contracts.Billing;
 using EduFocus.Cloud.Contracts.Commands;
 using EduFocus.Cloud.Contracts.Common;
 using EduFocus.Cloud.Contracts.Pairing;
+using EduFocus.Cloud.Data;
+using EduFocus.Cloud.Data.Entities;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using RemoteCommandKind = EduFocus.Cloud.Contracts.Commands.RemoteCommandKind;
 
 namespace EduFocus.Cloud.Tests.Billing;
 
@@ -322,6 +329,171 @@ public sealed class SchoolSeatLicensingTests
         var downgradeErr = (await downgradeAttempt.Content.ReadFromJsonAsync<ApiErrorResponse>(Json))!;
         Assert.Equal("active_subscription_longer", downgradeErr.Error.Code);
         Assert.Equal(0, (await adminA.GetFromJsonAsync<SchoolSeatSummaryDto>("/v1/school-admin/seats/summary", Json))!.ActivatedSeatsCount);
+    }
+
+    [Fact]
+    public async Task Pre_auth_guard_throttles_school_and_platform_admin_keys_and_enforces_contract_status_and_family_admin_billing()
+    {
+        await TestDatabase.ResetAsync();
+        await using var factory = new CloudApiFactory(
+            TestDatabase.ConnectionString,
+            new Dictionary<string, string>
+            {
+                ["Billing:PlatformAdminApiKey"] = PlatformAdminKey,
+                ["RateLimiting:InvalidAuthPerMinute"] = "3",
+            },
+            services => services.AddTransient<IStartupFilter, TestIpStartupFilter>());
+
+        // 1. Brute-force X-School-Admin-Key WITHOUT Authorization header is throttled after 3 invalid attempts
+        using (var attackerSchool = factory.CreateClient())
+        {
+            attackerSchool.DefaultRequestHeaders.Add("X-Test-Ip", "198.51.100.71");
+            attackerSchool.DefaultRequestHeaders.Add(SchoolAdminAuthenticationDefaults.HeaderName, "not-an-efsa-key");
+            Assert.Equal(HttpStatusCode.Unauthorized, (await attackerSchool.GetAsync("/v1/school-admin/seats/summary")).StatusCode);
+
+            for (var i = 0; i < 2; i++)
+            {
+                var (randomKey, _) = SchoolAdminKeyGenerator.Create();
+                attackerSchool.DefaultRequestHeaders.Remove(SchoolAdminAuthenticationDefaults.HeaderName);
+                attackerSchool.DefaultRequestHeaders.Add(SchoolAdminAuthenticationDefaults.HeaderName, randomKey);
+                Assert.Equal(HttpStatusCode.Unauthorized, (await attackerSchool.GetAsync("/v1/school-admin/seats/summary")).StatusCode);
+            }
+
+            var (fourthKey, _) = SchoolAdminKeyGenerator.Create();
+            attackerSchool.DefaultRequestHeaders.Remove(SchoolAdminAuthenticationDefaults.HeaderName);
+            attackerSchool.DefaultRequestHeaders.Add(SchoolAdminAuthenticationDefaults.HeaderName, fourthKey);
+            var throttled = await attackerSchool.GetAsync("/v1/school-admin/seats/summary");
+            Assert.Equal(HttpStatusCode.TooManyRequests, throttled.StatusCode);
+        }
+
+        // 2. Brute-force X-Platform-Admin-Key on POST /v1/school-admin/organizations is ALSO throttled after 3 failed attempts
+        using (var attackerPlatform = factory.CreateClient())
+        {
+            attackerPlatform.DefaultRequestHeaders.Add("X-Test-Ip", "198.51.100.72");
+            attackerPlatform.DefaultRequestHeaders.Add(SchoolAdminAuthenticationDefaults.PlatformHeaderName, "wrong-platform-secret");
+            var body = new CreateSchoolOrgRequest("THPT-TEST", "Test School", null, null, 10, DateTimeOffset.UtcNow.AddMonths(3));
+
+            for (var i = 0; i < 3; i++)
+            {
+                Assert.Equal(HttpStatusCode.Unauthorized, (await attackerPlatform.PostAsJsonAsync("/v1/school-admin/organizations", body, Json)).StatusCode);
+            }
+
+            var throttledPlatform = await attackerPlatform.PostAsJsonAsync("/v1/school-admin/organizations", body, Json);
+            Assert.Equal(HttpStatusCode.TooManyRequests, throttledPlatform.StatusCode);
+        }
+
+        // 3. Legitimate school admin: IssueVoucherBatchAsync rejects past RedeemExpiresAtUtc, Suspended school (403), and Expired contract (410)
+        using var legitClient = factory.CreateClient();
+        legitClient.DefaultRequestHeaders.Add("X-Test-Ip", "198.51.100.73");
+        using var createOrgReq = new HttpRequestMessage(HttpMethod.Post, "/v1/school-admin/organizations")
+        {
+            Content = JsonContent.Create(
+                new CreateSchoolOrgRequest("THPT-CONTRACT-CHECK", "Trường Kiểm Tra Hợp Đồng", null, null, 20, DateTimeOffset.UtcNow.AddMonths(3)),
+                options: Json),
+        };
+        createOrgReq.Headers.Add(SchoolAdminAuthenticationDefaults.PlatformHeaderName, PlatformAdminKey);
+        var org = (await (await legitClient.SendAsync(createOrgReq)).Content.ReadFromJsonAsync<CreateSchoolOrgResponse>(Json))!;
+
+        using var schoolAdmin = factory.CreateClient();
+        schoolAdmin.DefaultRequestHeaders.Add("X-Test-Ip", "198.51.100.74");
+        schoolAdmin.DefaultRequestHeaders.Add(SchoolAdminAuthenticationDefaults.HeaderName, org.SchoolAdminApiKey);
+
+        var pastRedeemResp = await schoolAdmin.PostAsJsonAsync(
+            "/v1/school-admin/vouchers/batch",
+            new IssueVoucherBatchRequest("single_use", 1, "10A1", RedeemExpiresAtUtc: DateTimeOffset.UtcNow.AddMinutes(-5)),
+            Json);
+        Assert.Equal(HttpStatusCode.BadRequest, pastRedeemResp.StatusCode);
+
+        await using (var db = factory.Services.CreateAsyncScope().ServiceProvider.GetRequiredService<CloudDbContext>())
+        {
+            await db.SchoolOrganizations
+                .Where(o => o.SchoolCode == "THPT-CONTRACT-CHECK")
+                .ExecuteUpdateAsync(s => s.SetProperty(o => o.Status, SchoolOrganizationStatus.Suspended));
+        }
+
+        var suspendedBatch = await schoolAdmin.PostAsJsonAsync(
+            "/v1/school-admin/vouchers/batch",
+            new IssueVoucherBatchRequest("single_use", 5, "10A1"),
+            Json);
+        Assert.Equal(HttpStatusCode.Forbidden, suspendedBatch.StatusCode);
+        Assert.Equal("school_suspended", (await suspendedBatch.Content.ReadFromJsonAsync<ApiErrorResponse>(Json))!.Error.Code);
+
+        await using (var db = factory.Services.CreateAsyncScope().ServiceProvider.GetRequiredService<CloudDbContext>())
+        {
+            await db.SchoolOrganizations
+                .Where(o => o.SchoolCode == "THPT-CONTRACT-CHECK")
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(o => o.Status, SchoolOrganizationStatus.Active)
+                    .SetProperty(o => o.ContractExpiresAtUtc, DateTimeOffset.UtcNow.AddMinutes(-1)));
+        }
+
+        var expiredBatch = await schoolAdmin.PostAsJsonAsync(
+            "/v1/school-admin/vouchers/batch",
+            new IssueVoucherBatchRequest("single_use", 5, "10A1"),
+            Json);
+        Assert.Equal(HttpStatusCode.Gone, expiredBatch.StatusCode);
+        Assert.Equal("school_contract_expired", (await expiredBatch.Content.ReadFromJsonAsync<ApiErrorResponse>(Json))!.Error.Code);
+
+        // 4. Billing mutation endpoints enforce FamilyAdmin + DeviceKind.Mobile (rejecting Desktop tokens and non-admin mobile tokens)
+        var pairResp = await legitClient.PostAsJsonAsync("/v1/pairing/sessions", new CreatePairingSessionRequest("PC-Auth", "windows"));
+        var pairSession = (await pairResp.Content.ReadFromJsonAsync<PairingSessionResponse>(Json))!;
+        var claimResp = await legitClient.PostAsJsonAsync("/v1/pairing/claim", new ClaimPairingRequest(pairSession.Code, "Phone-Auth", "android"));
+        var claimed = (await claimResp.Content.ReadFromJsonAsync<ClaimPairingResponse>(Json))!;
+
+        string readOnlyMobileToken;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CloudDbContext>();
+            var desktopDev = await db.Devices.SingleAsync(d => d.FamilyId == claimed.FamilyId && d.Kind == DeviceKind.Desktop);
+            var desktopTok = await db.DeviceTokens.SingleAsync(t => t.DeviceId == desktopDev.Id && t.RevokedAtUtc == null);
+            desktopTok.Scopes = "sync,read,family:admin,control";
+
+            var (rawRoMobile, hashRoMobile) = DeviceTokenService.Create(DeviceKind.Mobile);
+            readOnlyMobileToken = rawRoMobile;
+            db.DeviceTokens.Add(new DeviceToken
+            {
+                Id = Guid.NewGuid(),
+                DeviceId = claimed.DeviceId,
+                TokenHash = hashRoMobile,
+                Scopes = "read,prefs",
+                CreatedAtUtc = DateTimeOffset.UtcNow,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        using var desktopClient = CreateAuthenticatedClient(factory, pairSession.DesktopToken);
+        desktopClient.DefaultRequestHeaders.Add("X-Test-Ip", "198.51.100.75");
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            (await desktopClient.PostAsJsonAsync("/v1/billing/checkout", new CreateCheckoutRequest(SubscriptionPlanCodes.B2CFamilyMonthly), Json)).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            (await desktopClient.PostAsJsonAsync("/v1/billing/redeem-voucher", new RedeemVoucherRequest("EDU-SCH-AAAA-BBBB"), Json)).StatusCode);
+
+        using var roMobileClient = CreateAuthenticatedClient(factory, readOnlyMobileToken);
+        roMobileClient.DefaultRequestHeaders.Add("X-Test-Ip", "198.51.100.76");
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            (await roMobileClient.PostAsJsonAsync("/v1/billing/checkout", new CreateCheckoutRequest(SubscriptionPlanCodes.B2CFamilyMonthly), Json)).StatusCode);
+    }
+
+    private sealed class TestIpStartupFilter : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) =>
+            app =>
+            {
+                app.Use((ctx, middlewareNext) =>
+                {
+                    if (ctx.Request.Headers.TryGetValue("X-Test-Ip", out var raw)
+                        && IPAddress.TryParse(raw.ToString(), out var ip))
+                    {
+                        ctx.Connection.RemoteIpAddress = ip;
+                    }
+
+                    return middlewareNext();
+                });
+                next(app);
+            };
     }
 
     private static async Task<string> PairMobileTokenAsync(HttpClient anonymous, int index)
