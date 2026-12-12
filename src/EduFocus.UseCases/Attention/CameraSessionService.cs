@@ -117,7 +117,7 @@ public sealed class CameraSessionService : ICameraSessionUseCase
         try
         {
             version = Volatile.Read(ref _stateVersion);
-            CloseCamera();
+            await CloseCameraBoundedAsync().ConfigureAwait(false);
             ResetToOff();
         }
         finally
@@ -237,7 +237,7 @@ public sealed class CameraSessionService : ICameraSessionUseCase
             }
             finally
             {
-                CloseCamera();
+                await CloseCameraBoundedAsync().ConfigureAwait(false);
             }
         }
         finally
@@ -316,7 +316,7 @@ public sealed class CameraSessionService : ICameraSessionUseCase
         if (failure == CameraFailureKind.Disconnected
             || _consecutiveCaptureFailures >= _options.MaxConsecutiveCaptureFailures)
         {
-            CloseCamera();
+            await CloseCameraBoundedAsync().ConfigureAwait(false);
             _activeDeviceId = null;
             _lastFailure = failure;
             SetState(CameraSessionState.Unavailable);
@@ -524,7 +524,7 @@ public sealed class CameraSessionService : ICameraSessionUseCase
             try
             {
                 if (_state != CameraSessionState.Active)
-                    CloseCamera();
+                    await CloseCameraBoundedAsync().ConfigureAwait(false);
             }
             finally
             {
@@ -533,19 +533,33 @@ public sealed class CameraSessionService : ICameraSessionUseCase
         }
         catch (ObjectDisposedException)
         {
-            CloseCamera();
+            await CloseCameraBoundedAsync().ConfigureAwait(false);
         }
     }
 
-    private void CloseCamera()
+    private async Task CloseCameraBoundedAsync()
     {
+        var closeTask = Task.Run(() =>
+        {
+            try
+            {
+                _camera.Close();
+            }
+            catch (Exception ex)
+            {
+                _logger.Error(LogCategories.Attention, "Could not close the camera.", ex);
+            }
+        }, CancellationToken.None);
+
         try
         {
-            _camera.Close();
+            await closeTask.WaitAsync(_options.OperationTimeout).ConfigureAwait(false);
         }
-        catch (Exception ex)
+        catch (TimeoutException)
         {
-            _logger.Error(LogCategories.Attention, "Could not close the camera.", ex);
+            _logger.Warning(
+                LogCategories.Attention,
+                "Closing the camera timed out; continuing session teardown without blocking.");
         }
     }
 

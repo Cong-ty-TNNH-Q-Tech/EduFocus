@@ -5,7 +5,16 @@ namespace EduFocus.Infrastructure.Attention.Camera;
 
 internal sealed record OpenCvOpenResult(bool Success, double ElapsedMs, string Api, string? Error);
 
-internal sealed class OpenCvCameraSource : IDisposable
+internal interface IOpenCvCameraSource : IDisposable
+{
+    bool IsOpen { get; }
+
+    OpenCvOpenResult Open();
+
+    bool TryCapture(Mat destination, int flushFrames, out double captureMs, out string? error);
+}
+
+internal sealed class OpenCvCameraSource : IOpenCvCameraSource
 {
     private readonly int _cameraIndex;
     private readonly string _captureApi;

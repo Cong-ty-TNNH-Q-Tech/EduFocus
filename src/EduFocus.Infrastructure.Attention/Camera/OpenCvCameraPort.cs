@@ -15,17 +15,30 @@ public sealed class OpenCvCameraPort : ICameraPort
 {
     private readonly ICameraDeviceCatalog _catalog;
     private readonly CameraPortOptions _options;
+    private readonly Func<int, IOpenCvCameraSource> _sourceFactory;
     private readonly object _gate = new();
 
-    private OpenCvCameraSource? _source;
+    private CameraSourceLease? _lease;
     private IReadOnlyList<CameraDeviceInfo> _devices = [];
     private string? _activeDeviceId;
     private long _generation;
 
     public OpenCvCameraPort(ICameraDeviceCatalog catalog, CameraPortOptions options)
+        : this(
+            catalog,
+            options,
+            index => new OpenCvCameraSource(index, options.CaptureApi, options.Width, options.Height))
+    {
+    }
+
+    internal OpenCvCameraPort(
+        ICameraDeviceCatalog catalog,
+        CameraPortOptions options,
+        Func<int, IOpenCvCameraSource> sourceFactory)
     {
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         _options = options ?? throw new ArgumentNullException(nameof(options));
+        _sourceFactory = sourceFactory ?? throw new ArgumentNullException(nameof(sourceFactory));
     }
 
     public bool IsOpen
@@ -34,7 +47,7 @@ public sealed class OpenCvCameraPort : ICameraPort
         {
             lock (_gate)
             {
-                return _source?.IsOpen == true;
+                return _lease is { IsAbandoned: false } lease && lease.Source.IsOpen;
             }
         }
     }
@@ -63,11 +76,14 @@ public sealed class OpenCvCameraPort : ICameraPort
     public CameraOpenResult Open(string? deviceId)
     {
         long openGeneration;
+        CameraSourceLease? previousLease;
         lock (_gate)
         {
-            CloseCore();
+            previousLease = DetachActiveLeaseLocked();
             openGeneration = ++_generation;
         }
+
+        previousLease?.AbandonAndRelease();
 
         var devices = _catalog.ListDevices();
         var index = 0;
@@ -90,83 +106,187 @@ public sealed class OpenCvCameraPort : ICameraPort
             index = match.Index;
         }
 
-        var source = new OpenCvCameraSource(index, _options.CaptureApi, _options.Width, _options.Height);
+        var source = _sourceFactory(index);
         var opened = source.Open();
 
+        if (!opened.Success)
+        {
+            source.Dispose();
+            lock (_gate)
+            {
+                _devices = devices;
+                return CameraOpenResult.Failed(ClassifyOpenFailure(opened.Error), opened.Error);
+            }
+        }
+
+        CameraSourceLease? supersededLease = null;
+        string? resolvedActiveId;
         lock (_gate)
         {
             _devices = devices;
 
-            if (!opened.Success)
-            {
-                source.Dispose();
-                return CameraOpenResult.Failed(ClassifyOpenFailure(opened.Error), opened.Error);
-            }
-
             if (openGeneration != _generation)
             {
-                source.Dispose();
-                return CameraOpenResult.Failed(
-                    CameraFailureKind.Disconnected,
-                    "The camera open was cancelled.");
+                supersededLease = new CameraSourceLease(source);
+                resolvedActiveId = null;
             }
-
-            _source = source;
-            _activeDeviceId = deviceId ?? devices.FirstOrDefault(device => device.Index == index)?.Id;
-
-            return CameraOpenResult.Opened(_activeDeviceId);
+            else
+            {
+                _lease = new CameraSourceLease(source);
+                _activeDeviceId = deviceId ?? devices.FirstOrDefault(device => device.Index == index)?.Id;
+                resolvedActiveId = _activeDeviceId;
+            }
         }
+
+        if (supersededLease is not null)
+        {
+            supersededLease.AbandonAndRelease();
+            return CameraOpenResult.Failed(
+                CameraFailureKind.Disconnected,
+                "The camera open was cancelled.");
+        }
+
+        return CameraOpenResult.Opened(resolvedActiveId);
     }
 
     public CameraCaptureResult CaptureFrame()
     {
+        CameraSourceLease? lease;
         lock (_gate)
         {
-            var source = _source;
-
-            if (source is null || !source.IsOpen)
+            lease = _lease;
+            if (lease is null || !lease.TryAcquire())
+            {
                 return CameraCaptureResult.Unavailable(
                     CameraFailureKind.Disconnected,
                     "The camera is not open.");
-
-            try
-            {
-                using var mat = new Mat();
-
-                if (!source.TryCapture(mat, _options.FlushFrames, out _, out var error) || mat.Empty())
-                {
-                    var failure = string.Equals(error, "camera-not-open", StringComparison.Ordinal)
-                        ? CameraFailureKind.Disconnected
-                        : CameraFailureKind.Unknown;
-
-                    return CameraCaptureResult.Unavailable(failure, error ?? "frame-read-failed");
-                }
-
-                return CameraCaptureResult.Success(CopyToManagedFrame(mat));
             }
-            catch (Exception ex)
+        }
+
+        var enteredCapture = false;
+        try
+        {
+            enteredCapture = Monitor.TryEnter(lease.CaptureGate);
+            if (!enteredCapture)
             {
-                return CameraCaptureResult.Unavailable(CameraFailureKind.Unknown, ex.Message);
+                return CameraCaptureResult.Unavailable(
+                    CameraFailureKind.Busy,
+                    "camera-capture-in-progress");
             }
+
+            if (lease.IsAbandoned || !lease.Source.IsOpen)
+            {
+                return CameraCaptureResult.Unavailable(
+                    CameraFailureKind.Disconnected,
+                    "The camera is not open.");
+            }
+
+            using var mat = new Mat();
+
+            if (!lease.Source.TryCapture(mat, _options.FlushFrames, out _, out var error) || mat.Empty())
+            {
+                var failure = string.Equals(error, "camera-not-open", StringComparison.Ordinal) || lease.IsAbandoned
+                    ? CameraFailureKind.Disconnected
+                    : CameraFailureKind.Unknown;
+
+                return CameraCaptureResult.Unavailable(failure, error ?? "frame-read-failed");
+            }
+
+            return CameraCaptureResult.Success(CopyToManagedFrame(mat));
+        }
+        catch (Exception ex)
+        {
+            return CameraCaptureResult.Unavailable(CameraFailureKind.Unknown, ex.Message);
+        }
+        finally
+        {
+            if (enteredCapture)
+            {
+                Monitor.Exit(lease.CaptureGate);
+            }
+
+            lease.Release();
         }
     }
 
     public void Close()
     {
+        CameraSourceLease? previousLease;
         lock (_gate)
         {
             _generation++;
-            CloseCore();
+            previousLease = DetachActiveLeaseLocked();
         }
+
+        previousLease?.AbandonAndRelease();
     }
 
     public void Dispose() => Close();
 
-    private void CloseCore()
+    private CameraSourceLease? DetachActiveLeaseLocked()
     {
-        _source?.Dispose();
-        _source = null;
+        var lease = _lease;
+        _lease = null;
         _activeDeviceId = null;
+        return lease;
+    }
+
+    private sealed class CameraSourceLease(IOpenCvCameraSource source)
+    {
+        private int _refCount = 1;
+        private int _abandoned;
+
+        public IOpenCvCameraSource Source { get; } = source;
+
+        public object CaptureGate { get; } = new();
+
+        public bool IsAbandoned => Volatile.Read(ref _abandoned) != 0;
+
+        public bool TryAcquire()
+        {
+            while (true)
+            {
+                if (IsAbandoned)
+                    return false;
+
+                var current = Volatile.Read(ref _refCount);
+                if (current <= 0)
+                    return false;
+
+                if (Interlocked.CompareExchange(ref _refCount, current + 1, current) == current)
+                {
+                    if (IsAbandoned)
+                    {
+                        Release();
+                        return false;
+                    }
+
+                    return true;
+                }
+            }
+        }
+
+        public void AbandonAndRelease()
+        {
+            if (Interlocked.Exchange(ref _abandoned, 1) == 0)
+            {
+                Release();
+            }
+        }
+
+        public void Release()
+        {
+            if (Interlocked.Decrement(ref _refCount) == 0)
+            {
+                try
+                {
+                    Source.Dispose();
+                }
+                catch
+                {
+                }
+            }
+        }
     }
 
     private CameraFailureKind ClassifyOpenFailure(string? error)
