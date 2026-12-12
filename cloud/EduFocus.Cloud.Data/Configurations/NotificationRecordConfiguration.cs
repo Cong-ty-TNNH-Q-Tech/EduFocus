@@ -31,6 +31,7 @@ internal sealed class NotificationRecordConfiguration : IEntityTypeConfiguration
             .IsRequired();
         builder.Property(x => x.DedupeKey).HasMaxLength(160).IsRequired();
         builder.Property(x => x.ReferenceId).HasColumnType("TEXT(36)");
+        builder.Property(x => x.Reason).HasMaxLength(64);
         builder.Property(x => x.FailureCode).HasMaxLength(64);
         builder.Property(x => x.CreatedAtUtc).IsRequired();
         builder.Property(x => x.AttemptCount).IsRequired();

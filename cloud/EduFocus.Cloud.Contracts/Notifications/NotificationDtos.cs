@@ -49,7 +49,8 @@ public sealed record NotificationDto(
     NotificationDeliveryStatus Status,
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset? SentAtUtc,
-    Guid? ReferenceId = null);
+    Guid? ReferenceId = null,
+    string? Reason = null);
 
 public sealed record NotificationListResponse(
     IReadOnlyList<NotificationDto> Items,

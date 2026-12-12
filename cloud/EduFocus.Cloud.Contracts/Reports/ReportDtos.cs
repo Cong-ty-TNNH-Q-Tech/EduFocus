@@ -19,7 +19,9 @@ public sealed record DailySummaryDto(
     long DrowsySeconds,
     int BlockedAttempts,
     double? AttentionPercent,
-    double? CoveragePercent);
+    double? CoveragePercent,
+    int YawnCount = 0,
+    long GazeDistractedSeconds = 0);
 
 public sealed record SessionReportItemDto(string Name, int Seconds);
 
@@ -37,7 +39,10 @@ public sealed record SessionReportSummaryDto(
     bool AppsTruncated,
     bool WebsitesTruncated,
     IReadOnlyList<string> AppNames,
-    IReadOnlyList<string> WebsiteNames);
+    IReadOnlyList<string> WebsiteNames,
+    int YawnCount = 0,
+    int DrowsySeconds = 0,
+    int GazeDistractedSeconds = 0);
 
 public sealed record SessionReportDetailDto(
     Guid Id,
@@ -51,4 +56,7 @@ public sealed record SessionReportDetailDto(
     bool AppsTruncated,
     bool WebsitesTruncated,
     IReadOnlyList<SessionReportItemDto> Apps,
-    IReadOnlyList<SessionReportItemDto> Websites);
+    IReadOnlyList<SessionReportItemDto> Websites,
+    int YawnCount = 0,
+    int DrowsySeconds = 0,
+    int GazeDistractedSeconds = 0);

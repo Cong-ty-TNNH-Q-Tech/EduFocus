@@ -17,6 +17,8 @@ public sealed class DailySummary
     public long DistractedSeconds { get; set; }
     public long AbsentSeconds { get; set; }
     public long DrowsySeconds { get; set; }
+    public int YawnCount { get; set; }
+    public long GazeDistractedSeconds { get; set; }
     public int BlockedAttempts { get; set; }
     public double? AttentionPercent { get; set; }
     public double? CoveragePercent { get; set; }

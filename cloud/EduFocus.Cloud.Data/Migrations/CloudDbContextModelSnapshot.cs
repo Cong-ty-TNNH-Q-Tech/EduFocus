@@ -88,6 +88,11 @@ namespace EduFocus.Cloud.Data.Migrations
                     b.Property<long>("FocusedSeconds")
                         .HasColumnType("INTEGER");
 
+                    b.Property<long>("GazeDistractedSeconds")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(0L);
+
                     b.Property<long>("IdleSeconds")
                         .HasColumnType("INTEGER");
 
@@ -112,6 +117,11 @@ namespace EduFocus.Cloud.Data.Migrations
                     b.Property<long>("UpdatedAtUtc")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("YawnCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(0);
+
                     b.HasKey("Id");
 
                     b.HasIndex("DesktopDeviceId");
@@ -129,7 +139,7 @@ namespace EduFocus.Cloud.Data.Migrations
 
                             t.HasCheckConstraint("CK_DailySummaries_CoveragePercent", "\"CoveragePercent\" IS NULL OR \"CoveragePercent\" BETWEEN 0 AND 100");
 
-                            t.HasCheckConstraint("CK_DailySummaries_NonNegative", "\"SessionsCount\" >= 0 AND \"ActiveSeconds\" >= 0 AND \"StudySeconds\" >= 0 AND \"IdleSeconds\" >= 0 AND \"OnlineClassSeconds\" >= 0 AND \"MonitoringEligibleSeconds\" >= 0 AND \"MonitoredSeconds\" >= 0 AND \"FocusedSeconds\" >= 0 AND \"DistractedSeconds\" >= 0 AND \"AbsentSeconds\" >= 0 AND \"DrowsySeconds\" >= 0 AND \"BlockedAttempts\" >= 0");
+                            t.HasCheckConstraint("CK_DailySummaries_NonNegative", "\"SessionsCount\" >= 0 AND \"ActiveSeconds\" >= 0 AND \"StudySeconds\" >= 0 AND \"IdleSeconds\" >= 0 AND \"OnlineClassSeconds\" >= 0 AND \"MonitoringEligibleSeconds\" >= 0 AND \"MonitoredSeconds\" >= 0 AND \"FocusedSeconds\" >= 0 AND \"DistractedSeconds\" >= 0 AND \"AbsentSeconds\" >= 0 AND \"DrowsySeconds\" >= 0 AND \"YawnCount\" >= 0 AND \"GazeDistractedSeconds\" >= 0 AND \"BlockedAttempts\" >= 0");
                         });
                 });
 
@@ -364,6 +374,10 @@ namespace EduFocus.Cloud.Data.Migrations
                     b.Property<DateOnly?>("LocalDate")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Reason")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid?>("ReferenceId")
                         .HasColumnType("TEXT(36)");
 
@@ -576,11 +590,21 @@ namespace EduFocus.Cloud.Data.Migrations
                     b.Property<Guid>("DesktopDeviceId")
                         .HasColumnType("TEXT");
 
+                    b.Property<int>("DrowsySeconds")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(0);
+
                     b.Property<long>("EndedAtUtc")
                         .HasColumnType("INTEGER");
 
                     b.Property<Guid>("FamilyId")
                         .HasColumnType("TEXT");
+
+                    b.Property<int>("GazeDistractedSeconds")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(0);
 
                     b.Property<DateOnly>("LocalDate")
                         .HasColumnType("TEXT");
@@ -610,6 +634,11 @@ namespace EduFocus.Cloud.Data.Migrations
                     b.Property<bool>("WebsitesTruncated")
                         .HasColumnType("INTEGER");
 
+                    b.Property<int>("YawnCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(0);
+
                     b.HasKey("Id");
 
                     b.HasIndex("DesktopDeviceId");
@@ -623,7 +652,7 @@ namespace EduFocus.Cloud.Data.Migrations
 
                     b.ToTable("SessionReports", null, t =>
                         {
-                            t.HasCheckConstraint("CK_SessionReports_Seconds", "\"TrackedSeconds\" >= 0");
+                            t.HasCheckConstraint("CK_SessionReports_Seconds", "\"TrackedSeconds\" >= 0 AND \"YawnCount\" >= 0 AND \"DrowsySeconds\" >= 0 AND \"GazeDistractedSeconds\" >= 0");
 
                             t.HasCheckConstraint("CK_SessionReports_Status", "\"Status\" IN ('Completed', 'Aborted', 'Interrupted')");
 

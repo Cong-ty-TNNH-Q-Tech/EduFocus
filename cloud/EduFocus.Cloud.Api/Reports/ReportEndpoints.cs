@@ -197,7 +197,10 @@ public static class ReportEndpoints
                 item.Report.AppsTruncated,
                 item.Report.WebsitesTruncated,
                 appNames.GetValueOrDefault(item.Report.Id, []),
-                websiteNames.GetValueOrDefault(item.Report.Id, [])))
+                websiteNames.GetValueOrDefault(item.Report.Id, []),
+                item.Report.YawnCount,
+                item.Report.DrowsySeconds,
+                item.Report.GazeDistractedSeconds))
             .ToList());
     }
 
@@ -237,7 +240,10 @@ public static class ReportEndpoints
             report.AppsTruncated,
             report.WebsitesTruncated,
             MapItems(activities, EntityActivityKind.App),
-            MapItems(activities, EntityActivityKind.Website)));
+            MapItems(activities, EntityActivityKind.Website),
+            report.YawnCount,
+            report.DrowsySeconds,
+            report.GazeDistractedSeconds));
     }
 
     private static async Task<IResult> DeleteSessionAsync(
@@ -317,7 +323,9 @@ public static class ReportEndpoints
                 single.DrowsySeconds,
                 single.BlockedAttempts,
                 single.AttentionPercent,
-                single.CoveragePercent);
+                single.CoveragePercent,
+                single.YawnCount,
+                single.GazeDistractedSeconds);
         }
 
         var updatedAtUtc = list.Max(s => s.UpdatedAtUtc);
@@ -332,6 +340,8 @@ public static class ReportEndpoints
         var distractedSeconds = list.Sum(s => s.DistractedSeconds);
         var absentSeconds = list.Sum(s => s.AbsentSeconds);
         var drowsySeconds = list.Sum(s => s.DrowsySeconds);
+        var yawnCount = list.Sum(s => s.YawnCount);
+        var gazeDistractedSeconds = list.Sum(s => s.GazeDistractedSeconds);
         var blockedAttempts = list.Sum(s => s.BlockedAttempts);
 
         double? attentionPercent = monitoredSeconds > 0
@@ -358,6 +368,8 @@ public static class ReportEndpoints
             drowsySeconds,
             blockedAttempts,
             attentionPercent,
-            coveragePercent);
+            coveragePercent,
+            yawnCount,
+            gazeDistractedSeconds);
     }
 }

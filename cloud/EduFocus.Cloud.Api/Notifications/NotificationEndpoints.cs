@@ -113,7 +113,8 @@ public static class NotificationEndpoints
             MapStatus(notification.Status),
             notification.CreatedAtUtc,
             notification.SentAtUtc,
-            notification.ReferenceId);
+            notification.ReferenceId,
+            notification.Reason);
 
     private static string EncodeCursor(NotificationRecord notification) =>
         Base64Url.EncodeToString(Encoding.UTF8.GetBytes(

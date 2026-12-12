@@ -80,12 +80,21 @@ public static class PushRules
             or NotificationCategory.ProtectionOff
             or NotificationCategory.SecurityAlert;
 
-    public static IReadOnlyDictionary<string, string> BuildPushData(NotificationRecord notification) =>
-        new Dictionary<string, string>
+    public static IReadOnlyDictionary<string, string> BuildPushData(NotificationRecord notification)
+    {
+        var data = new Dictionary<string, string>
         {
             ["type"] = TypeName(notification.Category),
             ["date"] = (notification.LocalDate ?? DateOnly.FromDateTime(DateTime.UtcNow))
                 .ToString("yyyy-MM-dd"),
             ["notificationId"] = notification.Id.ToString(),
         };
+
+        if (!string.IsNullOrWhiteSpace(notification.Reason))
+        {
+            data["reason"] = notification.Reason;
+        }
+
+        return data;
+    }
 }

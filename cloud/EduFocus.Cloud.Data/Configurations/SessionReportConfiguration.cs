@@ -18,11 +18,14 @@ internal sealed class SessionReportConfiguration : IEntityTypeConfiguration<Sess
                 "\"Trigger\" IN ('Manual', 'Schedule', 'Recovery')");
             table.HasCheckConstraint(
                 "CK_SessionReports_Seconds",
-                "\"TrackedSeconds\" >= 0");
+                "\"TrackedSeconds\" >= 0 AND \"YawnCount\" >= 0 AND \"DrowsySeconds\" >= 0 AND \"GazeDistractedSeconds\" >= 0");
         });
 
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.Property(x => x.YawnCount).HasDefaultValue(0);
+        builder.Property(x => x.DrowsySeconds).HasDefaultValue(0);
+        builder.Property(x => x.GazeDistractedSeconds).HasDefaultValue(0);
 
         builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(16).IsRequired();
         builder.Property(x => x.Trigger).HasConversion<string>().HasMaxLength(16).IsRequired();

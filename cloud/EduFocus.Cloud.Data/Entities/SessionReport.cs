@@ -32,6 +32,9 @@ public sealed class SessionReport
     public SessionReportStatus Status { get; set; }
     public SessionReportTrigger Trigger { get; set; }
     public int TrackedSeconds { get; set; }
+    public int YawnCount { get; set; }
+    public int DrowsySeconds { get; set; }
+    public int GazeDistractedSeconds { get; set; }
     public bool AppsTruncated { get; set; }
     public bool WebsitesTruncated { get; set; }
     public DateTimeOffset CreatedAtUtc { get; set; }

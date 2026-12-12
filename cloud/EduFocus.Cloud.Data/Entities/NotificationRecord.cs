@@ -26,6 +26,7 @@ public sealed class NotificationRecord
     public NotificationCategory Category { get; set; }
     public string DedupeKey { get; set; } = string.Empty;
     public Guid? ReferenceId { get; set; }
+    public string? Reason { get; set; }
     public DateOnly? LocalDate { get; set; }
     public DateTimeOffset CreatedAtUtc { get; set; }
     public DateTimeOffset? SentAtUtc { get; set; }

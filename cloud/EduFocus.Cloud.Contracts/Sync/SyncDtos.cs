@@ -91,6 +91,19 @@ public enum AttentionAlertKind
 
     [JsonStringEnumMemberName("absent")]
     Absent,
+
+    [JsonStringEnumMemberName("drowsy")]
+    Drowsy,
+}
+
+public static class AttentionAlertReasons
+{
+    public const string GazeOffScreen = "gaze_off_screen";
+    public const string FrequentYawning = "frequent_yawning";
+    public const string DrowsyEyes = "drowsy_eyes";
+
+    public static bool IsAllowed(string? reason) =>
+        reason is GazeOffScreen or FrequentYawning or DrowsyEyes;
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<ProtectionOffSource>))]
@@ -180,13 +193,17 @@ public sealed record DailySummaryPayload(
     long DrowsySeconds,
     int BlockedAttempts,
     double? AttentionPercent,
-    double? CoveragePercent);
+    double? CoveragePercent,
+    int YawnCount = 0,
+    long GazeDistractedSeconds = 0);
 
 public sealed record AttentionAlertPayload(
     AttentionAlertKind Kind,
     DateOnly LocalDate,
     DateTimeOffset StartedAtUtc,
-    int DurationSeconds);
+    int DurationSeconds,
+    string? Reason = null,
+    int? YawnCount10m = null);
 
 public sealed record ProtectionOffPayload(ProtectionOffSource Source, DateOnly LocalDate);
 
@@ -215,7 +232,10 @@ public sealed record SessionActivityReportPayload(
     IReadOnlyList<SessionActivityItemDto> Apps,
     IReadOnlyList<SessionActivityItemDto> Websites,
     bool AppsTruncated,
-    bool WebsitesTruncated);
+    bool WebsitesTruncated,
+    int YawnCount = 0,
+    int DrowsySeconds = 0,
+    int GazeDistractedSeconds = 0);
 
 public sealed record ProtectionStatePayload(
     bool Enabled,

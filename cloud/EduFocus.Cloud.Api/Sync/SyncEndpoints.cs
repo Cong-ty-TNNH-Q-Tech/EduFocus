@@ -349,6 +349,7 @@ public static class SyncEndpoints
             Category = planned.Category,
             DedupeKey = planned.DedupeKey,
             ReferenceId = planned.ReferenceId,
+            Reason = planned.Reason,
             LocalDate = planned.LocalDate,
             CreatedAtUtc = now,
             Status = NotificationStatus.Pending,
@@ -484,6 +485,8 @@ public static class SyncEndpoints
         summary.DistractedSeconds = payload.DistractedSeconds;
         summary.AbsentSeconds = payload.AbsentSeconds;
         summary.DrowsySeconds = payload.DrowsySeconds;
+        summary.YawnCount = payload.YawnCount;
+        summary.GazeDistractedSeconds = payload.GazeDistractedSeconds;
         summary.BlockedAttempts = payload.BlockedAttempts;
         summary.AttentionPercent = payload.AttentionPercent;
         summary.CoveragePercent = payload.CoveragePercent;
@@ -547,6 +550,9 @@ public static class SyncEndpoints
             _ => EduFocus.Cloud.Data.Entities.SessionReportTrigger.Recovery,
         };
         report.TrackedSeconds = payload.TrackedSeconds;
+        report.YawnCount = payload.YawnCount;
+        report.DrowsySeconds = payload.DrowsySeconds;
+        report.GazeDistractedSeconds = payload.GazeDistractedSeconds;
         report.AppsTruncated = payload.AppsTruncated;
         report.WebsitesTruncated = payload.WebsitesTruncated;
         report.UpdatedAtUtc = payload.EndedAtUtc;

@@ -37,6 +37,8 @@ public static class SyncPayloadValidator
     public const int MaxActivityNameLength = 128;
     public const int MaxActivityItems = 100;
     public const int MaxSessionTrackedSeconds = 172800;
+    public const int MaxDailyYawnCount = 10000;
+    public const int MaxYawnWindowCount = 200;
     private const int MaxDailySeconds = 86400;
     private static readonly TimeSpan MaxFutureSkew = TimeSpan.FromMinutes(5);
 
@@ -52,9 +54,11 @@ public static class SyncPayloadValidator
             "localDate", "timeZoneId", "generatedAtUtc", "sessionsCount", "activeSeconds",
             "studySeconds", "idleSeconds", "onlineClassSeconds", "monitoringEligibleSeconds",
             "monitoredSeconds", "focusedSeconds", "distractedSeconds", "absentSeconds",
-            "drowsySeconds", "blockedAttempts", "attentionPercent", "coveragePercent",
+            "drowsySeconds", "yawnCount", "gazeDistractedSeconds", "blockedAttempts",
+            "attentionPercent", "coveragePercent",
         ],
-        [SyncEventType.AttentionAlert] = ["kind", "localDate", "startedAtUtc", "durationSeconds"],
+        [SyncEventType.AttentionAlert] =
+            ["kind", "localDate", "startedAtUtc", "durationSeconds", "reason", "yawnCount10m"],
         [SyncEventType.ProtectionOff] = ["source", "localDate"],
         [SyncEventType.SecurityAlert] = ["kind", "localDate"],
         [SyncEventType.BlockedAttempt] = ["localDate"],
@@ -64,6 +68,7 @@ public static class SyncPayloadValidator
         [
             "sessionId", "localDate", "startedAtUtc", "endedAtUtc", "status", "trigger",
             "trackedSeconds", "apps", "websites", "appsTruncated", "websitesTruncated",
+            "yawnCount", "drowsySeconds", "gazeDistractedSeconds",
         ],
         [SyncEventType.ProtectionState] =
         [
@@ -183,9 +188,11 @@ public static class SyncPayloadValidator
             return SyncValidationResult.Invalid("invalid_payload", "generatedAtUtc không hợp lệ.");
         }
 
-        if (summary.SessionsCount < 0 || summary.BlockedAttempts < 0)
+        if (summary.SessionsCount < 0
+            || summary.BlockedAttempts < 0
+            || summary.YawnCount is < 0 or > MaxDailyYawnCount)
         {
-            return SyncValidationResult.Invalid("invalid_payload", "Bộ đếm không được âm.");
+            return SyncValidationResult.Invalid("invalid_payload", "Bộ đếm không hợp lệ.");
         }
 
         long[] seconds =
@@ -193,7 +200,7 @@ public static class SyncPayloadValidator
             summary.ActiveSeconds, summary.StudySeconds, summary.IdleSeconds,
             summary.OnlineClassSeconds, summary.MonitoringEligibleSeconds, summary.MonitoredSeconds,
             summary.FocusedSeconds, summary.DistractedSeconds, summary.AbsentSeconds,
-            summary.DrowsySeconds,
+            summary.DrowsySeconds, summary.GazeDistractedSeconds,
         ];
         if (seconds.Any(value => value < 0 || value > MaxDailySeconds))
         {
@@ -257,6 +264,16 @@ public static class SyncPayloadValidator
         if (alert.DurationSeconds > MaxDailySeconds)
         {
             return SyncValidationResult.Invalid("invalid_payload", "Thời lượng không hợp lệ.");
+        }
+
+        if (alert.Reason is not null && !AttentionAlertReasons.IsAllowed(alert.Reason))
+        {
+            return SyncValidationResult.Invalid("invalid_payload", "Mã nguyên nhân cảnh báo không hợp lệ.");
+        }
+
+        if (alert.YawnCount10m is < 0 or > MaxYawnWindowCount)
+        {
+            return SyncValidationResult.Invalid("invalid_payload", "Số lần ngáp trong cửa sổ 10 phút không hợp lệ.");
         }
 
         return SyncValidationResult.Valid(new ValidatedSyncEvent(
@@ -374,9 +391,12 @@ public static class SyncPayloadValidator
             return SyncValidationResult.Invalid("invalid_payload", "Thời gian phiên không hợp lệ.");
         }
 
-        if (value.TrackedSeconds is < 0 or > MaxSessionTrackedSeconds)
+        if (value.TrackedSeconds is < 0 or > MaxSessionTrackedSeconds
+            || value.YawnCount is < 0 or > MaxDailyYawnCount
+            || value.DrowsySeconds is < 0 or > MaxSessionTrackedSeconds
+            || value.GazeDistractedSeconds is < 0 or > MaxSessionTrackedSeconds)
         {
-            return SyncValidationResult.Invalid("invalid_payload", "Thời lượng phiên không hợp lệ.");
+            return SyncValidationResult.Invalid("invalid_payload", "Thời lượng hoặc chỉ số chú ý của phiên không hợp lệ.");
         }
 
         if (!IsValidActivityItems(value.Apps) || !IsValidActivityItems(value.Websites))

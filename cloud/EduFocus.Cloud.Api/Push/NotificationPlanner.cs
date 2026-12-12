@@ -9,11 +9,37 @@ public sealed record PlannedNotification(
     NotificationCategory Category,
     string DedupeKey,
     DateOnly LocalDate,
-    Guid? ReferenceId = null);
+    Guid? ReferenceId = null,
+    string? Reason = null);
 
 public static class NotificationPlanner
 {
     public const int MaxDedupeKeyLength = 160;
+
+    public static (string Title, string Body) DescribeVietnamese(AttentionAlertPayload payload) =>
+        DescribeAttentionReasonVietnamese(payload.Reason, payload.Kind);
+
+    public static (string Title, string Body) DescribeAttentionReasonVietnamese(
+        string? reason,
+        AttentionAlertKind kind = AttentionAlertKind.Distracted) =>
+        reason switch
+        {
+            AttentionAlertReasons.FrequentYawning => (
+                "Gợi ý nghỉ giải lao ngắn",
+                "Ghi nhận dấu hiệu ngáp liên tiếp trong buổi học. Có thể gợi ý nghỉ ngơi ngắn và mở ứng dụng để xem báo cáo."),
+            AttentionAlertReasons.DrowsyEyes => (
+                "Dấu hiệu mỏi mắt trong buổi học",
+                "Ghi nhận dấu hiệu mỏi mắt hoặc buồn ngủ trong buổi học. Có thể gợi ý nghỉ mắt 20 giây."),
+            AttentionAlertReasons.GazeOffScreen => (
+                "Cảnh báo tập trung ánh mắt",
+                "Ghi nhận ánh mắt rời khỏi màn hình kéo dài trong buổi học. Mở ứng dụng để xem báo cáo."),
+            _ when kind == AttentionAlertKind.Drowsy => (
+                "Dấu hiệu mệt mỏi trong buổi học",
+                "Ghi nhận dấu hiệu mệt mỏi trong buổi học. Có thể gợi ý nghỉ giải lao ngắn."),
+            _ => (
+                "Cảnh báo tập trung",
+                "Có cảnh báo mới về mức độ tập trung trong buổi học. Mở ứng dụng để xem báo cáo."),
+        };
 
     public static PlannedNotification? ForAlert(ValidatedSyncEvent validated, string clientEventId) =>
         validated.Type switch
@@ -52,7 +78,8 @@ public static class NotificationPlanner
         new(
             NotificationCategory.AttentionAlert,
             Truncate($"attention_alert:{ContractName(payload.Kind)}:{clientEventId}"),
-            payload.LocalDate);
+            payload.LocalDate,
+            Reason: payload.Reason);
 
     private static PlannedNotification ProtectionOff(
         ProtectionOffPayload payload,
@@ -83,6 +110,7 @@ public static class NotificationPlanner
     {
         AttentionAlertKind.Distracted => "distracted",
         AttentionAlertKind.Absent => "absent",
+        AttentionAlertKind.Drowsy => "drowsy",
         _ => throw new ArgumentOutOfRangeException(nameof(kind)),
     };
 
