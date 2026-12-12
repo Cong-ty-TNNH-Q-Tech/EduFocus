@@ -13,8 +13,11 @@ namespace EduFocus.Infrastructure.Protection.Certificates;
 
 /// <summary>
 /// ECDSA P-256 certificate authority for the HTTPS block page. The root key is
-/// generated once, stored as a DPAPI (LocalMachine) blob inside a folder that
-/// only Administrators and SYSTEM can read, and never leaves this class. Only
+/// generated once, stored as a DPAPI blob (<see cref="DataProtectionScope.CurrentUser"/>
+/// when hosted under <c>NT AUTHORITY\SYSTEM</c> in <c>EduFocus.Service</c>, or
+/// <see cref="DataProtectionScope.LocalMachine"/> for interactive Administrator runs,
+/// with transparent cross-scope migration) inside a folder restricted to Administrators
+/// and SYSTEM, and never leaves this class. Only
 /// the public root is installed into <c>LocalMachine\Root</c>, and only while
 /// protection is ON. Leaf certificates are short-lived, cached in memory and
 /// issued only for exact blocked domains requested through SNI. Leaf private
@@ -335,7 +338,7 @@ public sealed class LocalCertificateAuthority : ILocalCertificateAuthority, IDis
             }
 
             var protectedBytes = fileBytes.AsSpan(FileMagic.Length).ToArray();
-            var pfxBytes = Unprotect(protectedBytes);
+            var pfxBytes = Unprotect(protectedBytes, out var migratedFromAlternateScope);
             try
             {
                 var root = X509CertificateLoader.LoadPkcs12(
@@ -347,6 +350,20 @@ public sealed class LocalCertificateAuthority : ILocalCertificateAuthority, IDis
                 {
                     root.Dispose();
                     return null;
+                }
+
+                if (migratedFromAlternateScope)
+                {
+                    try
+                    {
+                        PersistRoot(root);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException)
+                    {
+                        _logger.Warning(
+                            LogCategories.Protection,
+                            $"Loaded root CA from alternate DPAPI scope; re-persisting under primary scope skipped ({ex.GetType().Name}).");
+                    }
                 }
 
                 return root;
@@ -585,19 +602,53 @@ public sealed class LocalCertificateAuthority : ILocalCertificateAuthority, IDis
         return ProtectedData.Protect(pfxBytes, DpapiEntropy, GetDpapiScope());
     }
 
-    private static byte[] Unprotect(byte[] protectedBytes)
+    private static byte[] Unprotect(byte[] protectedBytes, out bool migratedFromAlternateScope)
     {
         if (!OperatingSystem.IsWindows())
             throw new PlatformNotSupportedException("DPAPI is only available on Windows.");
 
-        return ProtectedData.Unprotect(protectedBytes, DpapiEntropy, GetDpapiScope());
+        var primaryScope = GetDpapiScope();
+        try
+        {
+            migratedFromAlternateScope = false;
+            return ProtectedData.Unprotect(protectedBytes, DpapiEntropy, primaryScope);
+        }
+        catch (CryptographicException)
+        {
+            // Support seamless transitions between standalone elevated runs (LocalMachine)
+            // and Windows Service runs under NT AUTHORITY\SYSTEM (CurrentUser) without
+            // unnecessarily regenerating an already-valid root CA (#178).
+            var fallbackScope = primaryScope == DataProtectionScope.CurrentUser
+                ? DataProtectionScope.LocalMachine
+                : DataProtectionScope.CurrentUser;
+            var unprotected = ProtectedData.Unprotect(protectedBytes, DpapiEntropy, fallbackScope);
+            migratedFromAlternateScope = true;
+            return unprotected;
+        }
     }
 
+    /// <summary>
+    /// Selects <see cref="DataProtectionScope.CurrentUser"/> under <c>NT AUTHORITY\SYSTEM</c>
+    /// (Windows Service mode) so the root CA private key is bound strictly to the SYSTEM
+    /// DPAPI master key rather than machine-wide, and <see cref="DataProtectionScope.LocalMachine"/>
+    /// for interactive elevated Administrator sessions so multiple Administrator accounts
+    /// on the same machine can share the root CA without thrashing (#178).
+    /// </summary>
     [SupportedOSPlatform("windows")]
-    private static DataProtectionScope GetDpapiScope()
+    public static DataProtectionScope GetDpapiScope(bool? isSystemAccount = null)
     {
-        using var identity = WindowsIdentity.GetCurrent();
-        return identity.IsSystem
+        bool isSystem;
+        if (isSystemAccount.HasValue)
+        {
+            isSystem = isSystemAccount.Value;
+        }
+        else
+        {
+            using var identity = WindowsIdentity.GetCurrent();
+            isSystem = identity.IsSystem;
+        }
+
+        return isSystem
             ? DataProtectionScope.CurrentUser
             : DataProtectionScope.LocalMachine;
     }

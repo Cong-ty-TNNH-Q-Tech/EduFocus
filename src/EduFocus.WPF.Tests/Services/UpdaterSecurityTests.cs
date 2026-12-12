@@ -346,6 +346,58 @@ public sealed class UpdaterSecurityTests : IDisposable
         Directory.Exists(otherDir).Should().BeTrue();
     }
 
+    [Fact]
+    public void CleanupStaleStagingDirectories_immediately_deletes_already_applied_version_on_post_upgrade_startup()
+    {
+        var now = new DateTimeOffset(2026, 12, 11, 12, 0, 0, TimeSpan.Zero);
+        var appliedDir = Path.Combine(_tempRoot, "EduFocus-update-applied789");
+        var pendingNewerDir = Path.Combine(_tempRoot, "EduFocus-update-newer999");
+
+        Directory.CreateDirectory(appliedDir);
+        Directory.CreateDirectory(pendingNewerDir);
+
+        // CurrentVersion in test assembly is 1.0.0: 1.0.0 is already applied, 99.0.0 is still newer.
+        var appliedMsi = Path.Combine(appliedDir, $"EduFocus-{UpdaterService.CurrentVersion}.msi");
+        var newerMsi = Path.Combine(pendingNewerDir, "EduFocus-99.0.0.msi");
+        File.WriteAllText(appliedMsi, "applied");
+        File.WriteAllText(newerMsi, "pending");
+
+        var oneMinuteAgo = now.AddMinutes(-1).UtcDateTime;
+        foreach (var (dir, file) in new[] { (appliedDir, appliedMsi), (pendingNewerDir, newerMsi) })
+        {
+            File.SetLastWriteTimeUtc(file, oneMinuteAgo);
+            Directory.SetCreationTimeUtc(dir, oneMinuteAgo);
+            Directory.SetLastWriteTimeUtc(dir, oneMinuteAgo);
+        }
+
+        using var updater = new UpdaterService(
+            trustOptions: CreatePinnedTrustOptions(),
+            stagingRootDirectory: _tempRoot);
+
+        var removed = updater.CleanupStaleStagingDirectories(TimeSpan.FromHours(24), now);
+
+        removed.Should().Be(1);
+        Directory.Exists(appliedDir).Should().BeFalse();
+        Directory.Exists(pendingNewerDir).Should().BeTrue();
+    }
+
+    [Fact]
+    public void UpdaterTrustOptions_parses_assembly_metadata_pins_and_App_classifies_fatal_dispatcher_exceptions()
+    {
+        var spki = new string('A', 64);
+        var thumb = new string('B', 40);
+        var parsedSpki = UpdaterTrustOptions.ParseHexSet([$" {spki.ToLowerInvariant()} ; invalid-token "]);
+        var parsedThumbs = UpdaterTrustOptions.ParseHexSet([$"{thumb[..2]}:{string.Join(":", Enumerable.Range(1, 19).Select(i => thumb.Substring(i * 2, 2)))}" ]);
+
+        parsedSpki.Should().ContainSingle().Which.Should().Be(spki);
+        parsedThumbs.Should().ContainSingle().Which.Should().Be(thumb);
+
+        EduFocus.WPF.App.IsFatalDispatcherException(new InvalidOperationException("ui glitch")).Should().BeFalse();
+        EduFocus.WPF.App.IsFatalDispatcherException(new OutOfMemoryException()).Should().BeTrue();
+        EduFocus.WPF.App.IsFatalDispatcherException(new AggregateException(new InvalidOperationException(), new AccessViolationException()))
+            .Should().BeTrue();
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

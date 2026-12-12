@@ -237,6 +237,53 @@ public sealed class CertificateAuthorityTests : IDisposable
         _trustStore.Certificates.ContainsKey(evilRoot.Thumbprint).Should().BeFalse();
     }
 
+    [Fact]
+    public async Task Root_protected_under_alternate_dpapi_scope_migrates_without_regenerating_ca()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        LocalCertificateAuthority.GetDpapiScope(isSystemAccount: true).Should().Be(DataProtectionScope.CurrentUser);
+        LocalCertificateAuthority.GetDpapiScope(isSystemAccount: false).Should().Be(DataProtectionScope.LocalMachine);
+
+        Directory.CreateDirectory(_directory);
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var request = new CertificateRequest(
+            "CN=EduFocus Local Blocking CA, O=EduFocus",
+            key,
+            HashAlgorithmName.SHA256);
+        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, true, 0, true));
+        request.CertificateExtensions.Add(new X509KeyUsageExtension(
+            X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign | X509KeyUsageFlags.DigitalSignature,
+            true));
+        request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
+        using var existingRoot = request.CreateSelfSigned(
+            DateTimeOffset.UtcNow.AddDays(-1),
+            DateTimeOffset.UtcNow.AddDays(365));
+
+        var primaryScope = LocalCertificateAuthority.GetDpapiScope();
+        var alternateScope = primaryScope == DataProtectionScope.CurrentUser
+            ? DataProtectionScope.LocalMachine
+            : DataProtectionScope.CurrentUser;
+
+        var pfx = existingRoot.Export(X509ContentType.Pfx);
+        var protectedAlternate = ProtectedData.Protect(
+            pfx,
+            Encoding.UTF8.GetBytes("EduFocus.CertificateAuthority.v1"),
+            alternateScope);
+        var magic = "EDUCA1"u8.ToArray();
+        var blob = new byte[magic.Length + protectedAlternate.Length];
+        magic.CopyTo(blob, 0);
+        protectedAlternate.CopyTo(blob, magic.Length);
+        File.WriteAllBytes(Path.Combine(_directory, CertificateAuthorityOptions.RootFileName), blob);
+
+        using var authority = CreateAuthority();
+        var result = await authority.EnsureTrustedAsync();
+
+        result.Ready.Should().BeTrue();
+        _trustStore.Certificates.ContainsKey(existingRoot.Thumbprint).Should().BeTrue();
+    }
+
     public void Dispose()
     {
         try

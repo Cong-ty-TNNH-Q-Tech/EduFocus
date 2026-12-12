@@ -42,6 +42,12 @@
   <ItemGroup Condition="'$(CloudRelayBaseUrl)' != ''">
     <AssemblyMetadata Include="CloudRelayBaseUrl" Value="$(CloudRelayBaseUrl)" />
   </ItemGroup>
+  <ItemGroup Condition="'$(UpdaterPinnedThumbprints)' != ''">
+    <AssemblyMetadata Include="UpdaterPinnedThumbprints" Value="$(UpdaterPinnedThumbprints)" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(UpdaterPinnedSpkiSha256)' != ''">
+    <AssemblyMetadata Include="UpdaterPinnedSpkiSha256" Value="$(UpdaterPinnedSpkiSha256)" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\EduFocus.Ports\EduFocus.Ports.csproj" />

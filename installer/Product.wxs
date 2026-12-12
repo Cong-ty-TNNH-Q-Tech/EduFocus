@@ -34,8 +34,11 @@
     <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER"/>
 
     <!-- Windows Installer reports VersionNT 603 and WindowsBuild 9600 on
-         Windows 10/11 for packages without an OS manifest, so the real build
-         number is read from the registry instead. -->
+         Windows 10/11 for packages without an OS manifest. CurrentMajorVersionNumber
+         only exists on Windows 10+ (absent on Windows 7/8/8.1), and pairing its
+         presence with EDUFOCUS_WINDOWS_BUILD >= "10240" enforces Windows 10 build
+         10240+ (and Windows 11 / future major versions) without the 4-digit
+         "9600" >= "10240" lexicographical trap (#70, #178). -->
     <Property Id="EDUFOCUS_WINDOWS_MAJOR">
       <RegistrySearch Id="WindowsMajorSearch"
                       Root="HKLM"
@@ -51,8 +54,8 @@
                       Type="raw"/>
     </Property>
 
-    <Launch Condition="Installed OR EDUFOCUS_WINDOWS_MAJOR = &quot;#10&quot; OR VersionNT &gt; 603"
-            Message="EduFocus requires Windows 10 or later."/>
+    <Launch Condition="Installed OR VersionNT &gt; 603 OR (EDUFOCUS_WINDOWS_MAJOR AND EDUFOCUS_WINDOWS_BUILD &gt;= &quot;10240&quot;)"
+            Message="EduFocus requires Windows 10 (build 10240) or later."/>
     <Launch Condition="VersionNT64"
             Message="EduFocus requires 64-bit Windows."/>
 

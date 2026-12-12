@@ -82,23 +82,9 @@ public class UpdaterService : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    /// <summary>Current assembly version (e.g. "0.1.0" or "0.2.0-beta.1").</summary>
-    public static string CurrentVersion
-    {
-        get
-        {
-            var assembly = Assembly.GetEntryAssembly() ?? typeof(UpdaterService).Assembly;
-            var info = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-            if (!string.IsNullOrWhiteSpace(info))
-            {
-                var plus = info.IndexOf('+');
-                return (plus >= 0 ? info[..plus] : info).TrimStart('v');
-            }
-
-            var v = assembly.GetName().Version ?? new Version(0, 1, 0);
-            return $"{v.Major}.{v.Minor}.{v.Build}";
-        }
-    }
+    /// <summary>Current EduFocus assembly version (e.g. "1.0.0" or "2.7.0-rc.1").</summary>
+    public static string CurrentVersion =>
+        AppVersionInfo.GetDisplayVersion(typeof(UpdaterService).Assembly).TrimStart('v');
 
     private static string StripPreRelease(string tag, out string preRelease)
     {
@@ -570,7 +556,7 @@ public class UpdaterService : IDisposable
                             newestUtc = file.LastWriteTimeUtc;
                     }
 
-                    if (newestUtc <= cutoffUtc)
+                    if (newestUtc <= cutoffUtc || ContainsOnlyAlreadyAppliedPackages(dirInfo))
                     {
                         Directory.Delete(dirPath, recursive: true);
                         deleted++;
@@ -592,6 +578,30 @@ public class UpdaterService : IDisposable
         }
 
         return deleted;
+    }
+
+    private static bool ContainsOnlyAlreadyAppliedPackages(DirectoryInfo dirInfo)
+    {
+        var msiFiles = dirInfo.GetFiles("EduFocus-*.msi", SearchOption.TopDirectoryOnly);
+        if (msiFiles.Length == 0)
+            return false;
+
+        var currentVersion = CurrentVersion;
+        foreach (var msi in msiFiles)
+        {
+            var baseName = Path.GetFileNameWithoutExtension(msi.Name);
+            if (!baseName.StartsWith("EduFocus-", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            var candidateVersion = baseName["EduFocus-".Length..];
+            if (string.IsNullOrWhiteSpace(candidateVersion)
+                || IsNewerVersion(candidateVersion, currentVersion))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static void TryDeleteDirectory(string path)

@@ -6,6 +6,7 @@ using System.Reflection.PortableExecutable;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
+using System.Xml.Linq;
 using EduFocus.Domain.Privacy;
 using EduFocus.UseCases.Cloud;
 using EduFocus.WPF.Services;
@@ -203,6 +204,8 @@ public sealed class AccessibilityAndVersionTests
             Path.Combine(repoRoot, "README.en.md"),
             Path.Combine(repoRoot, "SECURITY.md"),
             Path.Combine(repoRoot, "CHANGELOG.md"),
+            Path.Combine(repoRoot, "CONTRIBUTING.md"),
+            Path.Combine(repoRoot, "docs", "installer.md"),
             Path.Combine(repoRoot, "docs", "release-process.md"),
         };
         var linkRegex = new Regex(@"\[[^\]]+\]\((?!https?:|mailto:|#)(?<rel>[^)#]+)(?:#[^)]+)?\)");
@@ -218,6 +221,33 @@ public sealed class AccessibilityAndVersionTests
                     $"markdown link '{rel}' in {Path.GetFileName(docPath)} must resolve on disk");
             }
         }
+    }
+
+    [Fact]
+    public void Installer_wxs_and_wpf_csproj_wire_windows10_build_gate_and_updater_pin_metadata()
+    {
+        var wpfDir = ResolveWpfProjectDirectory();
+        var repoRoot = Directory.GetParent(Directory.GetParent(wpfDir)!.FullName)!.FullName;
+
+        var wxsDoc = XDocument.Load(Path.Combine(repoRoot, "installer", "Product.wxs"));
+        XNamespace wixNs = "http://wixtoolset.org/schemas/v4/wxs";
+        var properties = wxsDoc.Descendants(wixNs + "Property")
+            .Select(p => p.Attribute("Id")?.Value)
+            .Where(id => id is not null)
+            .ToHashSet(StringComparer.Ordinal);
+        properties.Should().Contain("EDUFOCUS_WINDOWS_MAJOR");
+        properties.Should().Contain("EDUFOCUS_WINDOWS_BUILD");
+
+        var launchConditions = wxsDoc.Descendants(wixNs + "Launch")
+            .Select(l => l.Attribute("Condition")?.Value ?? string.Empty)
+            .ToArray();
+        launchConditions.Should().Contain(c =>
+            c.Contains("EDUFOCUS_WINDOWS_MAJOR", StringComparison.Ordinal) &&
+            c.Contains("EDUFOCUS_WINDOWS_BUILD >= \"10240\"", StringComparison.Ordinal));
+
+        var wpfCsproj = File.ReadAllText(Path.Combine(wpfDir, "EduFocus.WPF.csproj"));
+        wpfCsproj.Should().Contain("Include=\"UpdaterPinnedThumbprints\"");
+        wpfCsproj.Should().Contain("Include=\"UpdaterPinnedSpkiSha256\"");
     }
 
 #if !DEBUG

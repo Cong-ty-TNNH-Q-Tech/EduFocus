@@ -132,7 +132,16 @@ public partial class App : Application
                 Services.GetRequiredService<ServiceCloudWakeNotifier>().NotifyNewEvent();
             }
 
-            _ = Task.Run(() => Services.GetService<UpdaterService>()?.CleanupStaleStagingDirectories());
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    Services?.GetService<UpdaterService>()?.CleanupStaleStagingDirectories();
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+            });
 
             _startupCompleted = true;
         }
@@ -1081,6 +1090,52 @@ public partial class App : Application
         base.OnExit(e);
     }
 
+    private static readonly TimeSpan DispatcherStormWindow = TimeSpan.FromSeconds(2);
+    private const int MaxRecoverableDispatcherErrorsPerWindow = 5;
+    private DateTimeOffset _dispatcherErrorWindowStartUtc;
+    private int _dispatcherErrorsInWindow;
+    private bool _showingDispatcherErrorDialog;
+
+    public static bool IsFatalDispatcherException(Exception? exception)
+    {
+        var visited = new HashSet<Exception>(ReferenceEqualityComparer.Instance);
+        var stack = new Stack<Exception>();
+        if (exception is not null)
+            stack.Push(exception);
+
+        while (stack.Count > 0)
+        {
+            var current = stack.Pop();
+            if (!visited.Add(current))
+                continue;
+
+            if (current is OutOfMemoryException
+                or StackOverflowException
+                or AccessViolationException
+                or System.Runtime.InteropServices.SEHException
+                or BadImageFormatException
+                or InvalidProgramException)
+            {
+                return true;
+            }
+
+            if (current is AggregateException aggregate)
+            {
+                foreach (var inner in aggregate.InnerExceptions)
+                {
+                    if (inner is not null)
+                        stack.Push(inner);
+                }
+            }
+            else if (current.InnerException is not null)
+            {
+                stack.Push(current.InnerException);
+            }
+        }
+
+        return false;
+    }
+
     private void App_DispatcherUnhandledException(object sender, System.Windows.Threading.DispatcherUnhandledExceptionEventArgs e)
     {
         try
@@ -1088,15 +1143,67 @@ public partial class App : Application
             Services?.GetService<IAppLogger>()?.Error(LogCategories.UI, "Unhandled Dispatcher exception caught.", e.Exception);
         }
         catch { }
-        e.Handled = true;
+
+        // Never mask corrupted-process / fatal CLR exceptions (#178).
+        if (IsFatalDispatcherException(e.Exception))
+        {
+            e.Handled = false;
+            return;
+        }
 
         if (!_startupCompleted)
         {
+            e.Handled = true;
+            try
+            {
+                MessageBox.Show(
+                    "Không thể hoàn tất khởi động giao diện EduFocus. Chi tiết lỗi đã được ghi vào nhật ký ứng dụng.",
+                    "Lỗi khởi động EduFocus",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
+            catch { }
+
             try
             {
                 Shutdown(1);
             }
             catch { }
+            return;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        if (now - _dispatcherErrorWindowStartUtc > DispatcherStormWindow)
+        {
+            _dispatcherErrorWindowStartUtc = now;
+            _dispatcherErrorsInWindow = 0;
+        }
+
+        _dispatcherErrorsInWindow++;
+        if (_dispatcherErrorsInWindow > MaxRecoverableDispatcherErrorsPerWindow)
+        {
+            // Break out of continuous render/layout exception storms instead of spinning forever.
+            e.Handled = false;
+            return;
+        }
+
+        e.Handled = true;
+        if (!_showingDispatcherErrorDialog && _dispatcherErrorsInWindow == 1)
+        {
+            _showingDispatcherErrorDialog = true;
+            try
+            {
+                MessageBox.Show(
+                    "Giao diện vừa gặp lỗi không mong muốn. Trạng thái bảo vệ nền vẫn được giữ nguyên và chi tiết đã được ghi vào nhật ký.",
+                    "Cảnh báo giao diện EduFocus",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+            }
+            catch { }
+            finally
+            {
+                _showingDispatcherErrorDialog = false;
+            }
         }
     }
 
