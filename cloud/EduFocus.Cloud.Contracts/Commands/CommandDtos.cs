@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using EduFocus.Cloud.Contracts.Snapshots;
 
 namespace EduFocus.Cloud.Contracts.Commands;
 
@@ -10,6 +11,9 @@ public enum RemoteCommandKind
 
     [JsonStringEnumMemberName("disable_protection")]
     DisableProtection,
+
+    [JsonStringEnumMemberName("capture_snapshot")]
+    CaptureSnapshot,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<RemoteCommandStatus>))]
@@ -50,7 +54,8 @@ public enum RemoteCommandOutcome
 public sealed record CreateCommandRequest(
     RemoteCommandKind Kind,
     Guid TargetDeviceId,
-    bool ReplacePending = true);
+    bool ReplacePending = true,
+    SnapshotCaptureMode? SnapshotMode = null);
 
 public sealed record ReportCommandResultRequest(
     RemoteCommandOutcome Status,
@@ -69,4 +74,6 @@ public sealed record CommandDto(
     DateTimeOffset? CompletedAtUtc = null,
     string? ResultCode = null,
     string? ResultMessage = null,
-    DateTimeOffset? ServerTimeUtc = null);
+    DateTimeOffset? ServerTimeUtc = null,
+    SnapshotCaptureMode? SnapshotMode = null,
+    DateTimeOffset? PayloadReadyAtUtc = null);
