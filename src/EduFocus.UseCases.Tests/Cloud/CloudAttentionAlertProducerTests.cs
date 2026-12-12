@@ -36,7 +36,7 @@ public sealed class CloudAttentionAlertProducerTests
 
         var queued = harness.Sink.Enqueued.Should().ContainSingle().Subject;
         queued.Type.Should().Be(CloudEventTypes.AttentionAlert);
-        queued.ClientEventId.Should().BeNull();
+        queued.ClientEventId.Should().Be($"att-distracted-{Now.ToUnixTimeSeconds()}-0");
         queued.Payload.EnumerateObject().Select(property => property.Name)
             .Should().BeEquivalentTo(["kind", "localDate", "startedAtUtc", "durationSeconds"]);
         queued.Payload.GetProperty("kind").GetString().Should().Be("distracted");
@@ -59,19 +59,24 @@ public sealed class CloudAttentionAlertProducerTests
     }
 
     [Fact]
-    public async Task Every_observation_after_the_threshold_queues_an_alert()
+    public async Task Sustained_1hz_streak_throttles_alerts_with_15_minute_repeat_cooldown_and_deterministic_client_event_ids()
     {
         var harness = new Harness();
 
         await harness.ObserveAsync(AttentionState.Distracted, minutes: 0);
-        await harness.ObserveAsync(AttentionState.Distracted, minutes: 5);
-        await harness.ObserveAsync(AttentionState.Distracted, minutes: 19);
-        await harness.ObserveAsync(AttentionState.Distracted, minutes: 20);
 
-        harness.Sink.Enqueued.Should().HaveCount(3);
+        // Simulate 901 consecutive 1-Hz samples from 5m00s (300s) to 20m00s (1200s):
+        // MUST emit ONLY 2 alerts (at 300s and 1200s), never 901 outbox events!
+        for (var sec = 300; sec <= 1_200; sec++)
+        {
+            await harness.Producer.OnStateObservedAsync(AttentionState.Distracted, Now.AddSeconds(sec));
+        }
+
+        harness.Sink.Enqueued.Should().HaveCount(2);
         harness.Sink.Enqueued[0].Payload.GetProperty("durationSeconds").GetInt32().Should().Be(300);
-        harness.Sink.Enqueued[1].Payload.GetProperty("durationSeconds").GetInt32().Should().Be(1_140);
-        harness.Sink.Enqueued[2].Payload.GetProperty("durationSeconds").GetInt32().Should().Be(1_200);
+        harness.Sink.Enqueued[0].ClientEventId.Should().Be($"att-distracted-{Now.ToUnixTimeSeconds()}-0");
+        harness.Sink.Enqueued[1].Payload.GetProperty("durationSeconds").GetInt32().Should().Be(1_200);
+        harness.Sink.Enqueued[1].ClientEventId.Should().Be($"att-distracted-{Now.ToUnixTimeSeconds()}-1");
     }
 
     [Fact]

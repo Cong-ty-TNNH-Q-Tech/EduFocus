@@ -409,6 +409,69 @@ public sealed class CameraSessionServiceTests
     }
 
     [Fact]
+    public async Task Wedged_camera_capture_and_close_never_deadlock_CaptureSingleSnapshot_or_Stop()
+    {
+        var releaseWedgedDriver = new ManualResetEventSlim(false);
+        var wedgedPort = new WedgedOnCaptureAndCloseCameraPort(releaseWedgedDriver);
+        var settings = new FakeAppSettingsRepository();
+        var logger = new RecordingLogger();
+        var clock = new ManualTimeProvider(Now);
+        var service = new CameraSessionService(
+            wedgedPort,
+            settings,
+            logger,
+            clock,
+            new CameraOptions
+            {
+                OperationTimeout = TimeSpan.FromMilliseconds(60),
+                InitialRetryDelay = TimeSpan.FromSeconds(5),
+                MaxRetryDelay = TimeSpan.FromSeconds(30),
+                MaxConsecutiveCaptureFailures = 1,
+            });
+
+        try
+        {
+            var snapTask = service.CaptureSingleSnapshotAsync();
+            var completedInTime = await Task.WhenAny(snapTask, Task.Delay(TimeSpan.FromSeconds(3)));
+            completedInTime.Should().BeSameAs(snapTask, "a wedged driver in CaptureFrame + Close must never deadlock _gate");
+
+            var snap = await snapTask;
+            snap.Captured.Should().BeFalse();
+            snap.Failure.Should().Be(CameraFailureKind.Timeout);
+
+            var stopTask = service.StopAsync();
+            (await Task.WhenAny(stopTask, Task.Delay(TimeSpan.FromSeconds(2)))).Should().BeSameAs(stopTask);
+        }
+        finally
+        {
+            releaseWedgedDriver.Set();
+        }
+    }
+
+    private sealed class WedgedOnCaptureAndCloseCameraPort(ManualResetEventSlim release) : EduFocus.Ports.Outbound.Services.ICameraPort
+    {
+        public bool IsOpen { get; private set; }
+        public string? ActiveDeviceId => IsOpen ? "cam-wedged" : null;
+        public IReadOnlyList<CameraDeviceInfo> ListDevices() => [Device("cam-wedged", 0)];
+        public CameraOpenResult Open(string? deviceId)
+        {
+            IsOpen = true;
+            return CameraOpenResult.Opened("cam-wedged");
+        }
+        public CameraCaptureResult CaptureFrame()
+        {
+            release.Wait();
+            return CameraCaptureResult.Unavailable(CameraFailureKind.Disconnected, "released");
+        }
+        public void Close()
+        {
+            release.Wait();
+            IsOpen = false;
+        }
+        public void Dispose() => IsOpen = false;
+    }
+
+    [Fact]
     public async Task Refresh_devices_returns_the_catalog_and_survives_catalog_failures()
     {
         var harness = new Harness();
