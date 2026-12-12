@@ -3,14 +3,18 @@ name: Cloud CI
 on:
   push:
     branches: [master]
-    tags: ["v*"]
     paths:
       - "cloud/**"
+      - "global.json"
+      - "Directory.Build.props"
       - ".github/workflows/cloud-ci.yml"
   pull_request:
     paths:
       - "cloud/**"
+      - "global.json"
+      - "Directory.Build.props"
       - ".github/workflows/cloud-ci.yml"
+  workflow_call:
   workflow_dispatch:
 
 permissions:
