@@ -135,7 +135,8 @@ public sealed record LiveSnapshotCaptureOutcome(
     LiveSnapshotOutcomeStatus Status,
     DecryptedLiveSnapshotSession? Session,
     string MessageVi,
-    int? RetryAfterSeconds = null);
+    int? RetryAfterSeconds = null,
+    bool SuggestUpgrade = false);
 
 public interface ILiveSnapshotService
 {
@@ -261,6 +262,10 @@ public sealed class LiveSnapshotService : ILiveSnapshotService
                 "Đã hủy yêu cầu xem nhanh (chưa xác thực sinh trắc học hoặc mã khóa thiết bị).");
         }
 
+        using var pushListener = _pushEvents is not null
+            ? new CommandPushWaiter(_pushEvents)
+            : null;
+
         try
         {
             await EnsureDeviceSnapshotKeyRegisteredAsync(cancellationToken).ConfigureAwait(false);
@@ -275,7 +280,8 @@ public sealed class LiveSnapshotService : ILiveSnapshotService
                     cancellationToken)
                 .ConfigureAwait(false);
 
-            command = await WaitForCommandCompletionAsync(command, cancellationToken).ConfigureAwait(false);
+            pushListener?.BindCommand(command.Id);
+            command = await WaitForCommandCompletionAsync(command, pushListener, cancellationToken).ConfigureAwait(false);
 
             if (command.Status == RemoteCommandStatus.Succeeded)
             {
@@ -310,7 +316,8 @@ public sealed class LiveSnapshotService : ILiveSnapshotService
                 return new LiveSnapshotCaptureOutcome(
                     LiveSnapshotOutcomeStatus.PaywallRequired,
                     null,
-                    "Tính năng Xem nhanh yêu cầu Gói Gia đình hoặc Mã Tập thể Nhà trường.");
+                    "Tính năng Xem nhanh yêu cầu Gói Gia đình hoặc Mã Tập thể Nhà trường.",
+                    SuggestUpgrade: true);
             }
 
             if (ex is CloudApiException { StatusCode: 429 } rateLimited)
@@ -318,13 +325,14 @@ public sealed class LiveSnapshotService : ILiveSnapshotService
                 var retrySecs = Math.Clamp(
                     (int)Math.Ceiling((rateLimited.RetryAfter ?? TimeSpan.FromSeconds(DefaultCooldownSeconds)).TotalSeconds),
                     1,
-                    3600);
+                    86400);
+                var isTrialCap = rateLimited.Code is "trial_snapshot_limit_reached" or "trial_snapshot_daily_cap";
                 var rateMsg = rateLimited.Code switch
                 {
-                    "trial_snapshot_daily_cap" =>
-                        "Đã đạt giới hạn 3 lượt xem nhanh/ngày của gói dùng thử. Nâng cấp gói để tiếp tục.",
-                    "snapshot_hourly_cap" =>
-                        "Đã đạt giới hạn tối đa 6 lượt xem nhanh trong 1 giờ để tôn trọng không gian học tập.",
+                    "trial_snapshot_limit_reached" or "trial_snapshot_daily_cap" =>
+                        "Gói dùng thử giới hạn tối đa 3 lượt xem nhanh mỗi ngày. Nâng cấp Gói Gia đình để mở hạn mức 6 lượt/giờ.",
+                    "rate_limited" or "snapshot_hourly_cap" =>
+                        "Gia đình đã đạt giới hạn tối đa 6 lượt xem nhanh trong 1 giờ để tôn trọng không gian học tập. Vui lòng thử lại sau.",
                     _ =>
                         $"Vui lòng chờ {retrySecs} giây giữa hai lần yêu cầu xem nhanh.",
                 };
@@ -332,7 +340,8 @@ public sealed class LiveSnapshotService : ILiveSnapshotService
                     LiveSnapshotOutcomeStatus.RateLimited,
                     null,
                     rateMsg,
-                    retrySecs);
+                    retrySecs,
+                    SuggestUpgrade: isTrialCap);
             }
 
             return new LiveSnapshotCaptureOutcome(
@@ -344,6 +353,7 @@ public sealed class LiveSnapshotService : ILiveSnapshotService
 
     private async Task<CommandDto> WaitForCommandCompletionAsync(
         CommandDto initial,
+        CommandPushWaiter? pushListener,
         CancellationToken cancellationToken)
     {
         if (IsTerminal(initial.Status))
@@ -353,57 +363,108 @@ public sealed class LiveSnapshotService : ILiveSnapshotService
         var started = DateTimeOffset.UtcNow;
         var maxPolls = Math.Max(1, (int)Math.Ceiling(TotalWaitBudget.TotalMilliseconds / PollInterval.TotalMilliseconds));
 
-        TaskCompletionSource<bool>? wssSignal = null;
-        Action<PushNotificationPayload>? handler = null;
-        if (_pushEvents is not null)
+        for (var attempt = 0; attempt < maxPolls && !IsTerminal(current.Status); attempt++)
         {
-            wssSignal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            handler = payload =>
-            {
-                if (payload.Type == PushNotificationType.CommandCompleted
-                    && (payload.CommandId is null || payload.CommandId == current.Id))
-                {
-                    wssSignal.TrySetResult(true);
-                }
-            };
-            _pushEvents.Received += handler;
-        }
+            if (DateTimeOffset.UtcNow - started >= TotalWaitBudget)
+                break;
 
-        try
-        {
-            for (var attempt = 0; attempt < maxPolls && !IsTerminal(current.Status); attempt++)
+            if (pushListener is not null)
             {
-                if (DateTimeOffset.UtcNow - started >= TotalWaitBudget)
-                    break;
-
-                if (wssSignal is not null)
+                var signalTask = pushListener.WaitNextSignalAsync();
+                if (!signalTask.IsCompleted)
                 {
-                    var delayTask = _delay(PollInterval, cancellationToken);
-                    var completed = await Task.WhenAny(delayTask, wssSignal.Task).ConfigureAwait(false);
-                    if (completed == wssSignal.Task)
+                    using var delayCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                    var delayTask = _delay(PollInterval, delayCts.Token);
+                    var completed = await Task.WhenAny(delayTask, signalTask).ConfigureAwait(false);
+                    if (completed == signalTask)
                     {
-                        wssSignal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                        await delayCts.CancelAsync().ConfigureAwait(false);
                     }
                     else
                     {
                         await delayTask.ConfigureAwait(false);
                     }
                 }
-                else
-                {
-                    await _delay(PollInterval, cancellationToken).ConfigureAwait(false);
-                }
-
-                current = await _api.GetCommandAsync(current.Id, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                await _delay(PollInterval, cancellationToken).ConfigureAwait(false);
             }
 
-            return current;
+            current = await _api.GetCommandAsync(current.Id, cancellationToken).ConfigureAwait(false);
         }
-        finally
+
+        return current;
+    }
+
+    private sealed class CommandPushWaiter : IDisposable
+    {
+        private readonly PushEventHub _hub;
+        private readonly object _gate = new();
+        private readonly HashSet<Guid> _earlyCommandIds = [];
+        private Guid? _boundCommandId;
+        private bool _hasPendingSignal;
+        private TaskCompletionSource<bool> _signal = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public CommandPushWaiter(PushEventHub hub)
         {
-            if (_pushEvents is not null && handler is not null)
-                _pushEvents.Received -= handler;
+            _hub = hub;
+            _hub.Received += OnPushReceived;
         }
+
+        public void BindCommand(Guid commandId)
+        {
+            lock (_gate)
+            {
+                _boundCommandId = commandId;
+                if (_earlyCommandIds.Remove(commandId))
+                {
+                    _hasPendingSignal = true;
+                    _signal.TrySetResult(true);
+                }
+            }
+        }
+
+        public Task WaitNextSignalAsync()
+        {
+            lock (_gate)
+            {
+                if (_hasPendingSignal)
+                {
+                    _hasPendingSignal = false;
+                    _signal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    return Task.CompletedTask;
+                }
+
+                return _signal.Task;
+            }
+        }
+
+        private void OnPushReceived(PushNotificationPayload payload)
+        {
+            if (payload.Type != PushNotificationType.CommandCompleted)
+                return;
+
+            lock (_gate)
+            {
+                if (_boundCommandId is null)
+                {
+                    if (payload.CommandId is { } earlyId)
+                        _earlyCommandIds.Add(earlyId);
+                    else
+                        _hasPendingSignal = true;
+                    return;
+                }
+
+                if (payload.CommandId is null || payload.CommandId == _boundCommandId.Value)
+                {
+                    _hasPendingSignal = true;
+                    _signal.TrySetResult(true);
+                }
+            }
+        }
+
+        public void Dispose() => _hub.Received -= OnPushReceived;
     }
 
     private async Task<LiveSnapshotCaptureOutcome> DownloadAndDecryptAsync(

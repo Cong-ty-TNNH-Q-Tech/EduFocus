@@ -22,7 +22,11 @@ public sealed record PushNotificationPayload(
     string DedupeKey,
     string? NotificationId = null,
     string? Reason = null,
-    Guid? CommandId = null);
+    Guid? CommandId = null)
+{
+    public bool IsControlSignal =>
+        Type is PushNotificationType.CommandCompleted or PushNotificationType.SubscriptionUpdated;
+}
 
 /// <summary>
 /// Parses push messages delivered over the primary WSS stream or optional Web Push

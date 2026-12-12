@@ -282,6 +282,7 @@ public sealed partial class LiveSnapshotViewModel : ObservableObject, IDisposabl
                     break;
 
                 case LiveSnapshotOutcomeStatus.RateLimited:
+                    IsPaywallRequired = outcome.SuggestUpgrade;
                     ErrorMessage = outcome.MessageVi;
                     StatusMessage = string.Empty;
                     StartCooldownCountdown(outcome.RetryAfterSeconds ?? DefaultCooldownSeconds);

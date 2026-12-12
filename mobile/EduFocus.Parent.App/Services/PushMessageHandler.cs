@@ -37,6 +37,12 @@ public sealed class PushMessageHandler(
             return;
         }
 
+        if (payload.IsControlSignal)
+        {
+            pushEvents.Publish(payload);
+            return;
+        }
+
         if (!dedupe.TryRemember(payload.DedupeKey))
             return;
 
