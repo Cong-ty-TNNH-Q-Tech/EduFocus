@@ -7,38 +7,104 @@ namespace EduFocus.Infrastructure.Attention;
 
 public static class AttentionAnalyzerFactory
 {
+    public const string DefaultFaceMeshInt8ModelFileName = "face_landmark_with_iris_int8.onnx";
+    public const string AlternateFaceMeshModelFileName = "face_landmark_with_iris.onnx";
+
     public static IAttentionFrameAnalyzer Create(
         string backend,
         AttentionAnalyzerOptions options,
-        string modelDirectory)
+        string modelDirectory,
+        IAppLogger? logger = null)
     {
-        var detector = CreateDetector(backend, options, modelDirectory);
+        var detector = CreateDetector(backend, options, modelDirectory, logger);
         return new OpenCvAttentionFrameAnalyzer(detector);
     }
 
     public static IAttentionFrameAnalyzer CreateLazy(
         string backend,
         AttentionAnalyzerOptions options,
-        string modelDirectory)
+        string modelDirectory,
+        IAppLogger? logger = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(backend);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentException.ThrowIfNullOrWhiteSpace(modelDirectory);
 
-        return new LazyAttentionFrameAnalyzer(backend, options, modelDirectory);
+        return new LazyAttentionFrameAnalyzer(backend, options, modelDirectory, logger);
     }
 
     public static IFaceDetector CreateDetector(
         string backend,
         AttentionAnalyzerOptions options,
-        string modelDirectory)
+        string modelDirectory,
+        IAppLogger? logger = null)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(backend);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentException.ThrowIfNullOrWhiteSpace(modelDirectory);
+
         return backend.Trim().ToLowerInvariant() switch
         {
-            "yunet" => CreateYuNet(options, modelDirectory),
+            "yunet" => WrapWithOptionalSecondStage(CreateYuNet(options, modelDirectory), options, modelDirectory, logger),
             "haar" => CreateHaar(modelDirectory),
-            _ => throw new ArgumentException($"Unknown backend: {backend}. Supported: yunet, haar.", nameof(backend))
+            _ => throw new ArgumentException($"Unknown backend: {backend}. Supported: yunet, haar.", nameof(backend)),
         };
+    }
+
+    public static IFaceDetector WrapWithOptionalSecondStage(
+        IFaceDetector stage1,
+        AttentionAnalyzerOptions options,
+        string modelDirectory,
+        IAppLogger? logger = null)
+    {
+        ArgumentNullException.ThrowIfNull(stage1);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentException.ThrowIfNullOrWhiteSpace(modelDirectory);
+
+        if (!options.EnableSecondStageGazeAndYawn)
+            return new TwoStageFaceAndGazeDetector(stage1, stage2: null, logger, options.IsAdvancedAttentionEntitled);
+
+        if (options.IsAdvancedAttentionEntitled is not null && !options.IsAdvancedAttentionEntitled())
+            return new TwoStageFaceAndGazeDetector(stage1, stage2: null, logger, options.IsAdvancedAttentionEntitled);
+
+        var candidatePath = ResolveSecondStageModelPath(options, modelDirectory);
+        if (candidatePath is null || !File.Exists(candidatePath))
+        {
+            logger?.Warning(
+                LogCategories.Attention,
+                "Stage-2 FaceMeshIris ONNX model is not present; degrading gracefully to Stage-1 basic head-pose attention.");
+            return new TwoStageFaceAndGazeDetector(stage1, stage2: null, logger, options.IsAdvancedAttentionEntitled);
+        }
+
+        try
+        {
+            var stage2 = new OnnxFaceMeshIrisExtractor(candidatePath, options.ExpectedFaceMeshModelSha256);
+            return new TwoStageFaceAndGazeDetector(stage1, stage2, logger, options.IsAdvancedAttentionEntitled);
+        }
+        catch (Exception ex)
+        {
+            logger?.Warning(
+                LogCategories.Attention,
+                $"Stage-2 FaceMeshIris initialization skipped ({ex.GetType().Name}); degrading gracefully to Stage-1 basic head-pose attention.");
+            return new TwoStageFaceAndGazeDetector(stage1, stage2: null, logger, options.IsAdvancedAttentionEntitled);
+        }
+    }
+
+    private static string? ResolveSecondStageModelPath(AttentionAnalyzerOptions options, string modelDirectory)
+    {
+        if (!string.IsNullOrWhiteSpace(options.FaceMeshIrisModelPath))
+        {
+            return Path.IsPathRooted(options.FaceMeshIrisModelPath)
+                ? options.FaceMeshIrisModelPath
+                : Path.Combine(modelDirectory, options.FaceMeshIrisModelPath);
+        }
+
+        var int8Candidate = Path.Combine(modelDirectory, DefaultFaceMeshInt8ModelFileName);
+        if (File.Exists(int8Candidate))
+            return int8Candidate;
+
+        var floatCandidate = Path.Combine(modelDirectory, AlternateFaceMeshModelFileName);
+        return File.Exists(floatCandidate) ? floatCandidate : null;
     }
 
     private static YuNetOnnxDetector CreateYuNet(AttentionAnalyzerOptions options, string modelDirectory)
@@ -72,6 +138,7 @@ public static class AttentionAnalyzerFactory
         private readonly string _backend;
         private readonly AttentionAnalyzerOptions _options;
         private readonly string _modelDirectory;
+        private readonly IAppLogger? _logger;
         private readonly object _gate = new();
         private IAttentionFrameAnalyzer? _inner;
         private bool _disposed;
@@ -79,11 +146,13 @@ public static class AttentionAnalyzerFactory
         public LazyAttentionFrameAnalyzer(
             string backend,
             AttentionAnalyzerOptions options,
-            string modelDirectory)
+            string modelDirectory,
+            IAppLogger? logger)
         {
             _backend = backend;
             _options = options;
             _modelDirectory = modelDirectory;
+            _logger = logger;
         }
 
         public string BackendName
@@ -119,6 +188,17 @@ public static class AttentionAnalyzerFactory
             }
         }
 
+        public AttentionCapabilities Capabilities
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _inner?.Capabilities ?? AttentionCapabilities.BasicHeadPoseOnly;
+                }
+            }
+        }
+
         public AttentionFrameResult Analyze(CameraFrame frame)
         {
             ArgumentNullException.ThrowIfNull(frame);
@@ -131,14 +211,14 @@ public static class AttentionAnalyzerFactory
                 {
                     try
                     {
-                        _inner = Create(_backend, _options, _modelDirectory);
+                        _inner = Create(_backend, _options, _modelDirectory, _logger);
                     }
                     catch (FileNotFoundException) when (
                         !string.Equals(_backend.Trim(), "haar", StringComparison.OrdinalIgnoreCase)
                         && File.Exists(Path.Combine(_modelDirectory, "haarcascade_frontalface_default.xml"))
                         && File.Exists(Path.Combine(_modelDirectory, "haarcascade_eye.xml")))
                     {
-                        _inner = Create("haar", _options, _modelDirectory);
+                        _inner = Create("haar", _options, _modelDirectory, _logger);
                     }
                     catch (Exception ex)
                     {

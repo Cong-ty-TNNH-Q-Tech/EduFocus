@@ -8,5 +8,6 @@ public interface IFaceDetector : IDisposable
     string Name { get; }
     string Model { get; }
     long LoadMs { get; }
+    AttentionCapabilities Capabilities => AttentionCapabilities.BasicHeadPoseOnly;
     FaceObservation Detect(Mat bgrFrame);
 }

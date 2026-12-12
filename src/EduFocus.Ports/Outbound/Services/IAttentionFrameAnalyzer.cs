@@ -1,3 +1,4 @@
+using EduFocus.Domain.Attention;
 using EduFocus.Ports.DTOs;
 
 namespace EduFocus.Ports.Outbound.Services;
@@ -14,6 +15,8 @@ public interface IAttentionFrameAnalyzer : IDisposable
     string ModelInfo { get; }
 
     long ModelLoadMs { get; }
+
+    AttentionCapabilities Capabilities => AttentionCapabilities.BasicHeadPoseOnly;
 
     AttentionFrameResult Analyze(CameraFrame frame);
 }

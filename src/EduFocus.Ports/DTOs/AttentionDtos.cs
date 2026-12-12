@@ -28,7 +28,8 @@ public sealed record AttentionSample(
     double Luminance,
     double CaptureMs,
     double DetectMs,
-    string? Error)
+    string? Error,
+    TemporalAttentionSnapshot? Temporal = null)
 {
     public bool HasObservation => Observation is not null;
 }

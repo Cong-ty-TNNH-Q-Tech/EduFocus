@@ -29,6 +29,8 @@ public sealed class OpenCvAttentionFrameAnalyzer : IAttentionFrameAnalyzer
 
     public long ModelLoadMs => _detector.LoadMs;
 
+    public AttentionCapabilities Capabilities => _detector.Capabilities;
+
     public AttentionFrameResult Analyze(CameraFrame frame)
     {
         ArgumentNullException.ThrowIfNull(frame);

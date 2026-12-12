@@ -150,8 +150,18 @@ internal sealed class YuNetOnnxDetector : IFaceDetector
         if (kept.Count == 0)
             return FaceObservation.NoFace;
 
+        var frameCenterX = frameWidth * 0.5;
+        var frameCenterY = frameHeight * 0.5;
+        var frameDiag = Math.Max(1.0, Math.Sqrt((double)frameWidth * frameWidth + (double)frameHeight * frameHeight));
         var best = kept
-            .OrderByDescending(c => c.Score * c.Box.Width * c.Box.Height)
+            .OrderByDescending(c =>
+            {
+                var cx = c.Box.X + c.Box.Width * 0.5;
+                var cy = c.Box.Y + c.Box.Height * 0.5;
+                var normDist = Math.Sqrt(Math.Pow(cx - frameCenterX, 2) + Math.Pow(cy - frameCenterY, 2)) / frameDiag;
+                var centerWeight = Math.Clamp(1.15 - 0.5 * normDist, 0.65, 1.15);
+                return c.Score * c.Box.Width * c.Box.Height * centerWeight;
+            })
             .First();
 
         var box = best.Box;
@@ -168,12 +178,14 @@ internal sealed class YuNetOnnxDetector : IFaceDetector
         var mouthMidY = (rightMouth.Y + leftMouth.Y) / 2.0;
         var verticalSpan = Math.Abs(mouthMidY - eyeMidY);
 
-        var yawRatio = interocular > 1e-3
-            ? Math.Abs(nose.X - eyeMidX) / interocular
+        var signedYawRatio = interocular > 1e-3
+            ? (nose.X - eyeMidX) / interocular
             : 0;
-        var pitchRatio = verticalSpan > 1e-3
-            ? Math.Abs(nose.Y - (eyeMidY + 0.55 * verticalSpan)) / verticalSpan
+        var signedPitchRatio = verticalSpan > 1e-3
+            ? (nose.Y - (eyeMidY + 0.55 * verticalSpan)) / verticalSpan
             : 0;
+        var yawRatio = Math.Abs(signedYawRatio);
+        var pitchRatio = Math.Abs(signedPitchRatio);
 
         return new FaceObservation(
             CameraAvailable: true,
@@ -192,7 +204,9 @@ internal sealed class YuNetOnnxDetector : IFaceDetector
             EyeCount: 2,
             HeadYawRatio: yawRatio,
             HeadPitchRatio: pitchRatio,
-            LandmarksAvailable: true);
+            LandmarksAvailable: true,
+            SignedHeadYawRatio: signedYawRatio,
+            SignedHeadPitchRatio: signedPitchRatio);
     }
 
     private static List<Candidate> NonMaximumSuppression(List<Candidate> candidates, float threshold)
