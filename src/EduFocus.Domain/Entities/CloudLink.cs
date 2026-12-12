@@ -26,6 +26,9 @@ public sealed class CloudLink
         ConsentVersion = null;
         ActivitySharingConsentAtUtc = null;
         ActivitySharingConsentVersion = null;
+        ScreenSnapshotConsentAtUtc = null;
+        WebcamSnapshotConsentAtUtc = null;
+        SnapshotConsentVersion = null;
         CloudBaseUrl = null;
         PairingSessionId = null;
         PairingCode = null;
@@ -58,6 +61,12 @@ public sealed class CloudLink
 
     public string? ActivitySharingConsentVersion { get; private set; }
 
+    public DateTime? ScreenSnapshotConsentAtUtc { get; private set; }
+
+    public DateTime? WebcamSnapshotConsentAtUtc { get; private set; }
+
+    public string? SnapshotConsentVersion { get; private set; }
+
     public string? CloudBaseUrl { get; private set; }
 
     public Guid? PairingSessionId { get; private set; }
@@ -86,6 +95,12 @@ public sealed class CloudLink
 
     public bool HasActivitySharingConsent =>
         HasConsent && ActivitySharingConsentAtUtc is not null;
+
+    public bool HasScreenSnapshotConsent =>
+        HasConsent && IsLinked && ScreenSnapshotConsentAtUtc is not null;
+
+    public bool HasWebcamSnapshotConsent =>
+        HasConsent && IsLinked && WebcamSnapshotConsentAtUtc is not null;
 
     public bool IsLinked =>
         IsEnabled
@@ -151,6 +166,35 @@ public sealed class CloudLink
         Guard.Utc(nowUtc, nameof(nowUtc));
         ActivitySharingConsentAtUtc = null;
         ActivitySharingConsentVersion = null;
+        Touch(nowUtc);
+    }
+
+    public void SetSnapshotConsent(
+        bool screenEnabled,
+        bool webcamEnabled,
+        DateTime nowUtc,
+        string consentVersion = PrivacyNoticeVersion.Current)
+    {
+        Guard.Utc(nowUtc, nameof(nowUtc));
+        var normalizedVersion = NormalizeConsentVersion(consentVersion, nameof(consentVersion));
+
+        if ((screenEnabled || webcamEnabled) && (!IsLinked || !HasConsent))
+        {
+            throw new InvalidOperationException(
+                "Pair the cloud relay and accept cloud consent before enabling live snapshot access.");
+        }
+
+        if (screenEnabled)
+            ScreenSnapshotConsentAtUtc ??= nowUtc;
+        else
+            ScreenSnapshotConsentAtUtc = null;
+
+        if (webcamEnabled)
+            WebcamSnapshotConsentAtUtc ??= nowUtc;
+        else
+            WebcamSnapshotConsentAtUtc = null;
+
+        SnapshotConsentVersion = (screenEnabled || webcamEnabled) ? normalizedVersion : null;
         Touch(nowUtc);
     }
 
@@ -268,6 +312,9 @@ public sealed class CloudLink
     {
         ActivitySharingConsentAtUtc = null;
         ActivitySharingConsentVersion = null;
+        ScreenSnapshotConsentAtUtc = null;
+        WebcamSnapshotConsentAtUtc = null;
+        SnapshotConsentVersion = null;
         PairingSessionId = null;
         PairingCode = null;
         PairingExpiresAtUtc = null;

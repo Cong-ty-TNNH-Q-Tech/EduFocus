@@ -25,5 +25,16 @@ public interface ICloudLinkUseCase
     /// </summary>
     Task SetActivitySharingAsync(bool enabled, CancellationToken cancellationToken = default);
 
+    Task SetSnapshotConsentAsync(
+        bool screenEnabled,
+        bool webcamEnabled,
+        CancellationToken cancellationToken = default) =>
+        Task.CompletedTask;
+
+    Task ApproveTrustedSnapshotKeyAsync(
+        Guid deviceId,
+        CancellationToken cancellationToken = default) =>
+        Task.CompletedTask;
+
     Task UnlinkAsync(bool deleteCloudData, CancellationToken cancellationToken = default);
 }

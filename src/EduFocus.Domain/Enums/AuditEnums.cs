@@ -47,5 +47,9 @@ public enum AuditEventType
     RemoteProtectionCommand,
     ProtectionDegraded,
     LicenseTamperDetected,
-    LicenseRefreshed
+    LicenseRefreshed,
+    RemoteSnapshotCaptured,
+    RemoteSnapshotRejected,
+    SnapshotConsentChanged,
+    SnapshotRecipientKeyPinned
 }

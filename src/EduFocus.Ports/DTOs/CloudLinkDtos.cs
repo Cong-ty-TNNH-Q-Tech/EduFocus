@@ -45,4 +45,9 @@ public sealed record CloudLinkStatusSnapshot(
     bool HasActivitySharingConsent = false,
     DateTime? ActivitySharingConsentAtUtc = null,
     string? ConsentVersion = null,
-    string? ActivitySharingConsentVersion = null);
+    string? ActivitySharingConsentVersion = null,
+    bool HasScreenSnapshotConsent = false,
+    bool HasWebcamSnapshotConsent = false,
+    DateTime? ScreenSnapshotConsentAtUtc = null,
+    DateTime? WebcamSnapshotConsentAtUtc = null,
+    IReadOnlyList<TrustedSnapshotDeviceDto>? TrustedSnapshotDevices = null);

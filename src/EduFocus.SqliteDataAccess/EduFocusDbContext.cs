@@ -41,6 +41,8 @@ public sealed class EduFocusDbContext : DbContext
 
     public DbSet<CloudExecutedCommand> CloudExecutedCommands => Set<CloudExecutedCommand>();
 
+    public DbSet<CloudTrustedDevice> CloudTrustedDevices => Set<CloudTrustedDevice>();
+
     public DbSet<LicenseLease> LicenseLeases => Set<LicenseLease>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)

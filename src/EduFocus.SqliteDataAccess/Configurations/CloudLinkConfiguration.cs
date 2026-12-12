@@ -40,6 +40,18 @@ internal sealed class CloudLinkConfiguration : IEntityTypeConfiguration<CloudLin
             .HasMaxLength(CloudLink.MaxConsentVersionLength)
             .HasColumnType("TEXT(16)");
 
+        builder.Property(x => x.ScreenSnapshotConsentAtUtc)
+            .HasConversion<NullableUtcDateTimeConverter>()
+            .HasColumnType("TEXT(28)");
+
+        builder.Property(x => x.WebcamSnapshotConsentAtUtc)
+            .HasConversion<NullableUtcDateTimeConverter>()
+            .HasColumnType("TEXT(28)");
+
+        builder.Property(x => x.SnapshotConsentVersion)
+            .HasMaxLength(CloudLink.MaxConsentVersionLength)
+            .HasColumnType("TEXT(16)");
+
         builder.Property(x => x.CloudBaseUrl)
             .HasMaxLength(CloudLink.MaxBaseUrlLength)
             .HasColumnType("TEXT(512)");

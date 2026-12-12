@@ -610,8 +610,18 @@ namespace EduFocus.SqliteDataAccess.Migrations
                     b.Property<Guid?>("PairingSessionId")
                         .HasColumnType("TEXT(36)");
 
+                    b.Property<string>("ScreenSnapshotConsentAtUtc")
+                        .HasColumnType("TEXT(28)");
+
+                    b.Property<string>("SnapshotConsentVersion")
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT(16)");
+
                     b.Property<string>("UpdatedAtUtc")
                         .IsRequired()
+                        .HasColumnType("TEXT(28)");
+
+                    b.Property<string>("WebcamSnapshotConsentAtUtc")
                         .HasColumnType("TEXT(28)");
 
                     b.HasKey("Id");
@@ -677,6 +687,57 @@ namespace EduFocus.SqliteDataAccess.Migrations
                         .HasDatabaseName("IX_CloudOutbox_Due");
 
                     b.ToTable("CloudOutbox", (string)null);
+                });
+
+            modelBuilder.Entity("EduFocus.Domain.Entities.CloudTrustedDevice", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT(36)");
+
+                    b.Property<string>("ApprovedByParentAtUtc")
+                        .HasColumnType("TEXT(28)");
+
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("TEXT(36)");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT(128)");
+
+                    b.Property<string>("KeyFingerprintSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT(64)");
+
+                    b.Property<string>("PinnedAtUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT(28)");
+
+                    b.Property<string>("Platform")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT(32)");
+
+                    b.Property<string>("RevokedAtUtc")
+                        .HasColumnType("TEXT(28)");
+
+                    b.Property<string>("SnapshotPublicKeyBase64")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT(64)");
+
+                    b.Property<string>("UpdatedAtUtc")
+                        .IsRequired()
+                        .HasColumnType("TEXT(28)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DeviceId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_CloudTrustedDevices_DeviceId");
+
+                    b.ToTable("CloudTrustedDevices", (string)null);
                 });
 
             modelBuilder.Entity("EduFocus.Domain.Entities.LicenseLease", b =>
