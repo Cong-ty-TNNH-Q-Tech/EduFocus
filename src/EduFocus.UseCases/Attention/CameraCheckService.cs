@@ -266,9 +266,11 @@ public sealed class CameraCheckService : ICameraCheckUseCase
                             }
                             else if (analysis.Face.LandmarksAvailable)
                             {
-                                // Stage-1 head-pose fallback centering when 478-point iris model is absent
-                                var approxX = Math.Clamp(-(analysis.Face.SignedHeadYawRatio ?? 0.0) / 1.35, -0.35, 0.35);
-                                var approxY = Math.Clamp(-(analysis.Face.SignedHeadPitchRatio ?? 0.0) / 1.25, -0.35, 0.35);
+                                // Stage-1 head-pose fallback centering when 478-point iris model is absent:
+                                // positive SignedHeadYawRatio requires a positive GazeCalibrationOffsetX so
+                                // signedYaw + weight * (0 - offsetX) == 0 instead of doubling the off-center angle.
+                                var approxX = Math.Clamp((analysis.Face.SignedHeadYawRatio ?? 0.0) / 1.35, -0.35, 0.35);
+                                var approxY = Math.Clamp((analysis.Face.SignedHeadPitchRatio ?? 0.0) / 1.25, -0.35, 0.35);
                                 samples.Add((approxX, approxY, true));
                             }
                         }

@@ -161,15 +161,27 @@ public static class AttentionClassifier
         FaceObservation observation,
         AttentionThresholds thresholds)
     {
-        var pitchAllowed = observation.HeadPitchRatio <= thresholds.PitchRatio
+        var effectiveSignedPitch = observation.SignedHeadPitchRatio.HasValue
+            ? observation.SignedHeadPitchRatio.Value - (thresholds.GazeVerticalWeight * thresholds.GazeCalibrationOffsetY)
+            : (double?)null;
+
+        var effectiveYaw = observation.SignedHeadYawRatio.HasValue
+            ? Math.Abs(observation.SignedHeadYawRatio.Value - (thresholds.GazeHorizontalWeight * thresholds.GazeCalibrationOffsetX))
+            : observation.HeadYawRatio;
+
+        var effectivePitch = effectiveSignedPitch.HasValue
+            ? Math.Abs(effectiveSignedPitch.Value)
+            : observation.HeadPitchRatio;
+
+        var pitchAllowed = effectivePitch <= thresholds.PitchRatio
             || (thresholds.AllowNoteTakingDownGaze
-                && (observation.SignedHeadPitchRatio is null or >= 0)
-                && observation.HeadPitchRatio <= thresholds.GazeDownPhoneThreshold + 0.15);
+                && (effectiveSignedPitch is null or >= 0)
+                && effectivePitch <= thresholds.GazeDownPhoneThreshold + 0.15);
 
         var frontal = observation.LandmarksAvailable
-            ? observation.HeadYawRatio <= thresholds.YawRatio && pitchAllowed
-            : observation.HeadYawRatio <= thresholds.NoLandmarkYawRatio &&
-              observation.HeadPitchRatio <= thresholds.NoLandmarkPitchRatio;
+            ? effectiveYaw <= thresholds.YawRatio && pitchAllowed
+            : effectiveYaw <= thresholds.NoLandmarkYawRatio &&
+              effectivePitch <= thresholds.NoLandmarkPitchRatio;
 
         return frontal
             ? new AttentionClassification(RawAttentionState.Focused, observation.Confidence, AttentionReasons.Frontal)

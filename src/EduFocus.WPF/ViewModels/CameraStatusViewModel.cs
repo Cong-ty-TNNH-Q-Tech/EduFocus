@@ -37,6 +37,7 @@ public sealed partial class CameraStatusViewModel : ObservableObject, IDisposabl
     private readonly IAuditLogRepository? _auditLogs;
     private readonly ICorrelationContext? _correlation;
     private readonly IAttentionPipelineUseCase? _pipeline;
+    private readonly IAttentionMonitorUseCase? _attentionMonitor;
     private int _previewGeneration;
     private CancellationTokenSource? _checkCts;
     private DateTimeOffset? _lastFatiguePromptAtUtc;
@@ -67,7 +68,8 @@ public sealed partial class CameraStatusViewModel : ObservableObject, IDisposabl
         IParentAuthorizer? authorizer = null,
         IAuditLogRepository? auditLogs = null,
         ICorrelationContext? correlation = null,
-        IAttentionPipelineUseCase? pipeline = null)
+        IAttentionPipelineUseCase? pipeline = null,
+        IAttentionMonitorUseCase? attentionMonitor = null)
     {
         _camera = camera ?? throw new ArgumentNullException(nameof(camera));
         _checkFactory = checkFactory ?? throw new ArgumentNullException(nameof(checkFactory));
@@ -79,6 +81,7 @@ public sealed partial class CameraStatusViewModel : ObservableObject, IDisposabl
         _auditLogs = auditLogs;
         _correlation = correlation;
         _pipeline = pipeline;
+        _attentionMonitor = attentionMonitor;
 
         _camera.StateChanged += OnCameraStateChanged;
         if (_pipeline is not null)
@@ -484,6 +487,11 @@ public sealed partial class CameraStatusViewModel : ObservableObject, IDisposabl
 
         await _settings.UpdateAsync(settings);
 
+        if (_attentionMonitor is not null)
+        {
+            await _attentionMonitor.RefreshSettingsAsync();
+        }
+
         if (_auditLogs is not null)
         {
             try
@@ -528,6 +536,11 @@ public sealed partial class CameraStatusViewModel : ObservableObject, IDisposabl
 
         settings.SetCameraDevice(deviceId, now);
         await _settings.UpdateAsync(settings);
+
+        if (_attentionMonitor is not null)
+        {
+            await _attentionMonitor.RefreshSettingsAsync();
+        }
 
         if (_auditLogs is not null)
         {
