@@ -39,12 +39,13 @@ Học sinh mở máy tính để học online nhưng rất dễ bị cuốn vào
 | 📋 **Blocklist linh hoạt** | Thêm domain/app tùy chỉnh, allowlist tạm thời cho bài tập được phép |
 | 🕒 **Lịch bảo vệ** | Tự bật/tắt bảo vệ theo khung giờ học trong tuần |
 | 📊 **Theo dõi phiên học** | Ghi nhận thời gian học, ứng dụng/domain đang dùng (best-effort), số lần bị chặn quan sát được |
-| 👁️ **Ước lượng tập trung** | Dùng webcam để nhận biết có mặt, nhìn màn hình, rời màn hình hoặc buồn ngủ |
-| 🖥️ **Nhận diện lớp online** | Theo dõi riêng Google Meet, Microsoft Teams, Zoom |
-| 🔒 **Local-first** | Mặc định không cloud, không tài khoản, dữ liệu chỉ nằm trên máy; cloud relay là tùy chọn (Phase 8) |
+| 👁️ **Ước lượng Ánh mắt & Ngáp (RAM)** | Pipeline AI 2 tầng (`YuNet` + `FaceMesh/Iris 478 điểm`) chạy trên RAM nhận biết hướng nhìn mống mắt, tỷ lệ mỏi mắt (EAR/PERCLOS) và ngáp (MAR), kèm hiệu chuẩn 3 giây và chế độ cúi viết bài |
+| 🖥️ **Nhận diện lớp online** | Theo dõi riêng Google Meet, Microsoft Teams, Zoom (tự nhường webcam cho lớp học trực tuyến) |
+| 🔒 **Local-first** | Mặc định không cloud, không tài khoản, chặn Web/Chatbot AI & Lịch học cục bộ miễn phí vĩnh viễn; cloud relay là tùy chọn |
 | 🛡️ **Chống tắt cơ bản** | Ẩn xuống tray, thoát cần PIN; Windows Service nền giữ bảo vệ khi UI đóng, tự khởi động lại sau crash/reboot (SCM restart khoảng 60 giây) |
-| 📈 **Báo cáo phụ huynh** | Dashboard ngày/tuần, timeline, mất tập trung, blocked attempts, xuất CSV |
-| 📱 **Ứng dụng phụ huynh** | App Android nhận thông báo đẩy khi con xao nhãng kéo dài, vắng mặt, bảo vệ bị tắt hoặc truy cập web bị chặn; xem báo cáo tóm tắt và **bật/tắt bảo vệ từ xa** (yêu cầu sinh trắc học/khóa màn hình khi tắt; Phase 8, tùy chọn) |
+| 📈 **Báo cáo phụ huynh** | Dashboard ngày/tuần, timeline, chỉ số lệch ánh mắt/ngáp/mỏi mắt, blocked attempts, xuất CSV |
+| 📱 **Ứng dụng phụ huynh & Xem nhanh E2EE** | App Android nhận thông báo đẩy WSS, bật/tắt bảo vệ từ xa và **Xem nhanh màn hình/webcam mã hóa đầu-cuối Zero-Knowledge E2EE** (`X25519 + AES-256-GCM`, tự hủy `Burn-on-Read`, cửa sổ `FLAG_SECURE` 120s, luôn hiện Toast minh bạch cho học sinh) |
+| 🏫 **Gói Cá nhân & Tập thể Nhà trường** | Hỗ trợ mua Gói Gia đình qua VietQR/PayOS hoặc nhập Mã Tập thể Nhà trường (`EDU-SCH-...`) với chứng chỉ ngoại tuyến `Ed25519` và ranh giới bảo mật cách ly tuyệt đối dữ liệu gia đình khỏi nhà trường |
 | ☁️ **Cloud tùy chọn** | Mặc định tắt; chỉ bật khi phụ huynh ghép nối điện thoại. Tám loại sự kiện tổng hợp có thể rời máy; tên app/website gửi mặc định sau khi ghép nối và có thể tắt riêng, có thể ngắt/xóa bất kỳ lúc nào |
 
 ---
@@ -73,8 +74,8 @@ EduFocus được thiết kế để **không trở thành phần mềm do thám
   trong 72 giờ làm việc, hoàn tất trong 30 ngày) và ứng phó sự cố.
 - [Third-party notices](./THIRD-PARTY-NOTICES.md) — danh mục giấy phép của mọi thư viện được
   phân phối trong MSI/ZIP/app mobile.
-- [Cloud relay (Phase 8)](./docs/cloud-backend.md) và [ADR-20](./docs/adr/ADR-20-optional-cloud-relay.md)
-  — kiến trúc, API, dữ liệu gửi đi, retention và cách tự host.
+- [Cloud relay (Phase 8 & 9)](./docs/cloud-backend.md), [Đặc tả Phase 9](./docs/phase9-capability-and-roadmap.md) và [ADR-20](./docs/adr/ADR-20-optional-cloud-relay.md)
+  — kiến trúc, API, mã hóa E2EE, cấp phép B2C/B2B, retention và cách tự host.
 
 **Xóa dữ liệu:** Parent Mode → "Dữ liệu & quyền riêng tư" → xóa toàn bộ dữ liệu quan sát bằng
 PIN; khi gỡ cài đặt có thể chọn xóa `%ProgramData%\EduFocus` (DB, backup và `edufocus.key`). Chi tiết

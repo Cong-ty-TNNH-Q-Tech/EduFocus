@@ -75,7 +75,7 @@ public sealed class CloudLinkServiceTests
         var link = harness.Links.Stored!;
         link.IsEnabled.Should().BeTrue();
         link.HasConsent.Should().BeTrue();
-        link.ConsentVersion.Should().Be("2.4").And.Be(PrivacyNoticeVersion.Current);
+        link.ConsentVersion.Should().Be("3.0").And.Be(PrivacyNoticeVersion.Current);
         link.DesktopToken.Should().Be(FakeCloudSyncPort.DesktopToken);
         link.HasActivePairing(CloudLinkHarness.Start.UtcDateTime).Should().BeTrue();
 
@@ -84,7 +84,7 @@ public sealed class CloudLinkServiceTests
                 [AuditEventType.CloudConsentRecorded, AuditEventType.CloudPairingCodeCreated]);
         harness.Audits.Entries
             .Single(entry => entry.EventType == AuditEventType.CloudConsentRecorded)
-            .MetadataJson.Should().Contain("\"version\":\"2.4\"");
+            .MetadataJson.Should().Contain("\"version\":\"3.0\"");
 
         var auditText = string.Join(
             "\n",
@@ -153,14 +153,14 @@ public sealed class CloudLinkServiceTests
         snapshot.ToString().Should().NotContain(FakeCloudSyncPort.DesktopToken);
         snapshot.HasActivitySharingConsent.Should().BeTrue();
         snapshot.ActivitySharingConsentAtUtc.Should().Be(new DateTime(2026, 11, 17, 9, 0, 20, DateTimeKind.Utc));
-        snapshot.ConsentVersion.Should().Be("2.4");
-        snapshot.ActivitySharingConsentVersion.Should().Be("2.4");
+        snapshot.ConsentVersion.Should().Be("3.0");
+        snapshot.ActivitySharingConsentVersion.Should().Be("3.0");
 
         harness.Audits.Entries.Should().Contain(
             entry => entry.EventType == AuditEventType.CloudLinkEnabled
                 && entry.MetadataJson != null
-                && entry.MetadataJson.Contains("\"consentVersion\":\"2.4\"")
-                && entry.MetadataJson.Contains("\"activitySharingConsentVersion\":\"2.4\""));
+                && entry.MetadataJson.Contains("\"consentVersion\":\"3.0\"")
+                && entry.MetadataJson.Contains("\"activitySharingConsentVersion\":\"3.0\""));
 
         var link = harness.Links.Stored!;
         link.DesktopToken.Should().Be(FakeCloudSyncPort.DesktopToken);
@@ -273,11 +273,11 @@ public sealed class CloudLinkServiceTests
 
         harness.Links.Stored!.HasActivitySharingConsent.Should().BeTrue();
         harness.Links.Stored.ActivitySharingConsentAtUtc.Should().Be(harness.Clock.GetUtcNow().UtcDateTime);
-        harness.Links.Stored.ActivitySharingConsentVersion.Should().Be("2.4");
+        harness.Links.Stored.ActivitySharingConsentVersion.Should().Be("3.0");
         harness.Audits.Entries.Should().Contain(entry =>
             entry.EventType == AuditEventType.CloudActivitySharingChanged
             && entry.MetadataJson != null
-            && entry.MetadataJson.Contains("\"version\":\"2.4\"")
+            && entry.MetadataJson.Contains("\"version\":\"3.0\"")
             && entry.MetadataJson.Contains("\"enabled\":true"));
     }
 

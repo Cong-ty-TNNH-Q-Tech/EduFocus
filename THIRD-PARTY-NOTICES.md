@@ -1,6 +1,6 @@
 # Thông báo bên thứ ba — EduFocus
 
-Phiên bản 1.2 · Ngày hiệu lực: 2026-12-11 · Áp dụng cho EduFocus 2.6.x–2.7.x (Desktop, Cloud Relay & Android)
+Phiên bản 1.3 · Ngày hiệu lực: 2026-12-12 · Áp dụng cho EduFocus 2.6.x–2.7.x (Desktop, Cloud Relay & Android — Phase 9)
 
 EduFocus được phân phối dưới giấy phép MIT (xem [`LICENSE`](./LICENSE)). Bản phát hành
 self-contained có kèm các thành phần bên thứ ba dưới đây. Tài liệu này liệt kê từng thành phần,
@@ -97,7 +97,7 @@ chính xác được rà soát lại tại mỗi bản phát hành và cập nh�
 | --- | --- | --- | --- |
 | Microsoft.Maui.Controls | App Android — UI | MIT | .NET Foundation and Contributors |
 | CommunityToolkit.Maui | App Android — UI/behaviors | MIT | .NET Foundation and Contributors |
-| Xamarin.AndroidX.Biometric | App Android — xác thực sinh trắc học/khóa màn hình cục bộ khi tắt bảo vệ từ xa (`1.1.0.30`) | Apache-2.0 | Microsoft / Android Open Source Project |
+| Xamarin.AndroidX.Biometric | App Android — xác thực sinh trắc học/khóa màn hình cục bộ khi tắt bảo vệ từ xa hoặc yêu cầu Xem nhanh E2EE (`1.1.0.30`) | Apache-2.0 | Microsoft / Android Open Source Project |
 | Microsoft.Extensions.Http | Desktop & Mobile — HTTP client cloud | MIT | .NET Foundation and Contributors |
 | Lib.Net.Http.WebPush | Backend — mã hóa và gửi Web Push | MIT | Tomasz Pęczek |
 | org.unifiedpush.android:connector | App Android — UnifiedPush | Apache-2.0 | UnifiedPush contributors |
@@ -127,7 +127,13 @@ trung cục bộ trong RAM:
 | Tệp | Giấy phép | Bản quyền | Nguồn |
 | --- | --- | --- | --- |
 | `face_detection_yunet_2023mar.onnx` | MIT | Copyright (c) 2020 Shiqi Yu | OpenCV Zoo — <https://github.com/opencv/opencv_zoo> |
+| `face_landmark_478.onnx` (MediaPipe Face Mesh / Attention Mesh 478 landmarks + iris, tùy chọn tầng 2) | Apache-2.0 | Copyright 2019–2023 The MediaPipe Authors (Google LLC) | MediaPipe — <https://github.com/google-ai-edge/mediapipe> |
 | `haarcascade_frontalface_default.xml`, `haarcascade_eye_tree_eyeglasses.xml` | Apache-2.0 (dữ liệu OpenCV) | OpenCV team | <https://github.com/opencv/opencv/tree/4.x/data/haarcascades> |
+
+**Mật mã học Phase 9 (`Ed25519` & `X25519 + HKDF-SHA256 + AES-256-GCM`):** chữ ký chứng chỉ bản quyền ngoại tuyến
+`Ed25519` (RFC 8032) và trao đổi khóa `X25519` (RFC 7748) được cài đặt thuần C# trong `EduFocus.Cloud.Contracts` kết hợp
+với `System.Security.Cryptography` (`AesGcm`, `HKDF`, `SHA256`, `HMACSHA256`) của Microsoft .NET Runtime (MIT) và
+`AndroidKeyStore` của hệ điều hành Android — không phụ thuộc thư viện mật mã bên thứ ba có giấy phép hạn chế.
 
 ## 2. Gói chỉ dùng khi build và kiểm thử (không phân phối)
 

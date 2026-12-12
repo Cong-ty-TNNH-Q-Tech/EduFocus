@@ -1,18 +1,17 @@
 # Thông báo quyền riêng tư — EduFocus
 
-Phiên bản 2.4 · Ngày hiệu lực: 2026-12-11 · Áp dụng cho bản EduFocus phát hành sau 2.6.3
+Phiên bản 3.0 · Ngày hiệu lực: 2026-12-12 · Áp dụng cho bản EduFocus phát hành từ 2.7.0 (Phase 9)
 
 EduFocus là ứng dụng học tập chạy trên máy tính Windows, do phụ huynh thiết lập và quản lý.
 Thông báo này giải thích EduFocus xử lý dữ liệu gì, vì sao, lưu ở đâu, lưu bao lâu, ai có thể
 truy cập và phụ huynh/học sinh có những quyền gì. Thông báo được hiển thị trước khi bật giám sát
 trong lần thiết lập đầu tiên và luôn mở lại được từ Parent Mode.
 
-Từ phiên bản 2.1.0, EduFocus có thêm **cloud relay tùy chọn** để gửi thông báo đẩy, xem báo cáo tóm
-tắt và (từ bản phát hành sau 2.6.3) bật/tắt bảo vệ từ xa từ điện thoại phụ huynh. Cloud **mặc định tắt**;
-nếu phụ huynh không ghép nối điện thoại, ứng dụng hoạt động hoàn toàn cục bộ như bản 2.0.0. Khi bật,
-tám loại sự kiện tổng hợp có thể rời khỏi máy (mục 6.1). Từ bản phát hành sau 2.6.0, hai loại trong đó
-(cảnh báo hoạt động và báo cáo hoạt động phiên) được gửi mặc định sau khi ghép nối; phụ huynh có thể
-tắt **Chia sẻ hoạt động theo phiên** bất kỳ lúc nào.
+Từ phiên bản 2.1.0–2.7.0, EduFocus cung cấp **cloud relay tùy chọn** để gửi thông báo đẩy, xem báo cáo
+tổng hợp (gồm chỉ số ước lượng tập trung ánh mắt và ngáp từ Phase 9), bật/tắt bảo vệ từ xa, **xem nhanh
+màn hình/webcam theo yêu cầu có mã hóa đầu-cuối tự hủy (mặc định tắt)** và quản lý gói bản quyền **Gia đình
+Cá nhân (B2C)** hoặc **Mã Tập thể Nhà trường (B2B)**. Cloud **mặc định tắt**; nếu phụ huynh không ghép nối điện
+thoại, toàn bộ tính năng chặn web/chatbot AI và lịch bảo vệ cục bộ vẫn hoạt động hoàn toàn miễn phí trên máy tính.
 
 ## 1. Tóm tắt
 
@@ -20,9 +19,20 @@ tắt **Chia sẻ hoạt động theo phiên** bất kỳ lúc nào.
   ngoài. Phụ huynh có thể **tự bật** cloud relay để nhận thông báo và điều khiển bật/tắt bảo vệ trên điện
   thoại; khi bật, tám loại sự kiện tổng hợp có thể được gửi tới backend (mục 6.1). Tên ứng dụng/website
   được gửi mặc định sau khi ghép nối; phụ huynh có thể tắt riêng **Chia sẻ hoạt động theo phiên**.
-- **Không lưu ảnh, video, âm thanh hoặc khung hình webcam.** Khung hình camera chỉ tồn tại trong
-  bộ nhớ trong thời gian ngắn để ước lượng trạng thái tập trung rồi bị xóa.
-- **Không nhận diện danh tính, không phân tích cảm xúc, không tạo dữ liệu sinh trắc học.**
+- **Không lưu ảnh, video, âm thanh hoặc khung hình webcam trong quá trình giám sát thường xuyên.** Khung hình
+  camera dùng để phân tích tư thế, hướng nhìn mống mắt (Iris Gaze), độ mở mắt (EAR/PERCLOS) và ngáp (MAR)
+  chỉ tồn tại vài mili-giây trong RAM rồi bị ghi đè/xóa ngay; cơ sở dữ liệu chỉ lưu chỉ số vô hướng tổng hợp.
+- **Xem nhanh màn hình/webcam từ xa (tùy chọn, mặc định tắt):** chỉ hoạt động khi phụ huynh nhập mã PIN
+  trên máy tính để bật riêng từng quyền (*Màn hình* / *Webcam*), gia đình có gói bản quyền hợp lệ, máy tính
+  **đang bật Bảo vệ học tập**, và phụ huynh xác thực sinh trắc học trên điện thoại mỗi lần chụp. Ảnh chụp chỉ xử
+  lý trong RAM, mã hóa đầu-cuối **Zero-Knowledge E2EE (`X25519 + HKDF-SHA256 + AES-256-GCM`)** nên máy chủ
+  Cloud không thể đọc, tự hủy ngay sau **1 lần tải (`Burn-on-Read`, tối đa 5 phút)**, hiển thị trong cửa sổ
+  `FLAG_SECURE` tự xóa RAM sau **120 giây** (không có nút lưu/chia sẻ) và **luôn hiện thông báo minh bạch cho học sinh**.
+- **Ranh giới tuyệt đối với Nhà trường (gói B2B):** khi phụ huynh kích hoạt bằng Mã Tập thể Nhà trường
+  (`EDU-SCH-XXXX-XXXX`), nhà trường chỉ biết số lượng ghế/mã đã kích hoạt theo lớp và thời hạn hợp đồng;
+  nhà trường **tuyệt đối không có quyền hay khóa mật mã** để xem báo cáo học tập, tên ứng dụng/website hay ảnh
+  xem nhanh tại nhà của học sinh.
+- **Không nhận diện danh tính, không phân tích cảm xúc, không tạo hay lưu vector sinh trắc học khuôn mặt.**
 - **Không telemetry, không quảng cáo, không bán dữ liệu.** Khi cloud bật, thông báo đẩy mặc định đi
   trực tiếp từ backend tới ứng dụng phụ huynh qua kết nối **WebSocket bảo mật (`WSS /v1/push/stream`)**
   không qua bên thứ ba; chỉ khi dùng kênh dự phòng **UnifiedPush/Web Push** (ví dụ ntfy), distributor đã
@@ -67,9 +77,11 @@ tại khi phụ huynh chủ động bật:
   học/xao nhãng/trung tính/không rõ, trạng thái foreground, cờ lớp trực tuyến và số giây idle.
   Tiêu đề cửa sổ có thể chứa tên tài liệu; dữ liệu này chỉ dùng để phân loại hoạt động, không xuất
   ra báo cáo, CSV hay file log.
-- **Sự kiện tập trung:** trạng thái (Focused/Distracted/Absent/Drowsy/CameraUnavailable), thời
-  điểm bắt đầu/kết thúc, thời lượng, độ tin cậy, tên ứng dụng/tên miền nếu có và ghi chú đã làm
-  sạch. **Không có khung hình, ảnh, landmark hay embedding khuôn mặt.**
+- **Sự kiện tập trung & chỉ số mệt mỏi (Phase 9):** trạng thái (`Focused`/`Distracted`/`Absent`/`Drowsy`/`CameraUnavailable`),
+  mã lý do (`gaze_off_screen`, `drowsy_eyes`, `frequent_yawning`), chỉ số vô hướng đã tổng hợp (`MeanEar`,
+  `PeakMar`, `GazeOffsetRatio`, số lần ngáp `YawnCount`, số giây lệch ánh mắt `GazeDistractedSeconds`, số giây
+  buồn ngủ `DrowsySeconds`), thời điểm bắt đầu/kết thúc, thời lượng và độ tin cậy. **Tuyệt đối không lưu khung hình,
+  ảnh, mảng 478 tọa độ landmark hay embedding khuôn mặt.**
 - **Lần truy cập bị chặn:** loại mục tiêu, tên miền/tên tiến trình đã làm sạch, thời điểm và
   cách quan sát (trang chặn hoặc theo dõi tiến trình). Không lưu nội dung
   trang, tin nhắn hay User-Agent.
@@ -108,16 +120,36 @@ tại khi phụ huynh chủ động bật:
   query/fragment, tiêu đề cửa sổ, nội dung trang, tên tiến trình, mẫu hoạt động thô, dữ liệu camera,
   PIN, mã khôi phục hay ghi chú phụ huynh.
 
+- **Dữ liệu bản quyền & gói thuê bao (Phase 9, tùy chọn khi bật cloud):** trạng thái gói của gia đình
+  (`trial_family`, `b2c_family_monthly`, `b2c_family_yearly`, `b2b_school_standard`), mã đơn thanh toán
+  VietQR/PayOS hoặc mã giao dịch Google Play (máy chủ **không lưu** số thẻ ngân hàng hay thông tin tài khoản
+  thanh toán của phụ huynh), bản ghi phân bổ ghế trường học (`SchoolSeatAllocations` chỉ gắn với nhãn lớp học
+  như `11B5` khi nhập mã `EDU-SCH-...`) và chứng chỉ bản quyền ngoại tuyến ký số `Ed25519` lưu trong bảng
+  `LicenseLeases` đã mã hóa SQLCipher trên máy tính (hạn chứng chỉ 7 ngày + 72 giờ ân hạn ngoại tuyến).
+- **Gói tin Xem nhanh E2EE tạm thời (chỉ khi phụ huynh chủ động bật bằng PIN và yêu cầu chụp):** khóa công khai
+  `X25519` (32 byte) kèm dấu vân tay `SHA-256` của điện thoại phụ huynh đã ghép nối (`DeviceSnapshotKeys` trên
+  cloud và `CloudTrustedDevices` ghim cục bộ trên máy tính để chống tấn công xen giữa MITM), cùng gói bản mã
+  `EncryptedSnapshots` (`<= 512 KB`) tồn tại tối đa **5 phút** trên máy chủ và bị **xóa nguyên tử ngay ở lần tải đầu tiên
+  (`Burn-on-Read`)**. Máy chủ Cloud không có khóa bí mật `X25519` của điện thoại nên hoàn toàn mù nội dung ảnh.
+
 EduFocus **không** thu thập: vị trí, danh bạ, lịch, email, nội dung clipboard, nội dung trang web,
-lịch sử duyệt web đầy đủ, âm thanh micro, dữ liệu sinh trắc học, hay thông tin nhận dạng khuôn mặt.
+lịch sử duyệt web đầy đủ, âm thanh micro, dữ liệu sinh trắc học định danh, thông tin thẻ thanh toán hay nhận dạng khuôn mặt.
 
-## 4. Camera và ước lượng tập trung
+## 4. Camera, ước lượng Ánh mắt / Ngáp và Xem nhanh E2EE
 
-- Camera chỉ được mở khi phụ huynh bật giám sát và phiên học đang hoạt động.
-- Mỗi khung hình được xử lý trong RAM để phát hiện khuôn mặt và ước lượng trạng thái; khung hình
-  bị hủy ngay sau khi xử lý, **trước khi** bất kỳ sự kiện nào được ghi.
-- Không ghi ảnh/video/âm thanh, không lưu landmark thô, không tạo embedding, không gửi dữ liệu
-  camera qua mạng. Kể cả khi cloud bật, chỉ cảnh báo tổng hợp `distracted`/`absent` kèm thời lượng
+- Camera chỉ được mở khi phụ huynh bật giám sát và phiên học đang hoạt động (hoặc mở tích tắc 1 khung hình
+  khi thực thi lệnh Xem nhanh có đồng thuận trong giờ bảo vệ; nếu Zoom/Google Meet/Teams đang dùng webcam,
+  EduFocus nhường hoàn toàn và báo `camera_busy_online_class` để không làm gián đoạn lớp học).
+- Trong pipeline tập trung 2 tầng (`YuNet` + `FaceMesh/Iris 478 điểm` ở tốc độ tiết kiệm 1.5–2 FPS), mỗi khung hình
+  được xử lý hoàn toàn trong RAM để tính tỷ lệ độ mở mắt (`EAR`/`PERCLOS-60s`), tỷ lệ mở miệng khi ngáp (`MAR`)
+  và độ lệch hướng nhìn mống mắt (`Iris Gaze` có bù góc ghi chép vở nếu bật). Khung hình và mảng điểm trung gian
+  bị giải phóng ngay trong RAM **trước khi** sự kiện được ghi.
+- **Xem nhanh từ xa có mã hóa đầu-cuối (`capture_snapshot`):** mặc định **tắt**. Chỉ khi thỏa mãn đồng thời 4 cổng
+  kiểm soát trên máy tính (`Bảo vệ đang BẬT` + `Bản quyền có quyền live_snapshot` + `Phụ huynh đã bật công tắc PIN cho Màn hình/Webcam`
+  + `Khóa X25519 của điện thoại khớp khóa đã ghim cục bộ`), máy tính mới chụp ảnh độ phân giải thu gọn trong RAM,
+  mã hóa đầu-cuối bằng khóa tạm thời `X25519` (Forward Secrecy) + `AES-256-GCM`, ghi đè `0` lên bộ đệm JPEG gốc
+  (`ZeroMemory`), tải bản mã lên Cloud (tự hủy `Burn-on-Read` hoặc sau 5 phút) và **hiển thị ngay banner + thông báo
+  tray minh bạch cho học sinh** kèm nhật ký truy cập trong ngày.
   được gửi, không có khung hình hay dữ liệu attention thô.
 - Kết quả chỉ là ước lượng (Focused/Distracted/Absent/Drowsy/CameraUnavailable) kèm độ tin cậy và
   có thể sai. EduFocus không phải thiết bị y tế, không phải eye tracker và không dùng để chống
@@ -255,12 +287,13 @@ pháp bảo vệ nằm trong [dpia.md](./dpia.md).
 - Bản sao `hosts`: chỉ giữ trong thời gian cần khôi phục và bị xóa sau khi khôi phục/self-heal.
 - Bản xuất CSV: giữ cho tới khi phụ huynh tự xóa; EduFocus không tự xóa tệp bên ngoài DB.
 - Dữ liệu của phiên đang hoạt động không bị retention xóa.
-- **Dữ liệu cloud (khi bật):** pairing session **24 giờ**; sync event thô để chống trùng **7 ngày**;
-  log thông báo **30 ngày**; lệnh điều khiển bảo vệ từ xa (`Commands` trên cloud và `CloudExecutedCommands`
-  chống trùng trên máy tính) **30 ngày**; báo cáo hoạt động phiên **30 ngày**; tóm tắt ngày **180 ngày**;
-  trạng thái bảo vệ mới nhất của thiết bị giữ theo vòng đời liên kết thiết bị; audit
-  cloud **365 ngày**. Xóa gia đình trên app mobile xóa ngay toàn bộ dữ liệu cloud, không chờ hết
-  hạn; từng báo cáo hoạt động phiên cũng có thể xóa riêng trên app.
+- **Dữ liệu cloud (khi bật):** gói bản mã Xem nhanh E2EE (`EncryptedSnapshots`) tối đa **5 phút** và bị xóa
+  ngay lập tức sau **1 lần tải (`Burn-on-Read`)**; lệnh `capture_snapshot` hết hạn sau **60 giây**; pairing session
+  **24 giờ**; sync event thô để chống trùng **7 ngày**; log thông báo **30 ngày**; lệnh điều khiển từ xa (`Commands`
+  trên cloud và `CloudExecutedCommands` chống trùng trên máy tính) **30 ngày**; báo cáo hoạt động phiên **30 ngày**;
+  tóm tắt ngày **180 ngày**; trạng thái bảo vệ mới nhất và khóa công khai `X25519` của thiết bị giữ theo vòng đời liên kết
+  thiết bị; giao dịch thuê bao/phân bổ ghế và audit cloud **365 ngày**. Xóa gia đình trên app mobile (`XÓA`) xóa ngay toàn bộ
+  dữ liệu gia đình trên cloud (kể cả ngay trên màn hình Paywall khi gói đã hết hạn mà không bắt buộc thanh toán trước).
 
 Retention cục bộ chạy tự động mỗi ngày (khoảng 03:00 giờ địa phương) hoặc theo lịch của ứng dụng.
 Retention cloud chạy hằng ngày trên backend.
@@ -333,7 +366,11 @@ mặc định tắt; bản 2.3 (2026-12-07) chuyển chia sẻ hoạt động th
 nối và phụ huynh có thể tắt bất kỳ lúc nào; bản 2.4 (2026-12-11) bổ sung đồng bộ trạng thái bảo vệ
 (`protection_state`), điều khiển bật/tắt bảo vệ từ xa có TTL 5 phút (yêu cầu xác thực sinh trắc học/khóa
 màn hình cục bộ khi tắt, không gửi hay lưu PIN trên cloud) và mô tả rõ kênh thông báo đẩy trực tiếp WSS
-(`wss://<cloud>/v1/push/stream`) làm kênh chính bên cạnh dự phòng UnifiedPush/Web Push. Phụ huynh phải xác nhận lại thông báo trước khi bật
+(`wss://<cloud>/v1/push/stream`) làm kênh chính bên cạnh dự phòng UnifiedPush/Web Push; **bản 3.0 (2026-12-12)**
+bổ sung ước lượng hướng nhìn mống mắt (Iris Gaze) & ngáp (Yawn MAR) hoàn toàn trên RAM, tính năng Xem nhanh màn hình/webcam
+tùy chọn theo yêu cầu có mã hóa đầu-cuối Zero-Knowledge E2EE (`X25519 + AES-256-GCM`, tự hủy `Burn-on-Read` 5 phút,
+cửa sổ `FLAG_SECURE` tự xóa RAM 120 giây, thông báo minh bạch bắt buộc cho học sinh) và hệ thống bản quyền Gói Cá nhân (B2C)
+/ Tập thể Nhà trường (B2B) kèm cam kết cách ly dữ liệu nhà trường và quyền xóa dữ liệu miễn phí. Phụ huynh phải xác nhận lại thông báo trước khi bật
 cloud lần đầu. Bản đang áp dụng được cài kèm tại `docs/privacy-notice.md` trong thư mục cài đặt
 và trong ứng dụng tại mục "Thông báo quyền riêng tư".
 

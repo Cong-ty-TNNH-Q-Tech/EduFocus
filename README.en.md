@@ -39,9 +39,9 @@ Students open their computers for online classes but easily get pulled into AI c
 | 📋 **Flexible blocklist** | Add custom domains/apps, temporary allowlists for permitted homework |
 | 🕒 **Protection schedule** | Automatically enable/disable protection by weekly study hours |
 | 📊 **Study session tracking** | Records study time, active apps/domains (best-effort), and observed blocked attempts |
-| 👁️ **Attention estimate** | Uses the webcam to detect presence, screen-facing gaze, absence, or drowsiness |
-| 🖥️ **Online class detection** | Separate tracking for Google Meet, Microsoft Teams, and Zoom |
-| 🔒 **Local-first** | Cloud is off by default and no account is required; data stays on the device. An optional cloud relay (Phase 8) can send aggregate summaries and per-session app/website names to a paired parent phone (activity sharing is on by default after pairing and can be turned off) and let parents remotely enable/disable protection |
+| 👁️ **Iris Gaze & Yawn estimate (RAM)** | 2-stage local ONNX pipeline (`YuNet` + 478-point `FaceMesh/Iris`) in RAM detects off-screen gaze, EAR/PERCLOS eye fatigue, and yawning (MAR) with 3-second calibration and note-taking tolerance |
+| 🖥️ **Online class detection** | Separate tracking for Google Meet, Microsoft Teams, and Zoom (gracefully yields webcam to active online classes) |
+| 🔒 **Local-first** | Cloud is off by default and local web/AI blocking + schedules are free forever; optional Cloud Relay syncs aggregate reports, remote protection toggles, opt-in Zero-Knowledge E2EE live snapshots (`X25519 + AES-256-GCM` Burn-on-Read with mandatory student transparency banner), and B2C Family / B2B School (`EDU-SCH-...`) `Ed25519` offline leases |
 | 🛡️ **Basic tamper resistance** | Tray hiding, PIN-protected exit; a background Windows Service keeps protection active while the UI is closed and auto-restarts after crash/reboot (~60s via SCM) |
 | 📈 **Parent reports** | Daily/weekly dashboard, timeline, distractions, blocked attempts, CSV export |
 
@@ -76,6 +76,9 @@ EduFocus is designed **not to be spyware**:
   72 business hours, completed within 30 days) and incident response (Vietnamese).
 - [Third-party notices](./THIRD-PARTY-NOTICES.md) — license inventory for every library shipped in
   the MSI/ZIP.
+- [Phase 9 Architecture & Capability Spec](./docs/phase9-capability-and-roadmap.md) and
+  [Phase 9 E2E Checklist](./docs/phase9-e2e-checklist.md) — Iris Gaze/Yawn AI, Zero-Knowledge E2EE
+  Live Snapshots, and B2C/B2B School Licensing (Vietnamese).
 
 **Deleting data:** Parent Mode → "Dữ liệu & quyền riêng tư" → delete all observation data with the
 PIN; the uninstaller can also remove `%ProgramData%\EduFocus` (DB, backups and `edufocus.key`).

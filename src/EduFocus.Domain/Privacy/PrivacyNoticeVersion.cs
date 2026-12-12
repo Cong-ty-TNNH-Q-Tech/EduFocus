@@ -5,6 +5,6 @@ namespace EduFocus.Domain.Privacy;
 /// </summary>
 public static class PrivacyNoticeVersion
 {
-    public const string Current = "2.4";
+    public const string Current = "3.0";
     public const int MaxLength = 16;
 }

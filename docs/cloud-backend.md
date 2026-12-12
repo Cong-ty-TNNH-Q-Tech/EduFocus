@@ -1,10 +1,14 @@
-# Cloud relay (Phase 8) — kiến trúc, API và vận hành
+# Cloud relay (Phase 8 & Phase 9) — kiến trúc, API và vận hành
 
-> **Trạng thái:** Đã triển khai (Phase 8 + điều khiển bảo vệ từ xa).
-> **Ngày:** 2026-11-17 · **Cập nhật:** 2026-12-11 · **Áp dụng cho:** EduFocus 2.6.0 trở đi (cloud tùy chọn)
+> **Trạng thái:** Đã triển khai (Phase 8 + Phase 9: AI Ánh mắt/Ngáp, Xem nhanh E2EE Burn-on-Read & Bản quyền B2C/B2B Nhà trường).
+> **Ngày:** 2026-11-17 · **Cập nhật:** 2026-12-12 · **Áp dụng cho:** EduFocus 2.6.0–2.7.0 trở đi (cloud tùy chọn)
 > **Quyết định kiến trúc:** [ADR-20](./adr/ADR-20-optional-cloud-relay.md),
 > [ADR-21](./adr/ADR-21-session-activity-sharing.md),
-> [ADR-22](./adr/ADR-22-remote-protection-control.md)
+> [ADR-22](./adr/ADR-22-remote-protection-control.md),
+> [ADR-23](./adr/ADR-23-eye-gaze-and-yawn-attention.md),
+> [ADR-24](./adr/ADR-24-remote-live-snapshot-screen-webcam.md),
+> [ADR-25](./adr/ADR-25-subscription-licensing-b2c-b2b-school.md) ·
+> [Đặc tả Phase 9](./phase9-capability-and-roadmap.md)
 
 Cloud relay là thành phần **tùy chọn** giúp phụ huynh nhận thông báo đẩy, xem báo cáo tóm tắt và bật/tắt
 bảo vệ từ xa trên điện thoại. Khi phụ huynh không ghép nối điện thoại, EduFocus hoạt động hoàn toàn cục bộ như trước.
@@ -81,6 +85,7 @@ Mỗi sự kiện có `clientEventId` (UUID do desktop sinh) để ingest idempo
     "onlineClassSeconds": 3600, "monitoringEligibleSeconds": 7000,
     "monitoredSeconds": 6300, "focusedSeconds": 5400,
     "distractedSeconds": 600, "absentSeconds": 240, "drowsySeconds": 60,
+    "yawnCount": 3, "gazeDistractedSeconds": 180,
     "blockedAttempts": 12,
     "attentionPercent": 85.7, "coveragePercent": 90.0
   }
@@ -112,7 +117,7 @@ Mỗi sự kiện có `clientEventId` (UUID do desktop sinh) để ingest idempo
 
 - Chỉ sinh khi trạng thái kéo dài **≥ 5 phút**; sau đó **mỗi observation (~1 giây)** tạo một alert
   cho đến khi trạng thái đổi hoặc monitoring dừng.
-- `kind`: `distracted` | `absent`. Server từ chối `durationSeconds < 60`.
+- `kind`: `distracted` | `absent` | `drowsy` (kèm `reason` tùy chọn: `gaze_off_screen`, `drowsy_eyes`, `frequent_yawning`). Server từ chối `durationSeconds < 60` (hoặc theo ngưỡng cảnh báo mỏi mắt/ngáp hợp lệ).
 
 ### 3.3. `protection_off`
 

@@ -2,13 +2,13 @@
 
 | Trường | Giá trị |
 |---|---|
-| Phiên bản hồ sơ | 2.4 |
-| Ngày lập | 2026-11-17 · cập nhật 2026-12-11 |
-| Issue | [#44](https://github.com/Cong-ty-TNNH-Q-Tech/EduFocus/issues/44), cập nhật Phase 8 [#77](https://github.com/Cong-ty-TNNH-Q-Tech/EduFocus/issues/77), điều khiển bảo vệ từ xa [#146](https://github.com/Cong-ty-TNNH-Q-Tech/EduFocus/issues/146) / [#150](https://github.com/Cong-ty-TNNH-Q-Tech/EduFocus/issues/150) |
+| Phiên bản hồ sơ | 3.0 |
+| Ngày lập | 2026-11-17 · cập nhật 2026-12-12 |
+| Issue | [#44](https://github.com/Cong-ty-TNNH-Q-Tech/EduFocus/issues/44), Phase 8 [#77](https://github.com/Cong-ty-TNNH-Q-Tech/EduFocus/issues/77), điều khiển từ xa [#146](https://github.com/Cong-ty-TNNH-Q-Tech/EduFocus/issues/146)/[#150](https://github.com/Cong-ty-TNNH-Q-Tech/EduFocus/issues/150), Phase 9 [#179](https://github.com/Cong-ty-TNNH-Q-Tech/EduFocus/issues/179)–[#194](https://github.com/Cong-ty-TNNH-Q-Tech/EduFocus/issues/194) |
 | Người chịu trách nhiệm | Nguyễn Thành Trung — Product/Release owner |
 | Tư vấn pháp lý | Luật sư/DPO bên ngoài — **cần chỉ định và ký duyệt trước phát hành thương mại** |
-| Trạng thái | Hoàn chỉnh về kỹ thuật; sẵn sàng cho rà soát pháp lý (đã bổ sung cloud relay, chia sẻ hoạt động theo phiên và điều khiển bảo vệ từ xa) |
-| Tài liệu liên quan | [privacy-notice.md](./privacy-notice.md), [cloud-backend.md](./cloud-backend.md), [ADR-20](./adr/ADR-20-optional-cloud-relay.md), [ADR-21](./adr/ADR-21-session-activity-sharing.md), [ADR-22](./adr/ADR-22-remote-protection-control.md), [ba_document.md](./ba_document.md) §10.2, [database_schema.md](./database_schema.md) §14/§16/§18, [security-e2e-checklist.md](./security-e2e-checklist.md), [spikes/net10-ef10-dpia-evaluation.md](./spikes/net10-ef10-dpia-evaluation.md) |
+| Trạng thái | Hoàn chỉnh về kỹ thuật cho Phase 9 (AI Ánh mắt/Ngáp trên RAM, Xem nhanh E2EE Burn-on-Read & Bản quyền B2C/B2B Nhà trường); sẵn sàng cho rà soát pháp lý |
+| Tài liệu liên quan | [privacy-notice.md](./privacy-notice.md), [cloud-backend.md](./cloud-backend.md), [phase9-capability-and-roadmap.md](./phase9-capability-and-roadmap.md), [phase9-e2e-checklist.md](./phase9-e2e-checklist.md), [ADR-20](./adr/ADR-20-optional-cloud-relay.md), [ADR-21](./adr/ADR-21-session-activity-sharing.md), [ADR-22](./adr/ADR-22-remote-protection-control.md), [ADR-23](./adr/ADR-23-eye-gaze-and-yawn-attention.md), [ADR-24](./adr/ADR-24-remote-live-snapshot-screen-webcam.md), [ADR-25](./adr/ADR-25-subscription-licensing-b2c-b2b-school.md) |
 
 > Tài liệu này là đánh giá kỹ thuật phục vụ tuân thủ, **không phải tư vấn pháp lý** và không thay
 > thế hồ sơ nộp cơ quan có thẩm quyền. Trước khi phát hành thương mại, luật sư/DPO phải rà soát,
@@ -85,7 +85,7 @@ của phụ huynh, nhắc phụ huynh thông báo cho trẻ, không hỗ trợ g
 | Xác thực | hash PIN/recovery, salt, số lần sai, lockout | Phụ huynh | Chống truy cập trái phép | `ParentCredentials` | Theo vòng đời cài đặt | Tiến trình app | Không | Cao (bảo mật) |
 | Phiên học | start/end, heartbeat, counters, confidence, blocked count, note | App/service | Báo cáo thời gian học | `StudySessions` | 365 ngày (cấu hình) | Parent Mode | Không | Trung bình |
 | Mẫu hoạt động | app, process, window title đã làm sạch, domain/URL đã làm sạch, category, idle, online class | Hệ điều hành/UIA | Phân loại và báo cáo | `ActivitySamples` | 30 ngày (cấu hình) | Parent Mode/CSV | Không | **Cao** (title có thể chứa tên tài liệu) |
-| Sự kiện tập trung | state, start/end, confidence, app/domain, note | Camera + activity | Ước lượng tập trung | `AttentionEvents` | 90 ngày (cấu hình) | Parent Mode/CSV | Không | **Cao** (dữ liệu trẻ em) |
+| Sự kiện tập trung & chỉ số Ánh mắt/Ngáp (Phase 9) | state, `ReasonCode` (`gaze_off_screen`/`drowsy_eyes`/`frequent_yawning`), chỉ số vô hướng `MeanEar`, `PeakMar`, `GazeOffsetRatio`, `YawnCount`, `GazeDistractedSeconds`, `DrowsySeconds`, confidence | Camera ONNX 2 tầng trong RAM + activity | Ước lượng tập trung & nhắc nghỉ mỏi mắt | `AttentionEvents`, `StudySessions` | 90/365 ngày (cấu hình) | Parent Mode/CSV/Báo cáo tổng hợp | Tổng hợp ngày/phiên qua Cloud nếu bật; không lưu frame/landmark | **Cao** (dữ liệu trẻ em) |
 | Lần truy cập bị chặn | target type/value, domain/URL đã làm sạch, process, window title, observed via | Block page/watcher/browser extension | Minh bạch nỗ lực truy cập | `BlockedAttempts` | 90 ngày (cấu hình) | Parent Mode | Không | **Cao** |
 | URL điều hướng (tạm thời) | URL đã bỏ query/fragment/credentials, tối đa 2048 ký tự | Browser extension | So khớp rule chặn cục bộ | RAM trình duyệt; chỉ URL khớp rule mới đi qua native messaging tới app | Không lưu ở extension | Không | Không | **Cao** khi khớp rule |
 | Audit | actor, event type, description, correlation id | App/service | Truy vết thay đổi nhạy cảm | `AuditLogs` | 365 ngày | Hỗ trợ/điều tra | Không | Trung bình |
@@ -101,7 +101,9 @@ của phụ huynh, nhắc phụ huynh thông báo cho trẻ, không hỗ trợ g
 | Cloud — hoạt động phiên (công tắc riêng, bật mặc định khi ghép nối) | tên ứng dụng/website đã làm sạch, số giây, phân loại, ngày/thời gian phiên, trạng thái/nguồn phiên, cờ truncated | Desktop (tổng hợp từ `ActivitySamples`) | Báo cáo hoạt động trên điện thoại và cảnh báo hoạt động mới | SQLite (`SyncEvents`, `SessionReports`, `SessionReportActivities`, `Notifications`) | Sync event 7 ngày; báo cáo 30 ngày; notification 30 ngày | Backend, app phụ huynh đã ghép nối | Mặc định không chia sẻ bên thứ ba (WSS trực tiếp); nếu dùng fallback Web Push thì UnifiedPush/ntfy chỉ nhận payload mã hóa câu chung | **Cao** (tên app/website có thể gợi ý chủ đề riêng tư) |
 | Cloud — push WSS và preference (kèm fallback Web Push) | kết nối WSS trong RAM (xác thực `efm_`, IP kết nối, heartbeat); nếu dùng fallback thì lưu thêm UnifiedPush endpoint + khóa công khai Web Push; quiet hours, loại thông báo bật/tắt, log gửi | Mobile/desktop | Đẩy thông báo kịp thời, tôn trọng quiet hours | RAM server (phiên WSS) + SQLite (`PushRegistrations`, `NotificationPreferences`, `Notifications`) | Phiên WSS chỉ trong RAM khi đang kết nối; registration theo thiết bị; log 30 ngày | Backend, app phụ huynh | Không (WSS) / UnifiedPush distributor khi bật fallback | Trung bình |
 | Cloud — điều khiển bảo vệ từ xa và trạng thái | `kind` (`enable_protection`/`disable_protection`), `targetDeviceId`, `requestedByDeviceId`, timestamps tạo/giao/hoàn tất/hết hạn 5 phút, mã kết quả; trạng thái bảo vệ `enabled`, `source`, `scheduleOverrideUntilUtc`, `changedAtUtc` | App phụ huynh (lệnh) và desktop (trạng thái + kết quả) | Bật/tắt bảo vệ từ xa không cần gửi PIN, đồng bộ trạng thái lên điện thoại | SQLite cloud (`Commands`, `DeviceProtectionStates`) và SQLite cục bộ (`CloudExecutedCommands`) | Lệnh 30 ngày; trạng thái theo vòng đời thiết bị/gia đình | Backend, desktop và app phụ huynh cùng gia đình | Không | Trung bình (chỉ metadata điều khiển, không chứa PIN hay sinh trắc học) |
-| Cloud — audit | actor, action, thời điểm, metadata không chứa token/PIN | Backend | Truy vết ghép nối/thu hồi/xóa/lệnh điều khiển từ xa | SQLite (`CloudAuditLogs`) | 365 ngày | Backend/điều tra | Không | Thấp–trung bình |
+| Cloud — khóa công khai X25519 & gói Xem nhanh E2EE (tùy chọn, mặc định tắt) | khóa công khai `X25519` (32B Base64), dấu vân tay `SHA-256`; bản mã `X25519 + HKDF-SHA256 + AES-256-GCM` (`<= 512 KB`, AAD gắn `CommandId|ExpiresUnix`) | Mobile đăng ký khóa (`AndroidKeyStore`); Desktop chụp RAM & mã hóa khi đủ 4 cổng kiểm soát | Phụ huynh xem nhanh trạng thái học tập trong khung giờ đang bật Bảo vệ mà máy chủ không thể đọc | SQLite cục bộ (`CloudTrustedDevices`), SQLite cloud (`DeviceSnapshotKeys`, `EncryptedSnapshots`), RAM điện thoại (`FLAG_SECURE` ≤ 120s) | Khóa công khai theo vòng đời thiết bị; bản mã E2EE tối đa **5 phút** và xóa nguyên tử ngay sau **1 lần tải (`Burn-on-Read`)**; RAM điện thoại tự ghi đè `0` sau ≤ 120s hoặc khi ẩn app | Chỉ điện thoại phụ huynh giữ khóa riêng trong `AndroidKeyStore` (sau khi qua `BiometricPrompt`); máy chủ Cloud hoàn toàn mù nội dung | Không | **Rất cao** (ảnh màn hình/webcam tạm thời, được bảo vệ Zero-Knowledge E2EE) |
+| Cloud & Desktop — thuê bao B2C, mã Nhà trường B2B & chứng chỉ `Ed25519` | `PlanCode`, trạng thái gói, mã đơn VietQR/PayOS (không lưu thẻ/tài khoản ngân hàng), mã `EDU-SCH-*` (hash/code), nhãn lớp (`11B5`), chứng chỉ ngoại tuyến `Ed25519` (`LicenseLeases`) | Cổng thanh toán HMAC / Google Play / Quản trị trường học | Mở khóa ứng dụng di động & tính năng Pro, xác minh bản quyền ngoại tuyến 7 ngày + 72h ân hạn | SQLite cloud (`FamilySubscriptions`, `PaymentTransactions`, `SchoolOrganizations`, `SchoolVouchers`, `SchoolSeatAllocations`) & SQLCipher desktop (`LicenseLeases`) | Giao dịch/phân bổ ghế 365 ngày; chứng chỉ cục bộ xóa ngay khi ngắt kết nối; xóa gia đình (`XÓA`) giải phóng ghế & xóa dữ liệu gia đình | Gia đình xem gói của mình; Quản trị trường học **chỉ** xem thống kê số ghế theo lớp (`INV-B2B-01`, bị chặn 401/403 khỏi mọi API dữ liệu gia đình) | Cổng thanh toán chỉ nhận mã đơn & số tiền khi phụ huynh chủ động mua B2C | Trung bình |
+| Cloud — audit | actor, action, thời điểm, metadata không chứa token/PIN | Backend | Truy vết ghép nối/thu hồi/xóa/lệnh điều khiển từ xa/thuê bao/vòng đời blob E2EE | SQLite (`CloudAuditLogs`) | 365 ngày | Backend/điều tra | Không | Thấp–trung bình |
 
 **Không có trong data map:** frame/ảnh/video/audio, landmark/embedding khuôn mặt, clipboard, nội dung
 trang, lịch sử duyệt đầy đủ, vị trí, danh bạ, email, dữ liệu sinh trắc học. Cloud **không** nhận URL
@@ -139,10 +141,16 @@ quyền truy cập DB cục bộ trên máy tính và không nhận dữ liệu 
   được gửi.
 - **Cloud là consent riêng:** màn hình ghép nối nêu rõ tám loại dữ liệu có thể gửi đi, khả năng bật/tắt
   bảo vệ từ xa, cơ chế vận chuyển thông báo đẩy, retention cloud và cách ngắt/xóa; phụ huynh phải xác nhận đã đọc
-  privacy notice bản 2.4 và xác thực PIN. Không có đường bật cloud từ onboarding hoặc mặc định.
+  privacy notice bản 3.0 và xác thực PIN. Không có đường bật cloud từ onboarding hoặc mặc định.
 - **Chia sẻ hoạt động là công tắc riêng thứ hai:** bật mặc định khi ghép nối và đồng ý cloud; UI nêu
   rõ tên ứng dụng/website (không URL/tiêu đề) sẽ được gửi và lưu 30 ngày. Tắt công tắc hoặc ngắt kết
   nối dừng gửi ngay; có thể xóa từng báo cáo hoặc toàn bộ gia đình.
+- **Xem nhanh Màn hình & Webcam E2EE là công tắc riêng thứ ba và thứ tư (mặc định tắt):** yêu cầu nhập
+  PIN trong Parent Mode trên máy tính để bật độc lập cho *Màn hình* và/hoặc *Webcam*. Không gian Học sinh
+  hiển thị công khai trạng thái công tắc này, số lượt xem nhanh trong ngày và luôn bật banner + thông báo tray
+  minh bạch mỗi khi ảnh được chụp.
+- **Cam kết ranh giới dữ liệu Nhà trường (B2B):** trước khi đổi mã `EDU-SCH-XXXX-XXXX`, ứng dụng hiển thị hộp
+  thoại bắt buộc nêu rõ những gì Nhà trường thấy (chỉ số ghế/lớp) và tuyệt đối không thấy (ảnh, web/app, báo cáo tại nhà).
 
 ---
 
@@ -198,6 +206,10 @@ Thang điểm: Khả năng (L) và Tác động (I) 1–5; mức = L×I (1–6 t
 | R22 | Tên ứng dụng/website trong report cloud tiết lộ chủ đề riêng tư của trẻ | 3 | 4 | 12 | Công tắc riêng bật mặc định khi ghép nối và có thể tắt; chỉ gửi tên đã làm sạch/truncate, không URL/title; lưu 30 ngày; xóa từng report/gia đình; push chỉ có câu chung; nêu rõ trong privacy notice/DPIA | Trung bình — phụ thuộc lựa chọn của phụ huynh |
 | R23 | Điện thoại phụ huynh để quên khi đang mở khóa hoặc lộ token `efm_` dẫn đến tắt bảo vệ từ xa trái phép | 2 | 4 | 8 | Tắt bảo vệ bắt buộc xác thực hệ điều hành (`BiometricPrompt` / khóa màn hình Android) mới mỗi lần, không lưu PIN trên điện thoại/cloud; TTL lệnh 5 phút + chống chỉnh đồng hồ bằng monotonic clock; giới hạn 10 lệnh/giờ/thiết bị; banner + thông báo tray minh bạch cho học sinh trên máy tính; phát push `protection_off` tới tất cả điện thoại đã ghép nối; thu hồi thiết bị tức thì | Thấp–trung bình |
 | R16 | Lạm dụng root CA cục bộ để mạo danh website trên máy | 1 | 4 | 4 | Khóa riêng CA bảo vệ bằng DPAPI `LocalMachine` + ACL Administrators/SYSTEM; chỉ cài public root khi bảo vệ ON; gỡ trust khi OFF/uninstall; leaf chỉ phát cho domain đang bị chặn, không có IPC ký tùy ý; ghi rõ giới hạn admin/SYSTEM trong SECURITY | Thấp — cần quyền admin/SYSTEM hoặc đọc được file khóa |
+| R24 | Lạm dụng tính năng Xem nhanh màn hình/webcam ngoài giờ học hoặc giám sát lén học sinh | 2 | 5 | 10 | Mặc định TẮT; thực thi 4 cổng `INV-SNAP-01` trên desktop (`Protection.IsEnabled == true` + bản quyền `live_snapshot` + đồng thuận PIN cục bộ + khóa `X25519` đã ghim); giới hạn 60s cooldown & tối đa 6 lần/giờ; xác thực `BiometricPrompt` mỗi lần chụp trên điện thoại; bắt buộc hiển thị Toast + Banner minh bạch & nhật ký truy cập cho học sinh; cửa sổ `FLAG_SECURE` chặn chụp màn hình và tự xóa RAM sau 120s | Thấp–trung bình |
+| R25 | Máy chủ Cloud Relay bị xâm nhập hoặc tấn công MITM thay khóa khi trung chuyển ảnh Xem nhanh | 2 | 5 | 10 | Mã hóa đầu-cuối Zero-Knowledge `X25519` tạm thời (Forward Secrecy) + `HKDF-SHA256` + `AES-256-GCM` (`INV-SNAP-02`); ghim dấu vân tay khóa `SHA-256` cục bộ trong SQLCipher (`CloudTrustedDevices`) — từ chối cứng nếu máy chủ đổi khóa chưa được phụ huynh duyệt bằng PIN; TTL tối đa 5 phút + xóa nguyên tử ngay lần tải đầu (`Burn-on-Read`) | Thấp |
+| R26 | Quản trị viên Nhà trường (gói B2B) truy cập trái phép báo cáo học tập hoặc ảnh chụp tại nhà của học sinh | 2 | 5 | 10 | Cách ly kiến trúc & mật mã `INV-B2B-01`: `SchoolAdminKey` dùng scheme xác thực riêng, bị từ chối cứng (`401`/`403`) trên toàn bộ API dữ liệu gia đình (`/v1/reports/*`, `/v1/snapshots/*`, `/v1/commands/*`, `/v1/notifications/*`) và không có khóa riêng `X25519` của điện thoại phụ huynh; kiểm thử tự động E2E mỗi bản build | Thấp |
+| R27 | Màn hình Paywall khi hết hạn gói cản trở quyền xóa dữ liệu cá nhân của gia đình | 2 | 4 | 8 | Bất biến `INV-PRIV-01`: `SubscriptionPaywallPage` luôn cung cấp lối thoát miễn phí để xem Thông báo quyền riêng tư, Ngắt ghép nối thiết bị và Xóa vĩnh viễn dữ liệu gia đình (`XÓA`) mà không cần thanh toán trước | Thấp |
 
 Rủi ro cao nhất còn lại là R1/R2/R5 (truy cập gia đình, CSV, đồng thuận), R19 (distributor
 UnifiedPush/ntfy xuyên biên giới) và R22 (tên app/website trong report cloud). Các biện pháp bổ
@@ -265,8 +277,10 @@ trong báo cáo công khai.
 | Cloud command & local dedupe | Job retention backend (`Jobs:CommandDays`) & `CloudCommandWorker` | 30 ngày | `Commands` (cloud) và `CloudExecutedCommands` (desktop); xóa cascade khi xóa gia đình |
 | Cloud protection state | Upsert latest-wins theo thiết bị | Theo vòng đời liên kết | `DeviceProtectionStates`; xóa cascade khi thu hồi thiết bị hoặc xóa gia đình |
 | Cloud session report | Job retention backend | 30 ngày | `SessionReports` + `SessionReportActivities`; xóa theo cascade; xóa riêng qua API |
-| Cloud daily summary | Job retention backend | 180 ngày | Upsert latest-wins theo ngày |
-| Cloud audit | Job retention backend | 365 ngày | Không chứa token/PIN |
+| Cloud daily summary | Job retention backend | 180 ngày | Upsert latest-wins theo ngày (gồm tổng số lần ngáp & giây lệch ánh mắt/buồn ngủ) |
+| Cloud encrypted snapshot | Atomic Burn-on-Read & `CloudMaintenanceService` | Tối đa 5 phút (xóa ngay sau 1 lần đọc) | `EncryptedSnapshots`; không bao giờ chứa ảnh gốc plaintext |
+| Cloud & local license / billing | Job retention & Unlink cleanup | 365 ngày (cloud) / xóa ngay khi Unlink (desktop) | `LicenseLeases` (desktop SQLCipher), `FamilySubscriptions` & `SchoolSeatAllocations` (xóa/thu hồi cascade khi xóa gia đình `XÓA`) |
+| Cloud audit | Job retention backend | 365 ngày | Không chứa token/PIN/ảnh |
 | CSV | Người dùng | Không tự xóa | Nằm ngoài DB; UI nhắc bảo vệ tệp |
 
 Xóa toàn bộ dữ liệu trong Parent Mode xóa sample → event → blocked attempt → session không `Active`
@@ -286,12 +300,13 @@ xóa dữ liệu cloud — UI phải phân biệt rõ hai thao tác.
   retention/chia sẻ, hoặc khi có sự cố; tối thiểu **mỗi 12 tháng**.
 - Kết quả rà soát được ghi vào [release-checklist.md](./release-checklist.md) §2.2/§2.7.
 - Kết quả kiểm thử E2E và kiểm tra dữ liệu/quyền riêng tư được ghi vào
-  [phase8-e2e-checklist.md](./phase8-e2e-checklist.md) trước mỗi bản phát hành cloud.
+  [phase8-e2e-checklist.md](./phase8-e2e-checklist.md) và
+  [phase9-e2e-checklist.md](./phase9-e2e-checklist.md) trước mỗi bản phát hành cloud/thương mại.
 - Hồ sơ cần được luật sư/DPO ký duyệt và lưu cùng tài liệu phát hành tối thiểu 365 ngày.
 
 | Vai trò | Tên | Ngày | Kết luận |
 |---|---|---|---|
-| Product/Release owner | Nguyễn Thành Trung | 2026-12-11 | Hoàn chỉnh về kỹ thuật cho Phase 8, chia sẻ hoạt động theo phiên và điều khiển bảo vệ từ xa (ADR-22), chờ rà soát pháp lý |
+| Product/Release owner | Nguyễn Thành Trung | 2026-12-12 | Hoàn chỉnh về kỹ thuật cho Phase 8 & Phase 9 (ADR-23 AI Ánh mắt/Ngáp RAM, ADR-24 Xem nhanh E2EE Burn-on-Read, ADR-25 Bản quyền B2C/B2B Nhà trường), chờ rà soát pháp lý |
 | Kỹ thuật bảo mật | | | |
 | Tư vấn pháp lý/DPO | | | |
 | Quản lý phát hành | | | |

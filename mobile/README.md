@@ -1,17 +1,19 @@
 # EduFocus Phụ huynh (mobile)
 
-App .NET MAUI cho phụ huynh, **Android trước**. App nhận thông báo đẩy, xem báo cáo tổng hợp,
-**bật/tắt bảo vệ từ xa** trên máy tính học sinh đã ghép nối (yêu cầu xác thực sinh trắc học hoặc khóa
-màn hình điện thoại mỗi lần tắt) và — khi chia sẻ hoạt động đang bật (mặc định sau khi ghép nối) —
+App .NET MAUI cho phụ huynh, **Android trước**. App nhận thông báo đẩy (gồm gợi ý nghỉ mắt/ngáp thân thiện), xem báo cáo tổng hợp (kèm chỉ số Ngáp, Lệch ánh mắt và Mỏi mắt),
+**bật/tắt bảo vệ từ xa**, **xem nhanh màn hình & webcam theo yêu cầu qua kênh mã hóa đầu-cuối Zero-Knowledge E2EE** (`AndroidKeyStore` X25519 + `BiometricPrompt` + trình xem `FLAG_SECURE` tự xóa RAM sau 120 giây), quản lý **Gói Bản quyền Cá nhân (VietQR/PayOS) & Mã Tập thể Nhà trường (`EDU-SCH-...`)** và — khi chia sẻ hoạt động đang bật (mặc định sau khi ghép nối) —
 xem tên ứng dụng/website theo từng phiên.
 
-- Kiến trúc và API: [../docs/cloud-backend.md](../docs/cloud-backend.md)
-- Quyết định cloud & điều khiển từ xa:
+- Kiến trúc và API: [../docs/cloud-backend.md](../docs/cloud-backend.md), [../docs/phase9-capability-and-roadmap.md](../docs/phase9-capability-and-roadmap.md)
+- Quyết định cloud, E2EE & bản quyền:
   [../docs/adr/ADR-20-optional-cloud-relay.md](../docs/adr/ADR-20-optional-cloud-relay.md),
   [../docs/adr/ADR-21-session-activity-sharing.md](../docs/adr/ADR-21-session-activity-sharing.md),
-  [../docs/adr/ADR-22-remote-protection-control.md](../docs/adr/ADR-22-remote-protection-control.md)
-- Luồng nghiệp vụ: [../docs/use_cases.md](../docs/use_cases.md) (UC15–UC20)
-- Kiểm thử E2E và demo: [../docs/phase8-e2e-checklist.md](../docs/phase8-e2e-checklist.md)
+  [../docs/adr/ADR-22-remote-protection-control.md](../docs/adr/ADR-22-remote-protection-control.md),
+  [../docs/adr/ADR-23-eye-gaze-and-yawn-attention.md](../docs/adr/ADR-23-eye-gaze-and-yawn-attention.md),
+  [../docs/adr/ADR-24-remote-live-snapshot-screen-webcam.md](../docs/adr/ADR-24-remote-live-snapshot-screen-webcam.md),
+  [../docs/adr/ADR-25-subscription-licensing-b2c-b2b-school.md](../docs/adr/ADR-25-subscription-licensing-b2c-b2b-school.md)
+- Luồng nghiệp vụ: [../docs/use_cases.md](../docs/use_cases.md) (UC15–UC26)
+- Kiểm thử E2E và demo: [../docs/phase8-e2e-checklist.md](../docs/phase8-e2e-checklist.md), [../docs/phase9-e2e-checklist.md](../docs/phase9-e2e-checklist.md)
 
 ## Cấu trúc
 
