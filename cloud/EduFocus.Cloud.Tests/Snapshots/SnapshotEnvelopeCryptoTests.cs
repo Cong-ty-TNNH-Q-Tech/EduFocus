@@ -113,9 +113,27 @@ public sealed class SnapshotEnvelopeCryptoTests
                 mobileId,
                 expiresUnix));
 
-        // All-zero X25519 public key rejected by validator
-        Assert.False(SnapshotEnvelopeCrypto.TryValidateX25519PublicKeyBase64(
-            Convert.ToBase64String(new byte[32]),
+        // All-zero and non-zero RFC 7748 low-order X25519 torsion points MUST be rejected by validator!
+        byte[][] lowOrderVectors =
+        [
+            new byte[32],
+            Convert.FromHexString("0000000000000000000000000000000000000000000000000000000000000080"),
+            Convert.FromHexString("0100000000000000000000000000000000000000000000000000000000000000"),
+            Convert.FromHexString("e0eb7a7c3b41b8ae1656e3faf19fc46ada098deb9c32b1fd866205165f49b800"),
+            Convert.FromHexString("5f9c95bca3508c24b1d0b1559c83ef5b04445cc4581c8e86d8224eddd09f1157"),
+            Convert.FromHexString("ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"), // p - 1
+            Convert.FromHexString("edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"), // p
+            Convert.FromHexString("eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"), // p + 1
+        ];
+        foreach (var badPoint in lowOrderVectors)
+        {
+            Assert.False(SnapshotEnvelopeCrypto.TryValidateX25519PublicKeyBase64(
+                Convert.ToBase64String(badPoint),
+                out _));
+        }
+
+        Assert.True(SnapshotEnvelopeCrypto.TryValidateX25519PublicKeyBase64(
+            Convert.ToBase64String(recipientPublic),
             out _));
     }
 }

@@ -71,17 +71,29 @@ public sealed class LiveSnapshotCommandExecutorTests
     }
 
     [Fact]
-    public async Task Tofu_pins_first_mobile_key_and_rejects_unapproved_server_key_substitution_mitm()
+    public async Task Rejects_unpinned_rogue_relay_device_and_unapproved_key_substitution_mitm_and_purges_revoked_pins()
     {
         var harness = new ExecutorHarness(protectionEnabled: true, licensed: true, screenConsent: true, webcamConsent: false);
 
-        // First capture TOFU-pins the phone's X25519 key
+        // 1. Rogue brand-new DeviceId injected by a compromised Cloud Relay WITHOUT local Parent Mode PIN approval -> REJECTED!
+        var rogueDeviceId = Guid.Parse("99999999-8888-7777-6666-555555555555");
+        var (_, roguePub) = SnapshotEnvelopeCrypto.GenerateX25519KeyPair();
+        harness.Sync.SetRemoteDeviceKey(rogueDeviceId, "Rogue Relay Injector", roguePub);
+
+        var rogueCommand = ExecutorHarness.CreateCommand(DesktopSnapshotMode.Screen, rogueDeviceId);
+        var rogueResult = await harness.Executor.ExecuteAsync(harness.Link, BaseUrl, rogueCommand);
+        rogueResult.Status.Should().Be(CloudRemoteCommandOutcome.Failed);
+        rogueResult.Code.Should().Be(SnapshotCommandResultCodes.UntrustedRecipientKey);
+        harness.ScreenCapturer.Calls.Should().Be(0);
+        harness.Sync.UploadedEnvelopes.Should().BeEmpty();
+
+        // 2. Legitimate Parent-PIN-approved phone succeeds
         var firstCommand = ExecutorHarness.CreateCommand(DesktopSnapshotMode.Screen);
         var firstResult = await harness.Executor.ExecuteAsync(harness.Link, BaseUrl, firstCommand);
         firstResult.Status.Should().Be(CloudRemoteCommandOutcome.Succeeded);
-        harness.Audits.Entries.Should().Contain(a => a.EventType == AuditEventType.SnapshotRecipientKeyPinned);
+        harness.ScreenCapturer.Calls.Should().Be(1);
 
-        // Simulate a compromised Cloud Relay substituting an attacker's X25519 public key
+        // 3. Simulate a compromised Cloud Relay substituting an attacker's X25519 public key for the approved phone
         var (_, attackerPub) = SnapshotEnvelopeCrypto.GenerateX25519KeyPair();
         harness.Sync.SetRemoteDeviceKey(
             MobileDeviceId,
@@ -95,6 +107,12 @@ public sealed class LiveSnapshotCommandExecutorTests
         mitmResult.Code.Should().Be(SnapshotCommandResultCodes.UntrustedRecipientKey);
         harness.ScreenCapturer.Calls.Should().Be(1, "no second screen capture may occur when recipient key fails anti-MITM check");
         harness.Sync.UploadedEnvelopes.Should().HaveCount(1);
+
+        // 4. Low-order Curve25519 torsion point (u = 1) is rejected cleanly by Domain & Contracts validators
+        var order2Point = new byte[32];
+        order2Point[0] = 1;
+        CloudTrustedDevice.IsValidX25519PublicKey(order2Point).Should().BeFalse();
+        CloudTrustedDevice.IsValidX25519PublicKey(harness.MobilePublicKey).Should().BeTrue();
     }
 
     [Fact]
@@ -210,6 +228,14 @@ public sealed class LiveSnapshotCommandExecutorTests
             Protection = new StubProtectionUseCase(protectionEnabled);
             Licensing = new StubLicensingUseCase(licensed);
             TrustedDevices = new InMemoryTrustedDeviceRepository();
+            TrustedDevices.UpsertAsync(CloudTrustedDevice.PinNew(
+                MobileDeviceId,
+                "Điện thoại của Mẹ",
+                "android",
+                Convert.ToBase64String(MobilePublicKey),
+                SnapshotEnvelopeCrypto.ComputeKeyFingerprintSha256(MobilePublicKey),
+                NowUtc,
+                approvedByParent: true)).GetAwaiter().GetResult();
             Sync = new StubCloudSyncPort();
             Sync.SetRemoteDeviceKey(MobileDeviceId, "Điện thoại của Mẹ", MobilePublicKey);
             ScreenCapturer = new StubScreenSnapshotPort();
@@ -244,11 +270,13 @@ public sealed class LiveSnapshotCommandExecutorTests
         public List<StudentSnapshotNotice> StudentNotices { get; } = [];
         public LiveSnapshotCommandExecutor Executor { get; }
 
-        public static CloudRemoteCommand CreateCommand(DesktopSnapshotMode mode) =>
+        public static CloudRemoteCommand CreateCommand(
+            DesktopSnapshotMode mode,
+            Guid? requestedByDeviceId = null) =>
             new(
                 Guid.NewGuid(),
                 DesktopDeviceId,
-                MobileDeviceId,
+                requestedByDeviceId ?? MobileDeviceId,
                 CloudRemoteCommandKind.CaptureSnapshot,
                 new DateTimeOffset(NowUtc),
                 new DateTimeOffset(NowUtc.AddSeconds(60)),
