@@ -504,8 +504,41 @@ public class UpdaterService : IDisposable
             throw new InvalidOperationException("Mã kiểm tra SHA-256 của gói cài đặt không khớp.");
     }
 
-    private static bool LaunchMsiExec(string msiFilePath)
+    public static ProcessStartInfo BuildInstallerAndRelaunchStartInfo(
+        string msiFilePath,
+        string? relaunchExecutablePath)
     {
+        var powershellPath = Path.Combine(
+            Environment.SystemDirectory,
+            "WindowsPowerShell",
+            "v1.0",
+            "powershell.exe");
+
+        if (!string.IsNullOrWhiteSpace(relaunchExecutablePath) && File.Exists(powershellPath))
+        {
+            const string script =
+                "$msi = Join-Path $env:SystemRoot 'System32\\msiexec.exe'; " +
+                "$p = Start-Process -FilePath $msi -ArgumentList @('/i', $env:EDUFOCUS_MSI_PATH, '/qb', 'REBOOT=ReallySuppress') -Wait -PassThru; " +
+                "if ($p -and ($p.ExitCode -eq 0 -or $p.ExitCode -eq 3010) -and $env:EDUFOCUS_RELAUNCH_EXE -and (Test-Path -LiteralPath $env:EDUFOCUS_RELAUNCH_EXE)) { " +
+                "Start-Process -FilePath $env:EDUFOCUS_RELAUNCH_EXE }";
+
+            var psInfo = new ProcessStartInfo(powershellPath)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                WindowStyle = ProcessWindowStyle.Hidden,
+            };
+            psInfo.ArgumentList.Add("-NoProfile");
+            psInfo.ArgumentList.Add("-NonInteractive");
+            psInfo.ArgumentList.Add("-WindowStyle");
+            psInfo.ArgumentList.Add("Hidden");
+            psInfo.ArgumentList.Add("-Command");
+            psInfo.ArgumentList.Add(script);
+            psInfo.Environment["EDUFOCUS_MSI_PATH"] = msiFilePath;
+            psInfo.Environment["EDUFOCUS_RELAUNCH_EXE"] = relaunchExecutablePath;
+            return psInfo;
+        }
+
         var msiexecPath = Path.Combine(Environment.SystemDirectory, "msiexec.exe");
         var startInfo = new ProcessStartInfo(msiexecPath)
         {
@@ -515,7 +548,23 @@ public class UpdaterService : IDisposable
         startInfo.ArgumentList.Add(msiFilePath);
         startInfo.ArgumentList.Add("/qb");
         startInfo.ArgumentList.Add("REBOOT=ReallySuppress");
+        return startInfo;
+    }
 
+    private static bool LaunchMsiExec(string msiFilePath)
+    {
+        var relaunchExe = Environment.ProcessPath;
+        if (string.IsNullOrWhiteSpace(relaunchExe)
+            || !relaunchExe.EndsWith("EduFocus.exe", StringComparison.OrdinalIgnoreCase))
+        {
+            relaunchExe = Path.Combine(AppContext.BaseDirectory, "EduFocus.exe");
+            if (!File.Exists(relaunchExe))
+            {
+                relaunchExe = null;
+            }
+        }
+
+        var startInfo = BuildInstallerAndRelaunchStartInfo(msiFilePath, relaunchExe);
         using var process = Process.Start(startInfo);
         return process is not null && (!process.HasExited || process.ExitCode == 0);
     }

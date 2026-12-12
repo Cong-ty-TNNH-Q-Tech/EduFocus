@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using EduFocus.Ports.Inbound;
 using EduFocus.Ports.Outbound.Persistence;
 using EduFocus.Ports.Outbound.Services;
+using EduFocus.UseCases.Protection;
 using EduFocus.WPF.Services;
 
 namespace EduFocus.WPF.ViewModels;
@@ -17,6 +18,7 @@ public partial class UpdateViewModel : ObservableObject
     private readonly IProtectionUseCase? _protection;
     private readonly AppExitState? _exitState;
     private readonly IAppLogger? _logger;
+    private readonly ProtectionHostModeOptions? _hostMode;
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(CheckForUpdateCommand))]
@@ -48,7 +50,8 @@ public partial class UpdateViewModel : ObservableObject
         IParentAuthorizer? authorizer = null,
         IProtectionUseCase? protection = null,
         AppExitState? exitState = null,
-        IAppLogger? logger = null)
+        IAppLogger? logger = null,
+        ProtectionHostModeOptions? hostMode = null)
     {
         _updater = updater;
         _settings = settings;
@@ -56,6 +59,7 @@ public partial class UpdateViewModel : ObservableObject
         _protection = protection;
         _exitState = exitState;
         _logger = logger;
+        _hostMode = hostMode;
     }
 
     [RelayCommand(CanExecute = nameof(CanInteract))]
@@ -144,6 +148,13 @@ public partial class UpdateViewModel : ObservableObject
                 {
                     _authorizer.RecordActivity();
                     StatusMessage = "Đang cài đặt và khởi động lại...";
+
+                    // When EduFocus.Service manages protection (ServiceManaged == true), NEVER persist
+                    // ProtectionEnabled = false into SQLite on MSI upgrade (#206): keep AppSettings fail-closed
+                    // so the upgraded Windows Service automatically restores active protection on startup!
+                    if (_hostMode?.ServiceManaged == true)
+                        return;
+
                     var latestSettings = await _settings.GetAsync();
                     if (latestSettings?.ProtectionEnabled == true && _protection is not null)
                     {
