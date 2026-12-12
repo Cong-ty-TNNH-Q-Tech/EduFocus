@@ -409,6 +409,58 @@ public sealed class AttentionPipelineServiceTests
         create.Should().Throw<ArgumentNullException>();
     }
 
+    [Fact]
+    public async Task Pipeline_evaluates_temporal_ear_and_yawn_metrics_and_resets_session_counters_on_restart()
+    {
+        var clock = new ManualTimeProvider(FixedNow);
+        var harness = new Harness(TimeSpan.FromMilliseconds(500), clock);
+        harness.Camera.CaptureHandler = () => CameraCaptureResult.Success(Frame());
+
+        // Simulate a 3.0-second yawn (t=0.0..3.0s MAR=0.72, t=3.5s MAR=0.18)
+        for (var step = 0; step <= 6; step++)
+        {
+            harness.Analyzer.Results.Enqueue(new AttentionFrameResult(
+                harness.Analyzer.DefaultResult.Face with
+                {
+                    EyeAspectRatio = 0.28,
+                    MouthAspectRatio = 0.72,
+                    MouthConfidence = 0.92f,
+                },
+                Luminance: 120,
+                DetectMs: 6,
+                Error: null));
+        }
+
+        harness.Analyzer.Results.Enqueue(new AttentionFrameResult(
+            harness.Analyzer.DefaultResult.Face with
+            {
+                EyeAspectRatio = 0.28,
+                MouthAspectRatio = 0.18,
+                MouthConfidence = 0.92f,
+            },
+            Luminance: 120,
+            DetectMs: 6,
+            Error: null));
+
+        AttentionSample? closingSample = null;
+        for (var step = 0; step <= 7; step++)
+        {
+            closingSample = await harness.Service.SampleOnceAsync();
+            clock.Advance(TimeSpan.FromMilliseconds(500));
+        }
+
+        closingSample.Should().NotBeNull();
+        closingSample!.Temporal.Should().NotBeNull();
+        closingSample.Temporal!.YawnCount10m.Should().Be(1);
+        closingSample.Temporal.Fatigue.Should().Be(FatigueIndicator.MildYawning);
+        harness.Service.TotalSessionYawns.Should().Be(1);
+
+        // Starting a fresh camera/study session resets temporal session counters cleanly
+        await harness.Service.StartAsync();
+        await harness.Service.StopAsync();
+        harness.Service.TotalSessionYawns.Should().Be(0);
+    }
+
     private static CameraFrame Frame() => new(2, 2, new byte[2 * 2 * 3]);
 
     private static async Task WaitUntilAsync(Func<bool> condition, TimeSpan timeout)
