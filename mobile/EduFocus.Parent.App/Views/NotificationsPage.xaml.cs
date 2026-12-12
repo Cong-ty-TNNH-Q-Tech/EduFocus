@@ -12,6 +12,7 @@ public partial class NotificationsPage : ContentPage, IQueryAttributable
     private readonly NotificationsViewModel _viewModel;
     private readonly PushEventHub _pushEvents;
     private readonly SessionExpiryService _session;
+    private readonly PushPermissionService _permission;
     private Guid? _pendingNotificationId;
     private bool _navigating;
 
@@ -21,6 +22,7 @@ public partial class NotificationsPage : ContentPage, IQueryAttributable
         _viewModel = ServiceHelper.GetService<NotificationsViewModel>();
         _pushEvents = ServiceHelper.GetService<PushEventHub>();
         _session = ServiceHelper.GetService<SessionExpiryService>();
+        _permission = ServiceHelper.GetService<PushPermissionService>();
         BindingContext = _viewModel;
     }
 
@@ -38,6 +40,7 @@ public partial class NotificationsPage : ContentPage, IQueryAttributable
     protected override void OnAppearing()
     {
         base.OnAppearing();
+        _viewModel.ShowPushPermissionHint = !_permission.IsGranted;
         _pushEvents.Received += OnPushReceived;
         _ = _viewModel.LoadAsync();
         _ = OpenPendingNotificationAsync();
@@ -51,6 +54,49 @@ public partial class NotificationsPage : ContentPage, IQueryAttributable
 
     private void OnPushReceived(PushNotificationPayload payload) =>
         MainThread.BeginInvokeOnMainThread(() => _ = _viewModel.LoadAsync());
+
+    private async void OnBackClicked(object sender, EventArgs e)
+    {
+        if (_navigating)
+            return;
+
+        _navigating = true;
+        try
+        {
+            if (Navigation.NavigationStack.Count > 1)
+                await Shell.Current.GoToAsync("..");
+            else
+                await Shell.Current.GoToAsync("//overview");
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Notifications back navigation failed: {ex.GetType().Name}");
+        }
+        finally
+        {
+            _navigating = false;
+        }
+    }
+
+    private async void OnOpenPreferencesClicked(object sender, EventArgs e)
+    {
+        if (_navigating)
+            return;
+
+        _navigating = true;
+        try
+        {
+            await Shell.Current.GoToAsync("notification-preferences");
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Notification preferences navigation failed: {ex.GetType().Name}");
+        }
+        finally
+        {
+            _navigating = false;
+        }
+    }
 
     private async void OnNotificationTapped(object? sender, TappedEventArgs e)
     {

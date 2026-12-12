@@ -23,6 +23,9 @@ public partial class AppShell : Shell
         Routing.RegisterRoute("session-report", typeof(Views.SessionReportPage));
         Routing.RegisterRoute("paywall", typeof(Views.SubscriptionPaywallPage));
         Routing.RegisterRoute("live-snapshot", typeof(Views.LiveSnapshotModalPage));
+        Routing.RegisterRoute("notifications", typeof(Views.NotificationsPage));
+        Routing.RegisterRoute("notification-preferences", typeof(Views.NotificationPreferencesPage));
+        Routing.RegisterRoute("quiet-hours-onboarding", typeof(Views.QuietHoursOnboardingPage));
     }
 
     internal void Cleanup()
@@ -116,9 +119,13 @@ public partial class AppShell : Shell
                     await GoToAsync("paywall", animate: false);
                 }
                 else if (PushTapRouter.ConsumePending() is { } route)
-                    await GoToAsync(route, animate: false);
+                {
+                    await NavigatePushRouteAsync(route);
+                }
                 else
+                {
                     await ServiceHelper.GetService<OverviewViewModel>().LoadAsync();
+                }
             }
 
             if (PairingDeepLink.ConsumePending() is { } pending)
@@ -191,13 +198,54 @@ public partial class AppShell : Shell
                 if (ServiceHelper.GetService<SubscriptionStateStore>().IsPaywallRequired)
                     return;
 
-                await GoToAsync(route, animate: false);
+                await NavigatePushRouteAsync(route);
             }
             catch (Exception ex)
             {
                 Debug.WriteLine($"Push routing failed: {ex.GetType().Name}");
             }
         });
+
+    private async Task NavigatePushRouteAsync(string rawRoute)
+    {
+        var normalized = rawRoute.StartsWith("//notifications", StringComparison.Ordinal)
+            ? rawRoute[2..]
+            : rawRoute;
+
+        if (CurrentPage is Views.NotificationsPage currentNotificationsPage
+            && (string.Equals(normalized, "notifications", StringComparison.Ordinal)
+                || normalized.StartsWith("notifications?", StringComparison.Ordinal)))
+        {
+            var queryIndex = normalized.IndexOf('?');
+            if (queryIndex >= 0)
+            {
+                var query = ParseQueryString(normalized[(queryIndex + 1)..]);
+                currentNotificationsPage.ApplyQueryAttributes(query);
+            }
+
+            _ = ServiceHelper.GetService<NotificationsViewModel>().LoadAsync();
+            return;
+        }
+
+        await GoToAsync(normalized, animate: false);
+    }
+
+    private static Dictionary<string, object> ParseQueryString(string rawQuery)
+    {
+        var result = new Dictionary<string, object>(StringComparer.Ordinal);
+        foreach (var pair in rawQuery.Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var equalsIndex = pair.IndexOf('=');
+            if (equalsIndex <= 0)
+                continue;
+
+            var key = Uri.UnescapeDataString(pair[..equalsIndex]);
+            var value = Uri.UnescapeDataString(pair[(equalsIndex + 1)..]);
+            result[key] = value;
+        }
+
+        return result;
+    }
 
     private void OnSessionExpired() =>
         MainThread.BeginInvokeOnMainThread(async () =>
@@ -208,6 +256,7 @@ public partial class AppShell : Shell
             try
             {
                 ServiceHelper.GetService<LiveSnapshotViewModel>().ResetAllState();
+                ServiceHelper.GetService<NotificationBadgeService>().Reset();
                 _ = ServiceHelper.GetService<ISnapshotKeyStore>().ClearAsync();
                 ServiceHelper.GetService<PushNotificationDedupe>().Clear();
                 ServiceHelper.GetService<SubscriptionStateStore>().Clear();

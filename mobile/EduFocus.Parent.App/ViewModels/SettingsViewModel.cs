@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using EduFocus.Cloud.Contracts.Billing;
@@ -12,21 +13,60 @@ using EduFocus.Parent.Core.Snapshots;
 
 namespace EduFocus.Parent.App.ViewModels;
 
-public sealed partial class SettingsViewModel(
-    IPairingService pairing,
-    AppState appState,
-    ParentSettingsStore settings,
-    PushPermissionService permission,
-    PushCoordinator coordinator,
-    UnifiedPushManager unifiedPush,
-    IFamilyAdminService admin,
-    ParentDataCache cache,
-    SessionExpiryService session,
-    SubscriptionStateStore? subscriptionStore = null,
-    LiveSnapshotViewModel? liveSnapshotViewModel = null,
-    ISnapshotKeyStore? snapshotKeyStore = null,
-    PushNotificationDedupe? pushDedupe = null) : ObservableObject
+public sealed partial class SettingsViewModel : ObservableObject
 {
+    private readonly IPairingService _pairing;
+    private readonly AppState _appState;
+    private readonly ParentSettingsStore _settings;
+    private readonly PushPermissionService _permission;
+    private readonly PushCoordinator _coordinator;
+    private readonly UnifiedPushManager _unifiedPush;
+    private readonly IFamilyAdminService _admin;
+    private readonly ParentDataCache _cache;
+    private readonly SessionExpiryService _session;
+    private readonly SubscriptionStateStore? _subscriptionStore;
+    private readonly LiveSnapshotViewModel? _liveSnapshotViewModel;
+    private readonly ISnapshotKeyStore? _snapshotKeyStore;
+    private readonly PushNotificationDedupe? _pushDedupe;
+    private readonly NotificationBadgeService? _badgeService;
+
+    public SettingsViewModel(
+        IPairingService pairing,
+        AppState appState,
+        ParentSettingsStore settings,
+        PushPermissionService permission,
+        PushCoordinator coordinator,
+        UnifiedPushManager unifiedPush,
+        IFamilyAdminService admin,
+        ParentDataCache cache,
+        SessionExpiryService session,
+        SubscriptionStateStore? subscriptionStore = null,
+        LiveSnapshotViewModel? liveSnapshotViewModel = null,
+        ISnapshotKeyStore? snapshotKeyStore = null,
+        PushNotificationDedupe? pushDedupe = null,
+        NotificationBadgeService? badgeService = null)
+    {
+        _pairing = pairing;
+        _appState = appState;
+        _settings = settings;
+        _permission = permission;
+        _coordinator = coordinator;
+        _unifiedPush = unifiedPush;
+        _admin = admin;
+        _cache = cache;
+        _session = session;
+        _subscriptionStore = subscriptionStore;
+        _liveSnapshotViewModel = liveSnapshotViewModel;
+        _snapshotKeyStore = snapshotKeyStore;
+        _pushDedupe = pushDedupe;
+        _badgeService = badgeService;
+
+        if (_badgeService is not null)
+        {
+            _badgeService.PropertyChanged += OnBadgeServicePropertyChanged;
+        }
+    }
+
     [ObservableProperty] private bool _isLinked;
     [ObservableProperty] private bool _hasPendingRevoke;
     [ObservableProperty] private bool _isBusy;
@@ -51,6 +91,13 @@ public sealed partial class SettingsViewModel(
 
     private bool _subscribedWssState;
 
+    private void OnBadgeServicePropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        OnPropertyChanged(nameof(HasUnreadNotifications));
+        OnPropertyChanged(nameof(UnreadNotificationsBadgeText));
+        OnPropertyChanged(nameof(NotificationCenterAccessibilityDescription));
+    }
+
     private void EnsureWssStateSubscription()
     {
         if (_subscribedWssState)
@@ -64,7 +111,7 @@ public sealed partial class SettingsViewModel(
         MainThread.BeginInvokeOnMainThread(() =>
         {
             PushDistributorReady = WssPushService.IsRunning
-                || unifiedPush.GetAvailability() == UnifiedPushAvailability.Ready;
+                || _unifiedPush.GetAvailability() == UnifiedPushAvailability.Ready;
         });
 
     public bool IsNotBusy => !IsBusy;
@@ -77,6 +124,15 @@ public sealed partial class SettingsViewModel(
     public string EnableNotificationsText => NotificationsEnabled && !PushDistributorReady
         ? "Kết nối lại thông báo"
         : "Bật thông báo";
+
+    public bool HasUnreadNotifications => IsLinked && (_badgeService?.HasUnread ?? false);
+
+    public string UnreadNotificationsBadgeText => _badgeService?.BadgeText ?? string.Empty;
+
+    public string NotificationCenterAccessibilityDescription =>
+        HasUnreadNotifications
+            ? $"Trung tâm thông báo, lịch sử cảnh báo và báo cáo, có {UnreadNotificationsBadgeText} thông báo chưa xem"
+            : "Trung tâm thông báo, lịch sử cảnh báo và báo cáo";
 
     public bool HasDevicesStatus => DevicesStatus.Length > 0;
 
@@ -105,6 +161,8 @@ public sealed partial class SettingsViewModel(
     {
         OnPropertyChanged(nameof(ShowWelcomeHint));
         OnPropertyChanged(nameof(ShowEnableNotifications));
+        OnPropertyChanged(nameof(HasUnreadNotifications));
+        OnPropertyChanged(nameof(NotificationCenterAccessibilityDescription));
     }
 
     partial void OnNotificationsEnabledChanged(bool value)
@@ -142,9 +200,9 @@ public sealed partial class SettingsViewModel(
     public void Refresh()
     {
         EnsureWssStateSubscription();
-        IsLinked = appState.IsLinked;
-        HasPendingRevoke = appState.HasPendingRevoke || settings.HasPendingRevoke;
-        DesktopName = appState.DesktopName ?? settings.DesktopName ?? string.Empty;
+        IsLinked = _appState.IsLinked;
+        HasPendingRevoke = _appState.HasPendingRevoke || _settings.HasPendingRevoke;
+        DesktopName = _appState.DesktopName ?? _settings.DesktopName ?? string.Empty;
         DeviceNameText = string.IsNullOrWhiteSpace(DeviceInfo.Current.Name)
             ? "Điện thoại phụ huynh"
             : DeviceInfo.Current.Name;
@@ -155,12 +213,13 @@ public sealed partial class SettingsViewModel(
             : HasPendingRevoke
                 ? "Đang chờ thu hồi liên kết trên máy chủ"
                 : "Chưa ghép nối";
-        NotificationsEnabled = permission.IsGranted;
+        NotificationsEnabled = _permission.IsGranted;
         PushDistributorReady = WssPushService.IsRunning
-            || unifiedPush.GetAvailability() == UnifiedPushAvailability.Ready;
+            || _unifiedPush.GetAvailability() == UnifiedPushAvailability.Ready;
 
         if (!IsLinked)
         {
+            _badgeService?.Reset();
             Devices = [];
             HasDevices = false;
             DevicesStatus = string.Empty;
@@ -171,24 +230,32 @@ public sealed partial class SettingsViewModel(
         }
         else
         {
-            ApplySubscriptionStatus(subscriptionStore?.CurrentStatus);
+            ApplySubscriptionStatus(_subscriptionStore?.CurrentStatus);
         }
+    }
+
+    public async Task LoadUnreadNotificationsAsync()
+    {
+        if (!IsLinked || _badgeService is null)
+            return;
+
+        await _badgeService.RefreshAsync();
     }
 
     public async Task LoadSubscriptionAsync()
     {
-        if (!IsLinked || subscriptionStore is null)
+        if (!IsLinked || _subscriptionStore is null)
             return;
 
         try
         {
-            var status = await subscriptionStore.RefreshAsync();
+            var status = await _subscriptionStore.RefreshAsync();
             ApplySubscriptionStatus(status);
         }
         catch (Exception ex)
         {
             if (CloudErrors.IsUnauthorized(ex))
-                await session.HandleUnauthorizedAsync(ex);
+                await _session.HandleUnauthorizedAsync(ex);
         }
     }
 
@@ -217,7 +284,7 @@ public sealed partial class SettingsViewModel(
                 : $"Đơn vị: {status.SchoolOrganizationName} · Lớp {status.ClassLabel}"
             : string.Empty;
 
-        var zone = FamilyCalendar.Resolve(appState.TimeZone);
+        var zone = FamilyCalendar.Resolve(_appState.TimeZone);
         SubscriptionExpiryText = status.CurrentPeriodEndUtc is { } endUtc
             ? $"Hiệu lực đến: {TimeZoneInfo.ConvertTime(endUtc, zone).ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}"
             : string.Empty;
@@ -225,12 +292,12 @@ public sealed partial class SettingsViewModel(
 
     public async Task<bool> EnableNotificationsAsync(Page page)
     {
-        var granted = await coordinator.EnableNotificationsAsync(
+        var granted = await _coordinator.EnableNotificationsAsync(
             page,
             promptSystemSettingsOnDenied: true);
-        NotificationsEnabled = permission.IsGranted;
+        NotificationsEnabled = _permission.IsGranted;
         PushDistributorReady = WssPushService.IsRunning
-            || unifiedPush.GetAvailability() == UnifiedPushAvailability.Ready;
+            || _unifiedPush.GetAvailability() == UnifiedPushAvailability.Ready;
         return granted;
     }
 
@@ -243,17 +310,17 @@ public sealed partial class SettingsViewModel(
         DevicesStatus = string.Empty;
         try
         {
-            var zone = FamilyCalendar.Resolve(appState.TimeZone);
-            var devices = await admin.GetDevicesAsync();
+            var zone = FamilyCalendar.Resolve(_appState.TimeZone);
+            var devices = await _admin.GetDevicesAsync();
             Devices = devices
-                .Select(device => new SettingsDeviceItem(device, appState.DeviceId, zone))
+                .Select(device => new SettingsDeviceItem(device, _appState.DeviceId, zone))
                 .ToList();
             HasDevices = Devices.Count > 0;
         }
         catch (Exception exception)
         {
             if (CloudErrors.IsUnauthorized(exception))
-                await session.HandleUnauthorizedAsync(exception);
+                await _session.HandleUnauthorizedAsync(exception);
 
             Devices = [];
             HasDevices = false;
@@ -273,14 +340,14 @@ public sealed partial class SettingsViewModel(
         IsBusy = true;
         try
         {
-            await admin.RevokeDeviceAsync(deviceId);
+            await _admin.RevokeDeviceAsync(deviceId);
             await LoadDevicesAsync();
             return true;
         }
         catch (Exception exception)
         {
             if (CloudErrors.IsUnauthorized(exception))
-                await session.HandleUnauthorizedAsync(exception);
+                await _session.HandleUnauthorizedAsync(exception);
 
             DevicesStatus = CloudErrors.Describe(exception);
             return false;
@@ -300,7 +367,7 @@ public sealed partial class SettingsViewModel(
         IsDeletingCloudData = true;
         try
         {
-            await admin.DeleteFamilyAsync(FamilyAdminService.DeleteConfirmation);
+            await _admin.DeleteFamilyAsync(FamilyAdminService.DeleteConfirmation);
             await ClearLocalLinkedArtifactsAsync();
             Refresh();
             return true;
@@ -308,7 +375,7 @@ public sealed partial class SettingsViewModel(
         catch (Exception exception)
         {
             if (CloudErrors.IsUnauthorized(exception))
-                await session.HandleUnauthorizedAsync(exception);
+                await _session.HandleUnauthorizedAsync(exception);
 
             return false;
         }
@@ -333,7 +400,7 @@ public sealed partial class SettingsViewModel(
         IsBusy = true;
         try
         {
-            var outcome = await pairing.UnlinkWithStatusAsync();
+            var outcome = await _pairing.UnlinkWithStatusAsync();
             await ClearLocalLinkedArtifactsAsync();
             Refresh();
             Unlinked?.Invoke(this, EventArgs.Empty);
@@ -357,7 +424,7 @@ public sealed partial class SettingsViewModel(
         IsBusy = true;
         try
         {
-            var completed = await pairing.RetryPendingRevokeAsync();
+            var completed = await _pairing.RetryPendingRevokeAsync();
             Refresh();
             return completed;
         }
@@ -374,21 +441,22 @@ public sealed partial class SettingsViewModel(
 
     private async Task ClearLocalLinkedArtifactsAsync()
     {
-        liveSnapshotViewModel?.ResetAllState();
-        if (snapshotKeyStore is not null)
+        _liveSnapshotViewModel?.ResetAllState();
+        _badgeService?.Reset();
+        if (_snapshotKeyStore is not null)
         {
             try
             {
-                await snapshotKeyStore.ClearAsync();
+                await _snapshotKeyStore.ClearAsync();
             }
             catch
             {
             }
         }
 
-        pushDedupe?.Clear();
-        subscriptionStore?.Clear();
-        coordinator.OnUnlinked();
-        cache.Clear();
+        _pushDedupe?.Clear();
+        _subscriptionStore?.Clear();
+        _coordinator.OnUnlinked();
+        _cache.Clear();
     }
 }

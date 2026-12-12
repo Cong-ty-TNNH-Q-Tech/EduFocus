@@ -293,14 +293,19 @@ public partial class PairingPage : ContentPage, IQueryAttributable
                 Debug.WriteLine($"Push setup skipped: {ex.GetType().Name}");
             }
 
-            if (subscriptionStore.IsPaywallRequired)
+            var settings = ServiceHelper.GetService<EduFocus.Parent.Core.Settings.ParentSettingsStore>();
+            if (!settings.QuietHoursOnboardingDone)
             {
-                PushTapRouter.ConsumePending();
-                await Shell.Current.GoToAsync("paywall");
+                await Shell.Current.GoToAsync("quiet-hours-onboarding");
             }
             else
             {
-                await Shell.Current.GoToAsync("//overview");
+                await Shell.Current.GoToAsync("//overview", animate: false);
+                if (subscriptionStore.IsPaywallRequired)
+                {
+                    PushTapRouter.ConsumePending();
+                    await Shell.Current.GoToAsync("paywall", animate: false);
+                }
             }
         }
         catch (Exception ex)

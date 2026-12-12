@@ -79,8 +79,15 @@ public static class MauiProgram
         builder.Services.AddSingleton<LiveSnapshotViewModel>();
         builder.Services.AddSingleton<IParentDataService, ParentDataService>();
         builder.Services.AddSingleton<IFamilyAdminService, FamilyAdminService>();
+        builder.Services.AddSingleton<NotificationBadgeService>();
         builder.Services.AddSingleton<IRemoteProtectionAuthService, AndroidRemoteProtectionAuthService>();
         builder.Services.AddSingleton(sp => new OverviewViewModel(
+            sp.GetRequiredService<IParentDataService>(),
+            sp.GetRequiredService<ParentDataCache>(),
+            sp.GetRequiredService<AppState>(),
+            sp.GetRequiredService<SessionExpiryService>(),
+            badgeService: sp.GetRequiredService<NotificationBadgeService>()));
+        builder.Services.AddSingleton(sp => new RemoteControlViewModel(
             sp.GetRequiredService<IParentDataService>(),
             sp.GetRequiredService<ParentDataCache>(),
             sp.GetRequiredService<AppState>(),
@@ -94,6 +101,16 @@ public static class MauiProgram
         builder.Services.AddSingleton(sp => new NotificationsViewModel(
             sp.GetRequiredService<IParentDataService>(),
             sp.GetRequiredService<ParentDataCache>(),
+            sp.GetRequiredService<AppState>(),
+            sp.GetRequiredService<SessionExpiryService>(),
+            sp.GetRequiredService<NotificationBadgeService>()));
+        builder.Services.AddSingleton(sp => new NotificationPreferencesViewModel(
+            sp.GetRequiredService<IParentDataService>(),
+            sp.GetRequiredService<AppState>(),
+            sp.GetRequiredService<SessionExpiryService>()));
+        builder.Services.AddSingleton(sp => new QuietHoursOnboardingViewModel(
+            sp.GetRequiredService<IParentDataService>(),
+            sp.GetRequiredService<ParentSettingsStore>(),
             sp.GetRequiredService<AppState>(),
             sp.GetRequiredService<SessionExpiryService>()));
         builder.Services.AddTransient(sp => new SessionReportViewModel(

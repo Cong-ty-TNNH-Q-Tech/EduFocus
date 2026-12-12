@@ -1,0 +1,243 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage x:Class="EduFocus.Parent.App.Views.QuietHoursOnboardingPage"
+             xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:EduFocus.Parent.Core.Presentation;assembly=EduFocus.Parent.Core"
+             xmlns:toolkit="http://schemas.microsoft.com/dotnet/2022/maui/toolkit"
+             x:DataType="vm:QuietHoursOnboardingViewModel"
+             Title="Đặt giờ yên tĩnh"
+             Shell.TabBarIsVisible="False"
+             Shell.NavBarIsVisible="False"
+             SafeAreaEdges="Container">
+    <ScrollView>
+        <VerticalStackLayout Padding="20,24,20,28" Spacing="18" MaximumWidthRequest="680">
+
+            <VerticalStackLayout Spacing="6">
+                <Border Style="{StaticResource IconBadge}"
+                        WidthRequest="48"
+                        HeightRequest="48"
+                        StrokeShape="RoundRectangle 16"
+                        BackgroundColor="{AppThemeBinding Light={StaticResource VioletSoft}, Dark={StaticResource VioletSoftDark}}">
+                    <Image Source="icon_moon.png"
+                           WidthRequest="24"
+                           HeightRequest="24"
+                           Aspect="AspectFit"
+                           HorizontalOptions="Center"
+                           VerticalOptions="Center">
+                        <Image.Behaviors>
+                            <toolkit:IconTintColorBehavior TintColor="{AppThemeBinding Light={StaticResource Violet}, Dark=#C4B5FD}" />
+                        </Image.Behaviors>
+                    </Image>
+                </Border>
+                <Label Text="THIẾT LẬP SAU GHÉP NỐI"
+                       Style="{StaticResource EyebrowLabel}"
+                       Margin="0,4,0,0" />
+                <Label Text="Đặt giờ yên tĩnh"
+                       Style="{StaticResource PageTitleLabel}"
+                       SemanticProperties.HeadingLevel="Level1" />
+                <Label Text="EduFocus sẽ không gửi thông báo thường trong khung giờ này. Cảnh báo bảo mật quan trọng vẫn được gửi."
+                       Style="{StaticResource BodyLabel}" />
+            </VerticalStackLayout>
+
+            <ActivityIndicator IsRunning="{Binding IsLoading}"
+                               IsVisible="{Binding IsLoading}"
+                               HorizontalOptions="Center" />
+
+            <Border Style="{StaticResource CardBorder}">
+                <VerticalStackLayout Spacing="16">
+
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="Gợi ý nhanh"
+                               Style="{StaticResource CardTitleLabel}" />
+                        <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
+                            <Button Text="22:00 – 06:00"
+                                    Command="{Binding SelectPreset22To06Command}"
+                                    IsEnabled="{Binding CanInteract}"
+                                    Style="{StaticResource SecondaryButton}"
+                                    HeightRequest="48"
+                                    FontSize="12.5"
+                                    Padding="8,0"
+                                    AutomationId="QuietHoursPreset22To06Button"
+                                    SemanticProperties.Description="Chọn khung giờ yên tĩnh mặc định từ 22 giờ đến 6 giờ sáng">
+                                <Button.Triggers>
+                                    <DataTrigger TargetType="Button" Binding="{Binding IsPreset22To06Selected}" Value="True">
+                                        <Setter Property="BackgroundColor"
+                                                Value="{AppThemeBinding Light={StaticResource PrimarySoft}, Dark={StaticResource PrimarySoftDark}}" />
+                                        <Setter Property="BorderColor"
+                                                Value="{AppThemeBinding Light={StaticResource Primary}, Dark=#5EEAD4}" />
+                                    </DataTrigger>
+                                </Button.Triggers>
+                            </Button>
+
+                            <Button Grid.Column="1"
+                                    Text="21:00 – 07:00"
+                                    Command="{Binding SelectPreset21To07Command}"
+                                    IsEnabled="{Binding CanInteract}"
+                                    Style="{StaticResource SecondaryButton}"
+                                    HeightRequest="48"
+                                    FontSize="12.5"
+                                    Padding="8,0"
+                                    AutomationId="QuietHoursPreset21To07Button"
+                                    SemanticProperties.Description="Chọn khung giờ yên tĩnh từ 21 giờ đến 7 giờ sáng">
+                                <Button.Triggers>
+                                    <DataTrigger TargetType="Button" Binding="{Binding IsPreset21To07Selected}" Value="True">
+                                        <Setter Property="BackgroundColor"
+                                                Value="{AppThemeBinding Light={StaticResource PrimarySoft}, Dark={StaticResource PrimarySoftDark}}" />
+                                        <Setter Property="BorderColor"
+                                                Value="{AppThemeBinding Light={StaticResource Primary}, Dark=#5EEAD4}" />
+                                    </DataTrigger>
+                                </Button.Triggers>
+                            </Button>
+
+                            <Button Grid.Column="2"
+                                    Text="Tùy chỉnh"
+                                    Command="{Binding SelectCustomPresetCommand}"
+                                    IsEnabled="{Binding CanInteract}"
+                                    Style="{StaticResource SecondaryButton}"
+                                    HeightRequest="48"
+                                    FontSize="12.5"
+                                    Padding="8,0"
+                                    AutomationId="QuietHoursPresetCustomButton"
+                                    SemanticProperties.Description="Tùy chỉnh giờ bắt đầu và kết thúc khoảng yên tĩnh">
+                                <Button.Triggers>
+                                    <DataTrigger TargetType="Button" Binding="{Binding IsCustomPresetSelected}" Value="True">
+                                        <Setter Property="BackgroundColor"
+                                                Value="{AppThemeBinding Light={StaticResource PrimarySoft}, Dark={StaticResource PrimarySoftDark}}" />
+                                        <Setter Property="BorderColor"
+                                                Value="{AppThemeBinding Light={StaticResource Primary}, Dark=#5EEAD4}" />
+                                    </DataTrigger>
+                                </Button.Triggers>
+                            </Button>
+                        </Grid>
+                    </VerticalStackLayout>
+
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                        <VerticalStackLayout Spacing="6">
+                            <Label Text="Bắt đầu"
+                                   Style="{StaticResource CardTitleLabel}" />
+                            <Border Style="{StaticResource InputBorder}"
+                                    Padding="12,2"
+                                    MinimumHeightRequest="48">
+                                <TimePicker Time="{Binding QuietStart, Mode=TwoWay}"
+                                            Format="HH:mm"
+                                            MinimumHeightRequest="48"
+                                            IsEnabled="{Binding CanInteract}"
+                                            AutomationId="OnboardingQuietStartTimePicker"
+                                            SemanticProperties.Description="Giờ bắt đầu khoảng yên tĩnh" />
+                            </Border>
+                        </VerticalStackLayout>
+
+                        <VerticalStackLayout Grid.Column="1" Spacing="6">
+                            <Label Text="Kết thúc"
+                                   Style="{StaticResource CardTitleLabel}" />
+                            <Border Style="{StaticResource InputBorder}"
+                                    Padding="12,2"
+                                    MinimumHeightRequest="48">
+                                <TimePicker Time="{Binding QuietEnd, Mode=TwoWay}"
+                                            Format="HH:mm"
+                                            MinimumHeightRequest="48"
+                                            IsEnabled="{Binding CanInteract}"
+                                            AutomationId="OnboardingQuietEndTimePicker"
+                                            SemanticProperties.Description="Giờ kết thúc khoảng yên tĩnh" />
+                            </Border>
+                        </VerticalStackLayout>
+                    </Grid>
+
+                    <Border Style="{StaticResource SoftCardBorder}" Padding="14,12">
+                        <VerticalStackLayout Spacing="4">
+                            <Label Text="{Binding DurationText}"
+                                   FontSize="13.5"
+                                   FontAttributes="Bold"
+                                   AutomationId="QuietHoursDurationLabel" />
+                            <Label Text="{Binding TimeZoneNoteText}"
+                                   Style="{StaticResource CaptionLabel}"
+                                   AutomationId="QuietHoursTimeZoneLabel" />
+                        </VerticalStackLayout>
+                    </Border>
+
+                    <Border IsVisible="{Binding HasValidationError}"
+                            StrokeThickness="0"
+                            StrokeShape="RoundRectangle 14"
+                            Padding="12,10"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource DangerSoft}, Dark={StaticResource DangerSoftDark}}">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                            <Image Source="icon_alert.png" WidthRequest="16" HeightRequest="16"
+                                   Aspect="AspectFit" VerticalOptions="Center">
+                                <Image.Behaviors>
+                                    <toolkit:IconTintColorBehavior TintColor="{AppThemeBinding Light={StaticResource Danger}, Dark=#FCA5A5}" />
+                                </Image.Behaviors>
+                            </Image>
+                            <Label Grid.Column="1"
+                                   Text="{Binding ValidationMessage}"
+                                   FontSize="12.5"
+                                   TextColor="{AppThemeBinding Light=#991B1B, Dark=#FECACA}"
+                                   AutomationId="QuietHoursValidationLabel"
+                                   VerticalOptions="Center" />
+                        </Grid>
+                    </Border>
+
+                    <Border IsVisible="{Binding HasSaveFailed}"
+                            StrokeThickness="0"
+                            StrokeShape="RoundRectangle 14"
+                            Padding="14,12"
+                            AutomationId="QuietHoursSaveErrorBanner"
+                            BackgroundColor="{AppThemeBinding Light={StaticResource AmberSoft}, Dark={StaticResource AmberSoftDark}}">
+                        <VerticalStackLayout Spacing="12">
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                                <Image Source="icon_alert.png" WidthRequest="16" HeightRequest="16"
+                                       Aspect="AspectFit" VerticalOptions="Start" Margin="0,2,0,0">
+                                    <Image.Behaviors>
+                                        <toolkit:IconTintColorBehavior TintColor="{AppThemeBinding Light={StaticResource Amber}, Dark=#FCD34D}" />
+                                    </Image.Behaviors>
+                                </Image>
+                                <Label Grid.Column="1"
+                                       Text="{Binding SaveErrorMessage}"
+                                       FontSize="12.5"
+                                       LineHeight="1.35"
+                                       TextColor="{AppThemeBinding Light=#92400E, Dark=#FDE68A}" />
+                            </Grid>
+                            <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                                <Button Text="Thử lại"
+                                        Command="{Binding SaveAndContinueCommand}"
+                                        IsEnabled="{Binding CanInteract}"
+                                        Style="{StaticResource SecondaryButton}"
+                                        HeightRequest="48"
+                                        AutomationId="QuietHoursRetrySaveButton"
+                                        SemanticProperties.Description="Thử lưu lại giờ yên tĩnh lên máy chủ" />
+                                <Button Grid.Column="1"
+                                        Text="Tiếp tục"
+                                        Command="{Binding ContinueAnywayCommand}"
+                                        IsEnabled="{Binding CanInteract}"
+                                        Style="{StaticResource PrimaryButton}"
+                                        HeightRequest="48"
+                                        AutomationId="QuietHoursContinueAnywayButton"
+                                        SemanticProperties.Description="Vào ứng dụng ngay và chỉnh giờ yên tĩnh sau trong Cài đặt" />
+                            </Grid>
+                        </VerticalStackLayout>
+                    </Border>
+                </VerticalStackLayout>
+            </Border>
+
+            <ActivityIndicator IsRunning="{Binding IsSaving}"
+                               IsVisible="{Binding IsSaving}"
+                               HorizontalOptions="Center" />
+
+            <Button Text="Lưu và tiếp tục"
+                    Command="{Binding SaveAndContinueCommand}"
+                    IsEnabled="{Binding CanInteract}"
+                    Style="{StaticResource PrimaryButton}"
+                    AutomationId="QuietHoursSaveAndContinueButton"
+                    SemanticProperties.Description="Lưu khung giờ yên tĩnh và mở ứng dụng" />
+
+            <Button Text="Để sau"
+                    Command="{Binding SkipCommand}"
+                    IsEnabled="{Binding CanInteract}"
+                    Style="{StaticResource GhostButton}"
+                    MinimumHeightRequest="48"
+                    HorizontalOptions="Center"
+                    Padding="18,0"
+                    AutomationId="QuietHoursSkipButton"
+                    SemanticProperties.Description="Bỏ qua bước đặt giờ yên tĩnh, bạn có thể chỉnh sau trong Cài đặt" />
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

@@ -20,11 +20,11 @@
                       Route="reports"
                       AutomationId="TabReports"
                       ContentTemplate="{DataTemplate views:ReportsPage}" />
-        <ShellContent Title="Thông báo"
-                      Icon="tab_notifications.png"
-                      Route="notifications"
-                      AutomationId="TabNotifications"
-                      ContentTemplate="{DataTemplate views:NotificationsPage}" />
+        <ShellContent Title="Điều khiển"
+                      Icon="tab_remote.png"
+                      Route="remote"
+                      AutomationId="TabRemote"
+                      ContentTemplate="{DataTemplate views:RemoteControlPage}" />
         <ShellContent Title="Cài đặt"
                       Icon="tab_settings.png"
                       Route="settings"

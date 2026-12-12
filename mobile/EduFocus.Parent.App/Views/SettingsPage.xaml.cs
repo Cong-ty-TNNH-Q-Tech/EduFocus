@@ -24,6 +24,7 @@ public partial class SettingsPage : ContentPage
         base.OnAppearing();
         _viewModel.Refresh();
         _ = RefreshPushAsync();
+        _ = _viewModel.LoadUnreadNotificationsAsync();
         _ = _viewModel.LoadDevicesAsync();
         _ = _viewModel.LoadSubscriptionAsync();
     }
@@ -87,6 +88,46 @@ public partial class SettingsPage : ContentPage
         catch (Exception ex)
         {
             Debug.WriteLine($"Privacy navigation failed: {ex.GetType().Name}");
+        }
+        finally
+        {
+            _navigating = false;
+        }
+    }
+
+    private async void OnNotificationCenterTapped(object sender, TappedEventArgs e)
+    {
+        if (_navigating)
+            return;
+
+        _navigating = true;
+        try
+        {
+            await Shell.Current.GoToAsync("notifications");
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Notification center navigation failed: {ex.GetType().Name}");
+        }
+        finally
+        {
+            _navigating = false;
+        }
+    }
+
+    private async void OnNotificationPreferencesTapped(object sender, TappedEventArgs e)
+    {
+        if (_navigating)
+            return;
+
+        _navigating = true;
+        try
+        {
+            await Shell.Current.GoToAsync("notification-preferences");
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Notification preferences navigation failed: {ex.GetType().Name}");
         }
         finally
         {

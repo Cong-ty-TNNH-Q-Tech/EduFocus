@@ -8,9 +8,14 @@ namespace EduFocus.Parent.App.Views;
 
 public partial class ReportsPage : ContentPage, IQueryAttributable
 {
+    private static readonly TimeSpan AutoReloadCooldown = TimeSpan.FromSeconds(15);
+
     private readonly ReportsViewModel _viewModel;
     private readonly PushEventHub _pushEvents;
+    private readonly EduFocus.Parent.Core.AppState _appState;
     private DateOnly? _pendingDate;
+    private DateTimeOffset _lastAutoLoadUtc;
+    private Guid? _lastAutoLoadedFamilyId;
     private bool _navigating;
 
     public ReportsPage()
@@ -18,6 +23,7 @@ public partial class ReportsPage : ContentPage, IQueryAttributable
         InitializeComponent();
         _viewModel = ServiceHelper.GetService<ReportsViewModel>();
         _pushEvents = ServiceHelper.GetService<PushEventHub>();
+        _appState = ServiceHelper.GetService<EduFocus.Parent.Core.AppState>();
         BindingContext = _viewModel;
     }
 
@@ -51,12 +57,29 @@ public partial class ReportsPage : ContentPage, IQueryAttributable
     }
 
     private void OnPushReceived(PushNotificationPayload payload) =>
-        MainThread.BeginInvokeOnMainThread(() => _ = _viewModel.LoadAsync());
+        MainThread.BeginInvokeOnMainThread(() =>
+        {
+            _lastAutoLoadUtc = DateTimeOffset.UtcNow;
+            _ = _viewModel.LoadAsync();
+        });
 
     private Task LoadPendingAsync()
     {
         var date = _pendingDate;
         _pendingDate = null;
+        var now = DateTimeOffset.UtcNow;
+        var currentFamily = _appState.IsLinked ? _appState.FamilyId : null;
+        if (date is null
+            && _lastAutoLoadedFamilyId == currentFamily
+            && !_viewModel.HasError
+            && (_viewModel.HasDays || _viewModel.ShowEmptyState)
+            && now - _lastAutoLoadUtc < AutoReloadCooldown)
+        {
+            return Task.CompletedTask;
+        }
+
+        _lastAutoLoadedFamilyId = currentFamily;
+        _lastAutoLoadUtc = now;
         return _viewModel.LoadAsync(date);
     }
 

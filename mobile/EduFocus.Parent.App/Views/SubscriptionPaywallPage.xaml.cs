@@ -310,6 +310,7 @@ public partial class SubscriptionPaywallPage : ContentPage
     private static async Task ClearUnlinkedArtifactsAsync()
     {
         ServiceHelper.GetService<EduFocus.Parent.Core.Presentation.LiveSnapshotViewModel>().ResetAllState();
+        ServiceHelper.GetService<EduFocus.Parent.Core.Presentation.NotificationBadgeService>().Reset();
         try
         {
             await ServiceHelper.GetService<EduFocus.Parent.Core.Snapshots.ISnapshotKeyStore>().ClearAsync();
