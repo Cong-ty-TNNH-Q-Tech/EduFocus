@@ -184,6 +184,224 @@ public sealed class BillingCheckoutAndWebhookTests
         Assert.Equal(SubscriptionStatusCode.Active, activated.Subscription!.Status);
     }
 
+    [Theory]
+    [InlineData("CANCELLED")]
+    [InlineData("FAILED")]
+    [InlineData("EXPIRED")]
+    public async Task Webhook_with_cancelled_failed_or_expired_status_marks_order_failed_and_never_activates_subscription(string terminalStatus)
+    {
+        await TestDatabase.ResetAsync();
+        await using var factory = new CloudApiFactory(
+            TestDatabase.ConnectionString,
+            new Dictionary<string, string>
+            {
+                ["Billing:PayOsWebhookSecret"] = WebhookSecret,
+                ["Billing:TrialDays"] = "0",
+            });
+        using var anonymous = factory.CreateClient();
+        var (_, mobileToken, familyId) = await PairFamilyAsync(anonymous);
+        using var mobile = CreateAuthenticatedClient(factory, mobileToken);
+
+        var checkoutResp = await mobile.PostAsJsonAsync(
+            "/v1/billing/checkout",
+            new CreateCheckoutRequest(SubscriptionPlanCodes.B2CFamilyYearly),
+            Json);
+        Assert.Equal(HttpStatusCode.OK, checkoutResp.StatusCode);
+        var checkout = (await checkoutResp.Content.ReadFromJsonAsync<CheckoutSessionDto>(Json))!;
+
+        var body = JsonSerializer.SerializeToUtf8Bytes(
+            new PayOsWebhookPayload(checkout.OrderCode, $"payos-{terminalStatus.ToLowerInvariant()}-1", 399000, terminalStatus),
+            Json);
+        using var resp = await PostSignedWebhookAsync(factory, body, ComputeHexHmac(WebhookSecret, body));
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+        var dto = (await resp.Content.ReadFromJsonAsync<BillingActivationResultDto>(Json))!;
+        Assert.False(dto.Activated);
+
+        var subStatus = (await mobile.GetFromJsonAsync<FamilySubscriptionStatusDto>("/v1/billing/subscription", Json))!;
+        Assert.Equal(SubscriptionStatusCode.Expired, subStatus.Status);
+        Assert.Empty(subStatus.Entitlements);
+
+        await using (var db = TestDatabase.CreateContext())
+        {
+            var tx = await db.PaymentTransactions.SingleAsync(t => t.OrderCode == checkout.OrderCode);
+            Assert.Equal(EduFocus.Cloud.Data.Entities.PaymentTransactionStatus.Failed, tx.Status);
+            Assert.Null(tx.PaidAtUtc);
+            Assert.True(await db.CloudAuditLogs.AnyAsync(a => a.FamilyId == familyId && a.Action == "BillingWebhookOrderNotPaid"));
+        }
+
+        // Subsequent PAID webhook on an already-failed/cancelled order must be rejected (409) without activating.
+        var latePaidBody = JsonSerializer.SerializeToUtf8Bytes(
+            new PayOsWebhookPayload(checkout.OrderCode, "payos-late-paid-after-cancel", 399000, "PAID"),
+            Json);
+        using var latePaidResp = await PostSignedWebhookAsync(factory, latePaidBody, ComputeHexHmac(WebhookSecret, latePaidBody));
+        Assert.Equal(HttpStatusCode.Conflict, latePaidResp.StatusCode);
+    }
+
+    [Fact]
+    public async Task Webhook_with_pending_status_leaves_order_pending_and_rejects_sandbox_webhook_when_gateway_is_not_sandbox()
+    {
+        await TestDatabase.ResetAsync();
+        await using var factory = new CloudApiFactory(
+            TestDatabase.ConnectionString,
+            new Dictionary<string, string>
+            {
+                ["Billing:Provider"] = "VietQrPayOs",
+                ["Billing:PayOsWebhookSecret"] = WebhookSecret,
+                ["Billing:TrialDays"] = "0",
+            });
+        using var anonymous = factory.CreateClient();
+        var (_, mobileToken, _) = await PairFamilyAsync(anonymous);
+        using var mobile = CreateAuthenticatedClient(factory, mobileToken);
+
+        var checkout = (await (await mobile.PostAsJsonAsync(
+                "/v1/billing/checkout",
+                new CreateCheckoutRequest(SubscriptionPlanCodes.B2CFamilyMonthly),
+                Json))
+            .Content.ReadFromJsonAsync<CheckoutSessionDto>(Json))!;
+
+        var pendingBody = JsonSerializer.SerializeToUtf8Bytes(
+            new PayOsWebhookPayload(checkout.OrderCode, "payos-pending-1", 49000, "PENDING"),
+            Json);
+        using var pendingResp = await PostSignedWebhookAsync(factory, pendingBody, ComputeHexHmac(WebhookSecret, pendingBody));
+        Assert.Equal(HttpStatusCode.OK, pendingResp.StatusCode);
+        var pendingDto = (await pendingResp.Content.ReadFromJsonAsync<BillingActivationResultDto>(Json))!;
+        Assert.False(pendingDto.Activated);
+
+        await using (var db = TestDatabase.CreateContext())
+        {
+            var tx = await db.PaymentTransactions.SingleAsync(t => t.OrderCode == checkout.OrderCode);
+            Assert.Equal(EduFocus.Cloud.Data.Entities.PaymentTransactionStatus.Pending, tx.Status);
+        }
+
+        // Sandbox webhook route must return 403 when active gateway is VietQrPayOs
+        using var client = factory.CreateClient();
+        var paidBody = JsonSerializer.SerializeToUtf8Bytes(
+            new PayOsWebhookPayload(checkout.OrderCode, "sandbox-spoof-1", 49000, "PAID"),
+            Json);
+        using var sandboxReq = new HttpRequestMessage(HttpMethod.Post, "/v1/billing/webhooks/sandbox")
+        {
+            Content = new ByteArrayContent(paidBody),
+        };
+        sandboxReq.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        sandboxReq.Headers.Add("X-Webhook-Signature", ComputeHexHmac(WebhookSecret, paidBody));
+        using var sandboxResp = await client.SendAsync(sandboxReq);
+        Assert.Equal(HttpStatusCode.Forbidden, sandboxResp.StatusCode);
+    }
+
+    [Fact]
+    public async Task Production_environment_fails_closed_when_billing_hmac_secrets_unset_and_blocks_public_dev_secrets()
+    {
+        await TestDatabase.ResetAsync();
+
+        // 1. Default Production (no Billing secrets set) starts cleanly for free features,
+        //    but MUST fail closed (401) against forged webhooks signed with the public dev secret!
+        await using (var prodDefault = new ProductionBillingFactory(TestDatabase.ConnectionString, new Dictionary<string, string?>()))
+        {
+            using var anon = prodDefault.CreateClient();
+            var (_, mobileToken, familyId) = await PairFamilyAsync(anon);
+            using var mobile = new HttpClient(prodDefault.Server.CreateHandler()) { BaseAddress = prodDefault.Server.BaseAddress };
+            mobile.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", mobileToken);
+
+            var checkout = (await (await mobile.PostAsJsonAsync(
+                    "/v1/billing/checkout",
+                    new CreateCheckoutRequest(SubscriptionPlanCodes.B2CFamilyYearly),
+                    Json))
+                .Content.ReadFromJsonAsync<CheckoutSessionDto>(Json))!;
+
+            var forgedWebhook = JsonSerializer.SerializeToUtf8Bytes(
+                new PayOsWebhookPayload(checkout.OrderCode, "forged-dev-hmac-1", 399000, "PAID"),
+                Json);
+            var forgedSig = ComputeHexHmac("dev-payos-webhook-hmac-secret-key-2026", forgedWebhook);
+            using var webhookReq = new HttpRequestMessage(HttpMethod.Post, "/v1/billing/webhooks/payos")
+            {
+                Content = new ByteArrayContent(forgedWebhook),
+            };
+            webhookReq.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+            webhookReq.Headers.Add("X-PayOS-Signature", forgedSig);
+            using var forgedResp = await anon.SendAsync(webhookReq);
+            Assert.Equal(HttpStatusCode.Unauthorized, forgedResp.StatusCode);
+
+            var obf = GooglePlayBillingVerifier.ComputeObfuscatedAccountId(familyId);
+            var canonical = Encoding.UTF8.GetBytes($"{SubscriptionPlanCodes.B2CFamilyYearly}|GPA.9999|tok-999|{obf}");
+            var forgedGplaySig = Convert.ToBase64String(
+                HMACSHA256.HashData(Encoding.UTF8.GetBytes("dev-google-play-verify-hmac-secret-2026"), canonical));
+            var gplayResp = await mobile.PostAsJsonAsync(
+                "/v1/billing/google-play/verify",
+                new GooglePlayVerifyRequest(SubscriptionPlanCodes.B2CFamilyYearly, "tok-999", "GPA.9999", obf, forgedGplaySig),
+                Json);
+            Assert.Equal(HttpStatusCode.Unauthorized, gplayResp.StatusCode);
+        }
+
+        // 2. Explicitly configuring the public dev PayOS secret in Production MUST fail OptionsValidationException on startup!
+        await Assert.ThrowsAsync<Microsoft.Extensions.Options.OptionsValidationException>(async () =>
+        {
+            await using var badProd = new ProductionBillingFactory(
+                TestDatabase.ConnectionString,
+                new Dictionary<string, string?>
+                {
+                    ["Billing:PayOsWebhookSecret"] = "dev-payos-webhook-hmac-secret-key-2026",
+                });
+            using var _ = badProd.CreateClient();
+            await Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task Checkout_order_code_collision_retry_detaches_failed_audit_log_so_no_phantom_audit_is_saved()
+    {
+        await TestDatabase.ResetAsync();
+        var sequence = new Queue<long>([777_000_111L, 777_000_111L, 777_000_222L]);
+        await using var factory = new CloudApiFactory(
+            TestDatabase.ConnectionString,
+            configureServices: services =>
+            {
+                Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.RemoveAll<IOrderCodeGenerator>(services);
+                Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<IOrderCodeGenerator>(
+                    services,
+                    new QueuedOrderCodeGenerator(sequence));
+            });
+
+        using var anonymous = factory.CreateClient();
+        var (_, mobileToken, _) = await PairFamilyAsync(anonymous);
+        using var mobile = CreateAuthenticatedClient(factory, mobileToken);
+
+        var firstResp = await mobile.PostAsJsonAsync(
+            "/v1/billing/checkout",
+            new CreateCheckoutRequest(SubscriptionPlanCodes.B2CFamilyMonthly),
+            Json);
+        Assert.Equal(HttpStatusCode.OK, firstResp.StatusCode);
+        var first = (await firstResp.Content.ReadFromJsonAsync<CheckoutSessionDto>(Json))!;
+        Assert.Equal(777_000_111L, first.OrderCode);
+
+        // Second checkout hits DbUpdateException on 777_000_111L and retries cleanly onto 777_000_222L.
+        var secondResp = await mobile.PostAsJsonAsync(
+            "/v1/billing/checkout",
+            new CreateCheckoutRequest(SubscriptionPlanCodes.B2CFamilyMonthly),
+            Json);
+        Assert.Equal(HttpStatusCode.OK, secondResp.StatusCode);
+        var second = (await secondResp.Content.ReadFromJsonAsync<CheckoutSessionDto>(Json))!;
+        Assert.Equal(777_000_222L, second.OrderCode);
+
+        await using var db = TestDatabase.CreateContext();
+        var checkoutAudits = await db.CloudAuditLogs
+            .Where(a => a.Action == "BillingCheckoutCreated")
+            .ToListAsync();
+        Assert.Equal(2, checkoutAudits.Count);
+        Assert.Equal(1, checkoutAudits.Count(a => a.MetadataJson.Contains("777000111", StringComparison.Ordinal)));
+        Assert.Equal(1, checkoutAudits.Count(a => a.MetadataJson.Contains("777000222", StringComparison.Ordinal)));
+    }
+
+    private sealed class QueuedOrderCodeGenerator(Queue<long> codes) : IOrderCodeGenerator
+    {
+        public long Next(DateTimeOffset nowUtc)
+        {
+            lock (codes)
+            {
+                return codes.Dequeue();
+            }
+        }
+    }
+
     private static async Task<HttpResponseMessage> PostSignedWebhookAsync(
         CloudApiFactory factory,
         byte[] rawBody,
@@ -222,5 +440,51 @@ public sealed class BillingCheckoutAndWebhookTests
         var client = factory.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         return client;
+    }
+
+    private sealed class ProductionBillingFactory(
+        string connectionString,
+        IReadOnlyDictionary<string, string?> settings)
+        : Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program>
+    {
+        protected override Microsoft.Extensions.Hosting.IHost CreateHost(Microsoft.Extensions.Hosting.IHostBuilder builder)
+        {
+            builder.ConfigureHostConfiguration(config =>
+            {
+                Microsoft.Extensions.Configuration.MemoryConfigurationBuilderExtensions.AddInMemoryCollection(config, BuildOverrides());
+            });
+
+            return base.CreateHost(builder);
+        }
+
+        protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder builder)
+        {
+            Microsoft.AspNetCore.Hosting.HostingAbstractionsWebHostBuilderExtensions.UseEnvironment(builder, "Production");
+            foreach (var (key, value) in BuildOverrides())
+            {
+                builder.UseSetting(key, value);
+            }
+        }
+
+        private Dictionary<string, string?> BuildOverrides()
+        {
+            var overrides = new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:Sqlite"] = connectionString,
+                ["EDUFOCUS_CLOUD_PUBLIC_URL"] = "",
+                ["EDUFOCUS_CLOUD_AUTO_MIGRATE"] = "false",
+                ["Jobs:Enabled"] = "false",
+                ["Push:Enabled"] = "false",
+                ["Push:WebSocketEnabled"] = "false",
+                ["Billing:TrialDays"] = "0",
+            };
+
+            foreach (var (key, value) in settings)
+            {
+                overrides[key] = value;
+            }
+
+            return overrides;
+        }
     }
 }
