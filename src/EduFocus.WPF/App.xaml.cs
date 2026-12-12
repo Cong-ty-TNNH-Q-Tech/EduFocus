@@ -458,6 +458,7 @@ public partial class App : Application
         {
             var licensing = provider.GetRequiredService<ILicenseEntitlementUseCase>();
             return new AttentionAnalyzerOptions(
+                ExpectedFaceMeshModelSha256: EduFocus.Infrastructure.Attention.Detection.OnnxFaceMeshIrisExtractor.DefaultExpectedModelSha256,
                 IsAdvancedAttentionEntitled: () =>
                     licensing.HasCachedEntitlement(DesktopEntitlementCodes.AdvancedAttentionAi));
         });
@@ -466,7 +467,8 @@ public partial class App : Application
             AttentionAnalyzerFactory.CreateLazy(
                 "yunet",
                 provider.GetRequiredService<AttentionAnalyzerOptions>(),
-                Path.Combine(AppContext.BaseDirectory, "models")));
+                Path.Combine(AppContext.BaseDirectory, "models"),
+                provider.GetRequiredService<IAppLogger>()));
         services.AddSingleton<IAttentionPipelineUseCase, AttentionPipelineService>();
         services.AddSingleton(new AttentionThresholds());
         services.AddSingleton(AttentionMonitoringOptions.Default);

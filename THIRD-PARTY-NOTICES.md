@@ -127,7 +127,7 @@ trung cục bộ trong RAM:
 | Tệp | Giấy phép | Bản quyền | Nguồn |
 | --- | --- | --- | --- |
 | `face_detection_yunet_2023mar.onnx` | MIT | Copyright (c) 2020 Shiqi Yu | OpenCV Zoo — <https://github.com/opencv/opencv_zoo> |
-| `face_landmark_478.onnx` (MediaPipe Face Mesh / Attention Mesh 478 landmarks + iris, tùy chọn tầng 2) | Apache-2.0 | Copyright 2019–2023 The MediaPipe Authors (Google LLC) | MediaPipe — <https://github.com/google-ai-edge/mediapipe> |
+| `face_landmark_with_iris_int8.onnx` (MediaPipe Face Mesh V2 / Attention Mesh 478 landmarks + iris, tầng 2) | Apache-2.0 | Copyright 2019–2023 The MediaPipe Authors (Google LLC) | MediaPipe — <https://github.com/google-ai-edge/mediapipe> (`fernandotonon/QtMeshEditor-facemesh-onnx` rev `32714088ed9830a98df6ee653ad406a3b83ef014`) |
 | `haarcascade_frontalface_default.xml`, `haarcascade_eye_tree_eyeglasses.xml` | Apache-2.0 (dữ liệu OpenCV) | OpenCV team | <https://github.com/opencv/opencv/tree/4.x/data/haarcascades> |
 
 **Mật mã học Phase 9 (`Ed25519` & `X25519 + HKDF-SHA256 + AES-256-GCM`):** chữ ký chứng chỉ bản quyền ngoại tuyến

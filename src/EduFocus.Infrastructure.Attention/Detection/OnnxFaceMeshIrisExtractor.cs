@@ -12,6 +12,9 @@ namespace EduFocus.Infrastructure.Attention.Detection;
 /// </summary>
 public sealed class OnnxFaceMeshIrisExtractor : IFaceLandmarkIrisExtractor
 {
+    public const string DefaultExpectedModelSha256 =
+        "D16E5A55E6A480284D468EE32469692464049518C311662AB3956681DE31E3E9";
+
     private const long MaxAllowedModelBytes = 64L * 1024 * 1024;
     private const int DefaultInputSize = 192;
 
@@ -154,6 +157,7 @@ public sealed class OnnxFaceMeshIrisExtractor : IFaceLandmarkIrisExtractor
             results = _session.Run([NamedOnnxValue.CreateFromTensor(_inputName, tensor)]);
             Tensor<float>? landmarkTensor = null;
             var meshConfidence = 0.90f;
+            var confidenceAssigned = false;
 
             foreach (var output in results)
             {
@@ -163,10 +167,12 @@ public sealed class OnnxFaceMeshIrisExtractor : IFaceLandmarkIrisExtractor
                 {
                     landmarkTensor = t;
                 }
-                else if (t.Length == 1)
+                else if (t.Length == 1 && !confidenceAssigned)
                 {
+                    confidenceAssigned = true;
                     var rawScore = t.GetValue(0);
-                    meshConfidence = rawScore is >= 0f and <= 1f
+                    var isLogitOutput = output.Name.StartsWith("Identity", StringComparison.OrdinalIgnoreCase);
+                    meshConfidence = (!isLogitOutput && rawScore is >= 0f and <= 1f)
                         ? rawScore
                         : 1.0f / (1.0f + MathF.Exp(-Math.Clamp(rawScore, -20f, 20f)));
                 }

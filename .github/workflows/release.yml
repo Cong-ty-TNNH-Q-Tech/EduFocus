@@ -275,6 +275,12 @@ jobs:
         shell: pwsh
         run: |
           ./tools/AttentionPipelineSpike/fetch-models.ps1 -Destination publish/models
+          foreach ($m in @("face_detection_yunet_2023mar.onnx", "face_landmark_with_iris_int8.onnx")) {
+              $mp = Join-Path "publish/models" $m
+              if (-not (Test-Path -LiteralPath $mp -PathType Leaf)) {
+                  throw "Missing bundled attention ONNX model '$mp'."
+              }
+          }
 
       - name: Verify executable versions
         shell: pwsh

@@ -12,6 +12,11 @@ $models = @(
         Sha256 = '8F2383E4DD3CFBB4553EA8718107FC0423210DC964F9F4280604804ED2552FA4'
     },
     @{
+        Name = 'face_landmark_with_iris_int8.onnx'
+        Url  = 'https://huggingface.co/fernandotonon/QtMeshEditor-facemesh-onnx/resolve/32714088ed9830a98df6ee653ad406a3b83ef014/face_landmarks.onnx'
+        Sha256 = 'D16E5A55E6A480284D468EE32469692464049518C311662AB3956681DE31E3E9'
+    },
+    @{
         Name = 'haarcascade_frontalface_default.xml'
         Url  = 'https://raw.githubusercontent.com/opencv/opencv/4.x/data/haarcascades/haarcascade_frontalface_default.xml'
         Sha256 = '0F7D4527844EB514D4A4948E822DA90FBB16A34A0BBBBC6ADC6498747A5AAFB0'

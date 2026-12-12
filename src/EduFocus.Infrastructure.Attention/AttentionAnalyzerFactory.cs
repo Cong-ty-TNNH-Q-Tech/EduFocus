@@ -191,7 +191,18 @@ public static class AttentionAnalyzerFactory
             {
                 lock (_gate)
                 {
-                    return _inner?.Capabilities ?? AttentionCapabilities.BasicHeadPoseOnly;
+                    if (_inner is not null)
+                        return _inner.Capabilities;
+
+                    var stage2Entitled = _options.IsAdvancedAttentionEntitled?.Invoke() ?? true;
+                    var stage2Present = _options.EnableSecondStageGazeAndYawn
+                        && stage2Entitled
+                        && ResolveSecondStageModelPath(_options, _modelDirectory) is { } modelPath
+                        && File.Exists(modelPath);
+
+                    return stage2Present
+                        ? AttentionCapabilities.EyeGazeAndYawn
+                        : AttentionCapabilities.BasicHeadPoseOnly;
                 }
             }
         }

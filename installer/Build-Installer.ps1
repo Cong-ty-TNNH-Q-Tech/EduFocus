@@ -58,6 +58,17 @@ if (-not (Test-Path -LiteralPath $serviceExe -PathType Leaf)) {
     throw "Publish folder '$publish' does not contain EduFocus.Service.exe. Publish the Windows service into the payload first."
 }
 
+$requiredModels = @(
+    "models\face_detection_yunet_2023mar.onnx",
+    "models\face_landmark_with_iris_int8.onnx"
+)
+foreach ($relModel in $requiredModels) {
+    $modelFull = Join-Path $publish $relModel
+    if (-not (Test-Path -LiteralPath $modelFull -PathType Leaf)) {
+        throw "Publish folder '$publish' is missing required attention ONNX model '$relModel'. Run fetch-models.ps1 first."
+    }
+}
+
 if ([string]::IsNullOrWhiteSpace($OutputPath)) {
     $OutputPath = Join-Path (Join-Path $repoRoot "artifacts") ("EduFocus-{0}-win-x64.msi" -f $Version)
 }
