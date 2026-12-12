@@ -51,7 +51,20 @@ public static class MauiProgram
             sp.GetRequiredService<IBillingService>(),
             sp.GetRequiredService<AppState>(),
             sp.GetRequiredService<PushEventHub>()));
-        builder.Services.AddSingleton<SubscriptionPaywallViewModel>();
+        builder.Services.AddSingleton(sp => new SubscriptionPaywallViewModel(
+            sp.GetRequiredService<IBillingService>(),
+            sp.GetRequiredService<SubscriptionStateStore>(),
+            sp.GetRequiredService<IPairingService>(),
+            sp.GetRequiredService<IFamilyAdminService>(),
+            sp.GetRequiredService<AppState>(),
+            sp.GetRequiredService<SessionExpiryService>(),
+            uiDispatcher: static action =>
+            {
+                if (MainThread.IsMainThread)
+                    action();
+                else
+                    MainThread.BeginInvokeOnMainThread(action);
+            }));
         builder.Services.AddSingleton<SettingsViewModel>();
         builder.Services.AddSingleton<ISnapshotKeyStore, Platforms.Android.AndroidSnapshotKeyStore>();
         builder.Services.AddSingleton<ILiveSnapshotAuthService, AndroidLiveSnapshotAuthService>();

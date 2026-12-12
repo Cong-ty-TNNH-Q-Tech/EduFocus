@@ -11,6 +11,7 @@ namespace EduFocus.Parent.App.Views;
 public partial class SubscriptionPaywallPage : ContentPage
 {
     private readonly SubscriptionPaywallViewModel _viewModel;
+    private Microsoft.Maui.Controls.Window? _attachedWindow;
     private bool _subscribed;
     private bool _acting;
 
@@ -25,6 +26,8 @@ public partial class SubscriptionPaywallPage : ContentPage
     {
         base.OnAppearing();
         SubscribeEvents();
+        AttachWindowLifecycleHooks();
+        _viewModel.SetViewForegroundState(true);
         UpdateQrCodeView();
         await _viewModel.LoadAsync();
         UpdateQrCodeView();
@@ -32,9 +35,60 @@ public partial class SubscriptionPaywallPage : ContentPage
 
     protected override void OnDisappearing()
     {
+        _viewModel.SetViewForegroundState(false);
+        DetachWindowLifecycleHooks();
         UnsubscribeEvents();
         base.OnDisappearing();
     }
+
+    protected override void OnHandlerChanging(HandlerChangingEventArgs args)
+    {
+        if (args.NewHandler is null)
+        {
+            _viewModel.SetViewForegroundState(false);
+            DetachWindowLifecycleHooks();
+            UnsubscribeEvents();
+        }
+
+        base.OnHandlerChanging(args);
+    }
+
+    private void AttachWindowLifecycleHooks()
+    {
+        DetachWindowLifecycleHooks();
+        var windows = Microsoft.Maui.Controls.Application.Current?.Windows;
+        var window = Window ?? (windows is { Count: > 0 } ? windows[0] : null);
+        if (window is null)
+            return;
+
+        _attachedWindow = window;
+        _attachedWindow.Resumed += OnWindowResumed;
+        _attachedWindow.Activated += OnWindowResumed;
+    }
+
+    private void DetachWindowLifecycleHooks()
+    {
+        if (_attachedWindow is null)
+            return;
+
+        _attachedWindow.Resumed -= OnWindowResumed;
+        _attachedWindow.Activated -= OnWindowResumed;
+        _attachedWindow = null;
+    }
+
+    private void OnWindowResumed(object? sender, EventArgs e) =>
+        MainThread.BeginInvokeOnMainThread(async () =>
+        {
+            try
+            {
+                await _viewModel.OnAppResumedAsync();
+                UpdateQrCodeView();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"Paywall resume refresh failed: {ex.GetType().Name}");
+            }
+        });
 
     protected override bool OnBackButtonPressed()
     {
