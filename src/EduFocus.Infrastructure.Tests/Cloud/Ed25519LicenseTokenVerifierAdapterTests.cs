@@ -16,6 +16,9 @@ namespace EduFocus.Infrastructure.Tests.Cloud;
 
 public sealed class Ed25519LicenseTokenVerifierAdapterTests
 {
+    private static readonly byte[] Rfc8032TestVector2Seed =
+        Convert.FromHexString("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb");
+
     [Fact]
     public void Adapter_verifies_real_rfc8032_ed25519_signed_token_and_rejects_forged_or_mismatched_tokens()
     {
@@ -40,7 +43,7 @@ public sealed class Ed25519LicenseTokenVerifierAdapterTests
 
         var signedToken = Ed25519LicenseTokenVerifier.SignToken(
             payload,
-            Ed25519LicenseTokenVerifier.DefaultDevelopmentPrivateSeed);
+            Rfc8032TestVector2Seed);
 
         var valid = adapter.VerifyAndParse(signedToken, familyId, desktopId, now.AddDays(4));
         valid.IsValid.Should().BeTrue();
@@ -64,6 +67,62 @@ public sealed class Ed25519LicenseTokenVerifierAdapterTests
     }
 
     [Fact]
+    public void Release_host_mode_rejects_default_dev_key_and_env_var_overrides_and_accepts_only_embedded_production_key()
+    {
+        var familyId = Guid.NewGuid();
+        var desktopId = Guid.NewGuid();
+        var now = new DateTimeOffset(2026, 12, 12, 10, 0, 0, TimeSpan.Zero);
+        var (prodSeed, prodPub) = Curve25519Crypto.GenerateEd25519KeyPair();
+        var prodPubBase64 = Convert.ToBase64String(prodPub);
+
+        var payload = new LicenseLeasePayloadDto(
+            Version: 1,
+            FamilyId: familyId,
+            DesktopDeviceId: desktopId,
+            PlanCode: SubscriptionPlanCodes.B2CFamilyYearly,
+            SchoolOrganizationName: null,
+            Entitlements: EntitlementCodes.AllPro,
+            IssuedAtUnixSeconds: now.ToUnixTimeSeconds(),
+            SubscriptionExpiresUnixSeconds: now.AddDays(365).ToUnixTimeSeconds(),
+            LeaseExpiresUnixSeconds: now.AddDays(7).ToUnixTimeSeconds(),
+            GraceExpiresUnixSeconds: now.AddDays(10).ToUnixTimeSeconds());
+
+        var devSignedToken = Ed25519LicenseTokenVerifier.SignToken(payload, Rfc8032TestVector2Seed);
+        var prodSignedToken = Ed25519LicenseTokenVerifier.SignToken(payload, prodSeed);
+
+        // 1. Release host with no embedded key fails closed even if env var is supplied
+        var unconfiguredRelease = Ed25519LicenseTokenVerifierAdapter.CreateFromMetadataValue(
+            metadataPublicKeyBase64: null,
+            isReleaseBuild: true,
+            debugEnvironmentPublicKeyBase64: prodPubBase64);
+        unconfiguredRelease.IsConfigured.Should().BeFalse();
+        var unconfRes = unconfiguredRelease.VerifyAndParse(prodSignedToken, familyId, desktopId, now);
+        unconfRes.IsValid.Should().BeFalse();
+        unconfRes.ErrorCode.Should().Be(LicenseTokenErrors.InvalidPublicKey);
+
+        // 2. Release host MUST reject DefaultDevelopmentPublicKeyBase64 even if injected as metadata
+        var devMetadataRelease = Ed25519LicenseTokenVerifierAdapter.CreateFromMetadataValue(
+            metadataPublicKeyBase64: Ed25519LicenseTokenVerifier.DefaultDevelopmentPublicKeyBase64,
+            isReleaseBuild: true);
+        devMetadataRelease.IsConfigured.Should().BeFalse();
+        devMetadataRelease.VerifyAndParse(devSignedToken, familyId, desktopId, now).IsValid.Should().BeFalse();
+
+        // 3. Release host with real embedded production public key accepts prod token and rejects dev token
+        var prodRelease = Ed25519LicenseTokenVerifierAdapter.CreateFromMetadataValue(
+            metadataPublicKeyBase64: prodPubBase64,
+            isReleaseBuild: true);
+        prodRelease.IsConfigured.Should().BeTrue();
+        prodRelease.VerifyAndParse(prodSignedToken, familyId, desktopId, now).IsValid.Should().BeTrue();
+        prodRelease.VerifyAndParse(devSignedToken, familyId, desktopId, now).IsValid.Should().BeFalse();
+
+        // 4. Contracts assembly must NOT expose DefaultDevelopmentPrivateSeed field/property
+        typeof(Ed25519LicenseTokenVerifier)
+            .GetMember("DefaultDevelopmentPrivateSeed")
+            .Should()
+            .BeEmpty();
+    }
+
+    [Fact]
     public async Task CloudSyncClient_fetches_signed_license_lease_over_http()
     {
         var familyId = Guid.NewGuid();
@@ -82,7 +141,7 @@ public sealed class Ed25519LicenseTokenVerifierAdapterTests
             now.AddDays(10).ToUnixTimeSeconds());
         var signed = Ed25519LicenseTokenVerifier.SignToken(
             payload,
-            Ed25519LicenseTokenVerifier.DefaultDevelopmentPrivateSeed);
+            Rfc8032TestVector2Seed);
         var responseDto = new LicenseLeaseResponseDto(
             signed,
             payload,

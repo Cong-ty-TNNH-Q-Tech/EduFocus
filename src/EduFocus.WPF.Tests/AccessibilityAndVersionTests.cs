@@ -265,6 +265,10 @@ public sealed class AccessibilityAndVersionTests
         var wpfCsproj = File.ReadAllText(Path.Combine(wpfDir, "EduFocus.WPF.csproj"));
         wpfCsproj.Should().Contain("Include=\"UpdaterPinnedThumbprints\"");
         wpfCsproj.Should().Contain("Include=\"UpdaterPinnedSpkiSha256\"");
+        wpfCsproj.Should().Contain("Include=\"LicensePinnedPublicKeyBase64\"");
+
+        var serviceCsproj = File.ReadAllText(Path.Combine(repoRoot, "src", "EduFocus.Service", "EduFocus.Service.csproj"));
+        serviceCsproj.Should().Contain("Include=\"LicensePinnedPublicKeyBase64\"");
     }
 
 #if !DEBUG

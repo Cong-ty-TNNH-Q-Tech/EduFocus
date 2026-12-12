@@ -160,14 +160,80 @@ public sealed class LicenseLeaseSignatureTests
         Assert.False(rolledBack.IsValid);
         Assert.Equal(LicenseTokenErrors.ClockRollback, rolledBack.ErrorCode);
 
-        // 6. Expired past graceExp rejected
-        var expired = Ed25519LicenseTokenVerifier.VerifyAndParse(
+        // 6. Expired past 7-day lease + 72h offline grace (Day 10 + 1 min) rejected EVEN THOUGH subscription has 20 days left!
+        var inOfflineGrace = Ed25519LicenseTokenVerifier.VerifyAndParse(
             lease.SignedToken,
             pubKey,
             familyId,
             desktopId,
-            graceEnd.AddMinutes(1));
-        Assert.False(expired.IsValid);
-        Assert.Equal(LicenseTokenErrors.LeaseExpired, expired.ErrorCode);
+            now.AddDays(8));
+        Assert.True(inOfflineGrace.IsValid);
+        Assert.True(inOfflineGrace.IsInGracePeriod);
+
+        var expiredOfflineLease = Ed25519LicenseTokenVerifier.VerifyAndParse(
+            lease.SignedToken,
+            pubKey,
+            familyId,
+            desktopId,
+            now.AddDays(10).AddMinutes(1));
+        Assert.False(expiredOfflineLease.IsValid);
+        Assert.Equal(LicenseTokenErrors.LeaseExpired, expiredOfflineLease.ErrorCode);
+
+        // 7. Same-second verification of an already-expired subscription MUST return LeaseExpired (never IsValid = true)
+        var expiredStatus = status with
+        {
+            Status = SubscriptionStatusCode.Expired,
+            CurrentPeriodEndUtc = now.AddDays(-2),
+            GraceUntilUtc = now.AddDays(-1),
+            Entitlements = [],
+        };
+        var expiredLease = signer.IssueLease(expiredStatus, desktopId, now);
+        var sameSecondCheck = Ed25519LicenseTokenVerifier.VerifyAndParse(
+            expiredLease.SignedToken,
+            pubKey,
+            familyId,
+            desktopId,
+            now);
+        Assert.False(sameSecondCheck.IsValid);
+        Assert.Equal(LicenseTokenErrors.LeaseExpired, sameSecondCheck.ErrorCode);
+    }
+
+    [Fact]
+    public void Production_signer_fails_closed_without_generating_ephemeral_random_keys_when_unconfigured()
+    {
+        var prodEnv = new StubHostEnvironment("Production");
+        var signer = new Ed25519LicenseLeaseSigner(
+            Options.Create(new BillingOptions { LicenseSigningPrivateKeyBase64 = "" }),
+            prodEnv);
+
+        Assert.False(signer.IsConfigured);
+        Assert.Empty(signer.PublicKeyBase64);
+
+        var now = DateTimeOffset.UtcNow;
+        var status = new FamilySubscriptionStatusDto(
+            Guid.NewGuid(),
+            SubscriptionPlanCodes.B2CFamilyYearly,
+            "Gói Năm",
+            SubscriptionStatusCode.Active,
+            SubscriptionSourceCode.VietQrPayOs,
+            now,
+            now.AddYears(1),
+            now.AddYears(1).AddHours(72),
+            null,
+            null,
+            EntitlementCodes.AllPro,
+            3,
+            3,
+            now);
+
+        Assert.Throws<InvalidOperationException>(() => signer.IssueLease(status, Guid.NewGuid(), now));
+    }
+
+    private sealed class StubHostEnvironment(string environmentName) : Microsoft.Extensions.Hosting.IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = environmentName;
+        public string ApplicationName { get; set; } = "EduFocus.Cloud.Tests";
+        public string ContentRootPath { get; set; } = AppContext.BaseDirectory;
+        public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } = null!;
     }
 }
