@@ -304,6 +304,8 @@ public sealed class CloudSchemaTests
         Assert.False(await db.NotificationPreferences.AnyAsync(x => x.FamilyId == familyId));
         Assert.False(await db.PairingSessions.AnyAsync(x => x.FamilyId == familyId));
         Assert.False(await db.Commands.AnyAsync(x => x.FamilyId == familyId));
+        Assert.False(await db.DeviceSnapshotKeys.AnyAsync(x => x.FamilyId == familyId));
+        Assert.False(await db.EncryptedSnapshots.AnyAsync(x => x.FamilyId == familyId));
         Assert.False(await db.DeviceProtectionStates.AnyAsync(x => x.FamilyId == familyId));
         Assert.False(await db.DeviceTokens.AnyAsync());
         Assert.False(await db.PushRegistrations.AnyAsync());

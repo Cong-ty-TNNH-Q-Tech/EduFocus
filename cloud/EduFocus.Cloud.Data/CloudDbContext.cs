@@ -26,6 +26,8 @@ public sealed class CloudDbContext(DbContextOptions<CloudDbContext> options) : D
     public DbSet<SchoolOrganization> SchoolOrganizations => Set<SchoolOrganization>();
     public DbSet<SchoolVoucher> SchoolVouchers => Set<SchoolVoucher>();
     public DbSet<SchoolSeatAllocation> SchoolSeatAllocations => Set<SchoolSeatAllocation>();
+    public DbSet<DeviceSnapshotKey> DeviceSnapshotKeys => Set<DeviceSnapshotKey>();
+    public DbSet<EncryptedSnapshot> EncryptedSnapshots => Set<EncryptedSnapshot>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {

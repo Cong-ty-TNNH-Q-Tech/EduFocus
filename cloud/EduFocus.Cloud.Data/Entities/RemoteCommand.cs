@@ -4,6 +4,14 @@ public enum RemoteCommandKind
 {
     EnableProtection,
     DisableProtection,
+    CaptureSnapshot,
+}
+
+public enum SnapshotMode
+{
+    Screen,
+    Webcam,
+    Both,
 }
 
 public enum RemoteCommandStatus
@@ -30,4 +38,6 @@ public sealed class RemoteCommand
     public DateTimeOffset ExpiresAtUtc { get; set; }
     public string? ResultCode { get; set; }
     public string? ResultMessage { get; set; }
+    public SnapshotMode? SnapshotMode { get; set; }
+    public DateTimeOffset? PayloadReadyAtUtc { get; set; }
 }

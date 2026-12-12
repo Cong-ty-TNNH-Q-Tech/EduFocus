@@ -12,7 +12,10 @@ internal sealed class RemoteCommandConfiguration : IEntityTypeConfiguration<Remo
         {
             table.HasCheckConstraint(
                 "CK_Commands_Kind",
-                "\"Kind\" IN ('EnableProtection', 'DisableProtection')");
+                "\"Kind\" IN ('EnableProtection', 'DisableProtection', 'CaptureSnapshot')");
+            table.HasCheckConstraint(
+                "CK_Commands_SnapshotMode",
+                "\"SnapshotMode\" IS NULL OR \"SnapshotMode\" IN ('Screen', 'Webcam', 'Both')");
             table.HasCheckConstraint(
                 "CK_Commands_Status",
                 "\"Status\" IN ('Pending', 'Delivered', 'Succeeded', 'Failed', 'Expired', 'Cancelled')");
@@ -33,6 +36,9 @@ internal sealed class RemoteCommandConfiguration : IEntityTypeConfiguration<Remo
         builder.Property(x => x.ExpiresAtUtc).IsRequired();
         builder.Property(x => x.ResultCode).HasMaxLength(64);
         builder.Property(x => x.ResultMessage).HasMaxLength(256);
+        builder.Property(x => x.SnapshotMode)
+            .HasConversion<string>()
+            .HasMaxLength(16);
 
         builder.HasOne<Family>()
             .WithMany()

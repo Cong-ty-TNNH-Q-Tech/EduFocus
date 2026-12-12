@@ -536,6 +536,9 @@ namespace EduFocus.Cloud.Data.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("TEXT");
 
+                    b.Property<long?>("PayloadReadyAtUtc")
+                        .HasColumnType("INTEGER");
+
                     b.Property<Guid>("RequestedByDeviceId")
                         .HasColumnType("TEXT");
 
@@ -545,6 +548,10 @@ namespace EduFocus.Cloud.Data.Migrations
 
                     b.Property<string>("ResultMessage")
                         .HasMaxLength(256)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SnapshotMode")
+                        .HasMaxLength(16)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Status")
@@ -570,7 +577,9 @@ namespace EduFocus.Cloud.Data.Migrations
 
                     b.ToTable("Commands", null, t =>
                         {
-                            t.HasCheckConstraint("CK_Commands_Kind", "\"Kind\" IN ('EnableProtection', 'DisableProtection')");
+                            t.HasCheckConstraint("CK_Commands_Kind", "\"Kind\" IN ('EnableProtection', 'DisableProtection', 'CaptureSnapshot')");
+
+                            t.HasCheckConstraint("CK_Commands_SnapshotMode", "\"SnapshotMode\" IS NULL OR \"SnapshotMode\" IN ('Screen', 'Webcam', 'Both')");
 
                             t.HasCheckConstraint("CK_Commands_Status", "\"Status\" IN ('Pending', 'Delivered', 'Succeeded', 'Failed', 'Expired', 'Cancelled')");
                         });
@@ -1113,6 +1122,75 @@ namespace EduFocus.Cloud.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EduFocus.Cloud.Data.Entities.DeviceSnapshotKey", b =>
+                {
+                    b.Property<Guid>("DeviceId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("FamilyId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PublicKeyBase64")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("UpdatedAtUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("DeviceId");
+
+                    b.HasIndex("FamilyId")
+                        .HasDatabaseName("IX_DeviceSnapshotKeys_FamilyId");
+
+                    b.ToTable("DeviceSnapshotKeys", (string)null);
+                });
+
+            modelBuilder.Entity("EduFocus.Cloud.Data.Entities.EncryptedSnapshot", b =>
+                {
+                    b.Property<Guid>("CommandId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("ByteLength")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<byte[]>("Ciphertext")
+                        .IsRequired()
+                        .HasColumnType("BLOB");
+
+                    b.Property<long>("CreatedAtUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("DesktopDeviceId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("ExpiresAtUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("FamilyId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("RecipientDeviceId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("CommandId");
+
+                    b.HasIndex("DesktopDeviceId");
+
+                    b.HasIndex("ExpiresAtUtc")
+                        .HasDatabaseName("IX_EncryptedSnapshots_ExpiresAtUtc");
+
+                    b.HasIndex("FamilyId")
+                        .HasDatabaseName("IX_EncryptedSnapshots_FamilyId");
+
+                    b.HasIndex("RecipientDeviceId");
+
+                    b.ToTable("EncryptedSnapshots", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_EncryptedSnapshots_ByteLength", "\"ByteLength\" >= 62 AND \"ByteLength\" <= 524288");
+                        });
+                });
+
             modelBuilder.Entity("EduFocus.Cloud.Data.Entities.CloudAuditLog", b =>
                 {
                     b.HasOne("EduFocus.Cloud.Data.Entities.Device", null)
@@ -1329,6 +1407,48 @@ namespace EduFocus.Cloud.Data.Migrations
                     b.HasOne("EduFocus.Cloud.Data.Entities.SchoolOrganization", null)
                         .WithMany()
                         .HasForeignKey("SchoolOrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EduFocus.Cloud.Data.Entities.DeviceSnapshotKey", b =>
+                {
+                    b.HasOne("EduFocus.Cloud.Data.Entities.Device", null)
+                        .WithMany()
+                        .HasForeignKey("DeviceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("EduFocus.Cloud.Data.Entities.Family", null)
+                        .WithMany()
+                        .HasForeignKey("FamilyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EduFocus.Cloud.Data.Entities.EncryptedSnapshot", b =>
+                {
+                    b.HasOne("EduFocus.Cloud.Data.Entities.RemoteCommand", null)
+                        .WithMany()
+                        .HasForeignKey("CommandId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("EduFocus.Cloud.Data.Entities.Device", null)
+                        .WithMany()
+                        .HasForeignKey("DesktopDeviceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("EduFocus.Cloud.Data.Entities.Family", null)
+                        .WithMany()
+                        .HasForeignKey("FamilyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("EduFocus.Cloud.Data.Entities.Device", null)
+                        .WithMany()
+                        .HasForeignKey("RecipientDeviceId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
