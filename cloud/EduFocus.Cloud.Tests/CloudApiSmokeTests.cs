@@ -96,6 +96,8 @@ public sealed class CloudApiSmokeTests
     [InlineData("RateLimiting:CommandCreatePerHour", "0")]
     [InlineData("Push:MaxWebSocketConnectionsPerFamily", "0")]
     [InlineData("Push:WebSocketIdleTimeoutSeconds", "15")]
+    [InlineData("Billing:LicenseSigningPrivateKeyBase64", "not-valid-32-byte-seed")]
+    [InlineData("Billing:LeaseDurationDays", "0")]
     public async Task Invalid_startup_options_are_rejected_by_ValidateOnStart(string key, string value)
     {
         await using var factory = new CloudApiFactory(
