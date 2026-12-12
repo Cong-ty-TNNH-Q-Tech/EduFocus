@@ -7,31 +7,172 @@ public static class AttentionClassifier
     public static AttentionClassification Classify(
         FaceObservation observation,
         double luminance,
-        AttentionThresholds thresholds)
+        AttentionThresholds thresholds) =>
+        Classify(observation, luminance, thresholds, temporal: null);
+
+    public static AttentionClassification Classify(
+        FaceObservation observation,
+        double luminance,
+        AttentionThresholds thresholds,
+        TemporalAttentionSnapshot? temporal)
     {
+        ArgumentNullException.ThrowIfNull(observation);
+        ArgumentNullException.ThrowIfNull(thresholds);
+
         if (!observation.CameraAvailable)
-            return new AttentionClassification(RawAttentionState.CameraUnavailable, 0, "camera-unavailable");
+            return new AttentionClassification(RawAttentionState.CameraUnavailable, 0, AttentionReasons.CameraUnavailable);
 
         if (!observation.FacePresent)
         {
             if (luminance < thresholds.LowLightLuminance)
-                return new AttentionClassification(RawAttentionState.LowLight, 0.1f, "no-face-low-light");
+                return new AttentionClassification(RawAttentionState.LowLight, 0.1f, AttentionReasons.NoFaceLowLight);
 
-            return new AttentionClassification(RawAttentionState.Absent, 0.5f, "no-face");
+            return new AttentionClassification(RawAttentionState.Absent, 0.5f, AttentionReasons.NoFace);
         }
 
-        // Eye closure is only available when the model supplies an EAR-like
-        // signal; a null value means "unknown, do not guess".
+        if (TryClassifyDrowsiness(observation, thresholds, temporal) is { } drowsyClassification)
+            return drowsyClassification;
+
+        if (thresholds.EnableEyeGazeTracking
+            && observation.GazeReliable
+            && observation.GazeHorizontalRatio.HasValue
+            && observation.GazeVerticalRatio.HasValue)
+        {
+            return ClassifyWithGazeFusion(observation, thresholds);
+        }
+
+        return ClassifyHeadPoseOnly(observation, thresholds);
+    }
+
+    private static AttentionClassification? TryClassifyDrowsiness(
+        FaceObservation observation,
+        AttentionThresholds thresholds,
+        TemporalAttentionSnapshot? temporal)
+    {
+        if (temporal is not null)
+        {
+            if (temporal.IsSustainedEyeClosure)
+            {
+                return new AttentionClassification(
+                    RawAttentionState.Drowsy,
+                    observation.Confidence,
+                    AttentionReasons.EyesClosedSustained);
+            }
+
+            if (temporal.Perclos60 is { } perclos60 && perclos60 >= thresholds.PerclosDrowsyRatio)
+            {
+                return new AttentionClassification(
+                    RawAttentionState.Drowsy,
+                    observation.Confidence,
+                    AttentionReasons.PerclosHigh);
+            }
+
+            if (thresholds.EnableYawnDetection && (
+                temporal.YawnCount10m >= thresholds.FrequentYawnCountPer10Min
+                || (temporal.YawnCount5m >= 1 && temporal.Perclos60 is { } combinedP60 && combinedP60 >= thresholds.CombinedYawnPerclosRatio)))
+            {
+                return new AttentionClassification(
+                    RawAttentionState.Drowsy,
+                    observation.Confidence,
+                    AttentionReasons.FrequentYawning);
+            }
+
+            // When EAR is absent on the observation, honour legacy explicit EyesClosed flag.
+            if (observation.EyeAspectRatio is null && observation.EyesClosed == true)
+            {
+                return new AttentionClassification(
+                    RawAttentionState.Drowsy,
+                    observation.Confidence,
+                    AttentionReasons.EyesClosed);
+            }
+
+            return null;
+        }
+
+        // Legacy/single-frame path: Eye closure is only available when the model supplies
+        // an EAR-derived signal; a null value means "unknown, do not guess".
         if (observation.EyesClosed == true)
-            return new AttentionClassification(RawAttentionState.Drowsy, observation.Confidence, "eyes-closed");
+        {
+            return new AttentionClassification(
+                RawAttentionState.Drowsy,
+                observation.Confidence,
+                AttentionReasons.EyesClosed);
+        }
+
+        return null;
+    }
+
+    private static AttentionClassification ClassifyWithGazeFusion(
+        FaceObservation observation,
+        AttentionThresholds thresholds)
+    {
+        var signedYaw = observation.SignedHeadYawRatio ?? observation.HeadYawRatio;
+        var signedPitch = observation.SignedHeadPitchRatio ?? observation.HeadPitchRatio;
+        var gazeX = observation.GazeHorizontalRatio!.Value - thresholds.GazeCalibrationOffsetX;
+        var gazeY = observation.GazeVerticalRatio!.Value - thresholds.GazeCalibrationOffsetY;
+
+        var combinedHorizontal = Math.Abs(signedYaw + thresholds.GazeHorizontalWeight * gazeX);
+        var combinedVertical = signedPitch + thresholds.GazeVerticalWeight * gazeY;
+
+        if (combinedHorizontal > thresholds.GazeHorizontalThreshold)
+        {
+            return new AttentionClassification(
+                RawAttentionState.Distracted,
+                observation.Confidence,
+                AttentionReasons.GazeOffScreenHorizontal);
+        }
+
+        if (!thresholds.AllowNoteTakingDownGaze && combinedVertical > thresholds.GazeDownPhoneThreshold)
+        {
+            return new AttentionClassification(
+                RawAttentionState.Distracted,
+                observation.Confidence,
+                AttentionReasons.GazeDownOffScreen);
+        }
+
+        var absYaw = Math.Abs(signedYaw);
+        var absPitch = Math.Abs(signedPitch);
+        var pitchWithinBounds = absPitch <= thresholds.PitchRatio
+            || (thresholds.AllowNoteTakingDownGaze && signedPitch >= 0 && combinedVertical <= thresholds.GazeDownPhoneThreshold + 0.25);
+
+        if (absYaw > thresholds.YawRatio && combinedHorizontal <= thresholds.GazeCompensatedFrontalThreshold && pitchWithinBounds)
+        {
+            return new AttentionClassification(
+                RawAttentionState.Focused,
+                observation.Confidence,
+                AttentionReasons.GazeCompensatedFrontal);
+        }
+
+        if (absYaw <= thresholds.YawRatio && pitchWithinBounds)
+        {
+            return new AttentionClassification(
+                RawAttentionState.Focused,
+                observation.Confidence,
+                AttentionReasons.Frontal);
+        }
+
+        return new AttentionClassification(
+            RawAttentionState.Distracted,
+            observation.Confidence,
+            AttentionReasons.OffScreen);
+    }
+
+    private static AttentionClassification ClassifyHeadPoseOnly(
+        FaceObservation observation,
+        AttentionThresholds thresholds)
+    {
+        var pitchAllowed = observation.HeadPitchRatio <= thresholds.PitchRatio
+            || (thresholds.AllowNoteTakingDownGaze
+                && (observation.SignedHeadPitchRatio is null or >= 0)
+                && observation.HeadPitchRatio <= thresholds.GazeDownPhoneThreshold + 0.15);
 
         var frontal = observation.LandmarksAvailable
-            ? observation.HeadYawRatio <= thresholds.YawRatio && observation.HeadPitchRatio <= thresholds.PitchRatio
+            ? observation.HeadYawRatio <= thresholds.YawRatio && pitchAllowed
             : observation.HeadYawRatio <= thresholds.NoLandmarkYawRatio &&
               observation.HeadPitchRatio <= thresholds.NoLandmarkPitchRatio;
 
         return frontal
-            ? new AttentionClassification(RawAttentionState.Focused, observation.Confidence, "frontal")
-            : new AttentionClassification(RawAttentionState.Distracted, observation.Confidence, "off-screen");
+            ? new AttentionClassification(RawAttentionState.Focused, observation.Confidence, AttentionReasons.Frontal)
+            : new AttentionClassification(RawAttentionState.Distracted, observation.Confidence, AttentionReasons.OffScreen);
     }
 }

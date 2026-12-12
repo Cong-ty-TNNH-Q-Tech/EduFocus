@@ -20,7 +20,15 @@ public sealed record FaceObservation(
     double HeadYawRatio,
     double HeadPitchRatio,
     bool LandmarksAvailable,
-    bool? EyesClosed = null)
+    bool? EyesClosed = null,
+    double? EyeAspectRatio = null,
+    double? MouthAspectRatio = null,
+    double? GazeHorizontalRatio = null,
+    double? GazeVerticalRatio = null,
+    bool GazeReliable = false,
+    double? SignedHeadYawRatio = null,
+    double? SignedHeadPitchRatio = null,
+    float? MouthConfidence = null)
 {
     public static FaceObservation CameraUnavailable { get; } = new(
         CameraAvailable: false,

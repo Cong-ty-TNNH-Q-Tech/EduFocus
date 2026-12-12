@@ -3,7 +3,7 @@ using EduFocus.Domain.Entities;
 namespace EduFocus.Domain.Attention;
 
 /// <summary>
-/// Attention and coverage view of a study session for reports (UC08, UC10).
+/// Attention and coverage view of a study session for reports (UC08, UC10, UC21).
 /// Coverage compares monitored time with the time monitoring was expected, so
 /// camera outages lower coverage instead of lowering attention. Monitored time
 /// is always derived from the four attention counters and never includes
@@ -16,7 +16,9 @@ public sealed record SessionAttentionSummary(
     int DrowsySeconds,
     int CameraUnavailableSeconds,
     int MonitoringEligibleSeconds,
-    double? ConfidenceAvg)
+    double? ConfidenceAvg,
+    int YawnCount = 0,
+    int GazeDistractedSeconds = 0)
 {
     public const double LowCoverageThresholdPercent = 50;
 
@@ -30,6 +32,12 @@ public sealed record SessionAttentionSummary(
     public double? AttentionPercent =>
         MonitoredSeconds > 0 ? FocusedSeconds * 100.0 / MonitoredSeconds : null;
 
+    public double? DrowsyPercent =>
+        MonitoredSeconds > 0 ? DrowsySeconds * 100.0 / MonitoredSeconds : null;
+
+    public double? GazeDistractedPercent =>
+        MonitoredSeconds > 0 ? Math.Min(DistractedSeconds, Math.Max(0, GazeDistractedSeconds)) * 100.0 / MonitoredSeconds : null;
+
     public double? CoveragePercent =>
         MonitoringEligibleSeconds > 0 ? Math.Min(100.0, MonitoredSeconds * 100.0 / MonitoringEligibleSeconds) : null;
 
@@ -38,7 +46,10 @@ public sealed record SessionAttentionSummary(
 
     public string? Warning => IsCoverageLow ? LowCoverageWarning : null;
 
-    public static SessionAttentionSummary From(StudySession session)
+    public static SessionAttentionSummary From(
+        StudySession session,
+        int yawnCount = 0,
+        int gazeDistractedSeconds = 0)
     {
         ArgumentNullException.ThrowIfNull(session);
 
@@ -49,6 +60,8 @@ public sealed record SessionAttentionSummary(
             session.DrowsySeconds,
             session.CameraUnavailableSeconds,
             session.MonitoringEligibleSeconds,
-            session.ConfidenceAvg);
+            session.ConfidenceAvg,
+            YawnCount: Math.Max(0, yawnCount),
+            GazeDistractedSeconds: Math.Max(0, gazeDistractedSeconds));
     }
 }
