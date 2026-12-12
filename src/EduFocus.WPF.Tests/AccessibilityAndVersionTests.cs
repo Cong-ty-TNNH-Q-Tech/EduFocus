@@ -90,11 +90,19 @@ public sealed class AccessibilityAndVersionTests
         mainWindowXaml.Should().Contain("OpenParentModeButton");
         mainWindowXaml.Should().Contain("FocusAudioToggleButton");
         mainWindowXaml.Should().Contain("FocusAudioVolumeSlider");
+        mainWindowXaml.Should().Contain("StudentFatiguePromptBanner");
+        mainWindowXaml.Should().Contain("DismissFatiguePromptButton");
 
         var parentModeXaml = File.ReadAllText(Path.Combine(wpfDir, "ParentModeWindow.xaml"));
         parentModeXaml.Should().Contain("ParentSidebarNav");
         parentModeXaml.Should().Contain("ParentLoginPinBox");
         parentModeXaml.Should().Contain("ProtectionTabToggleButton");
+        parentModeXaml.Should().Contain("CalibrateGazeButton");
+        parentModeXaml.Should().Contain("ResetGazeCalibrationButton");
+        parentModeXaml.Should().Contain("AllowNoteTakingDownGazeCheckBox");
+        parentModeXaml.Should().Contain("ReportYawnCountTile");
+        parentModeXaml.Should().Contain("ReportGazeDistractedTile");
+        parentModeXaml.Should().Contain("ReportDrowsyDurationTile");
         parentModeXaml.Should().Contain("ScheduleStartTimeBox");
         parentModeXaml.Should().Contain("BlockRuleValueBox");
         parentModeXaml.Should().Contain("CloudDesktopNameBox");

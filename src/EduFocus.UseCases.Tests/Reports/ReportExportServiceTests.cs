@@ -394,6 +394,54 @@ public sealed class ReportExportServiceTests
         ReportCsvWriter.EscapeCell("Text\tWithTab").Should().Be("\"Text\tWithTab\"");
     }
 
+    [Fact]
+    public async Task Export_includes_yawn_count_gaze_distracted_seconds_drowsy_seconds_and_safe_reason_codes()
+    {
+        var sessions = new FakeStudySessionRepository();
+        var samples = new FakeActivitySampleRepository();
+        var events = new FakeAttentionEventRepository();
+
+        var session = StudySession.Start(Start, Day, SessionTrigger.Manual, monitoringEnabled: true);
+        session.AddActiveSeconds(600, Start.AddSeconds(1));
+        session.AddCategorySeconds(ActivityCategory.Study, 500, Start.AddSeconds(2));
+        session.AddMonitoringEligibleSeconds(600, Start.AddSeconds(3));
+        session.AddAttentionSeconds(AttentionState.Focused, 400, Start.AddSeconds(4));
+        session.AddAttentionSeconds(AttentionState.Distracted, 90, Start.AddSeconds(5));
+        session.AddAttentionSeconds(AttentionState.Drowsy, 45, Start.AddSeconds(6));
+        session.IncrementYawnCount(Start.AddSeconds(7), 3);
+        session.AddGazeDistractedSeconds(75, Start.AddSeconds(8));
+        session.Complete(Start.AddMinutes(10));
+        sessions.Sessions.Add(session);
+
+        var closedEvent = AttentionEvent.Open(
+            session.Id,
+            AttentionState.Distracted,
+            Start.AddMinutes(1),
+            confidence: 0.88,
+            reasonCode: AttentionReasons.GazeOffScreenHorizontal);
+        closedEvent.Close(Start.AddMinutes(2));
+        events.Events.Add(closedEvent);
+
+        var report = await CreateReportAsync(sessions, samples, events);
+        var store = new FakeCsvExportStore();
+
+        await CreateService(samples, store).ExportCsvAsync(report);
+
+        var rows = ParseCsv(store.Content!);
+        var header = rows[0];
+        var summary = SingleRow(rows, "Tổng hợp");
+        Cell(header, summary, "Số lần ngáp").Should().Be("3");
+        Cell(header, summary, "Liếc mắt rời màn hình (giây)").Should().Be("75");
+        Cell(header, summary, "Buồn ngủ (giây)").Should().Be("45");
+
+        var sessionRow = SingleRow(rows, "Phiên học");
+        Cell(header, sessionRow, "Số lần ngáp").Should().Be("3");
+        Cell(header, sessionRow, "Liếc mắt rời màn hình (giây)").Should().Be("75");
+
+        var eventRow = SingleRow(rows, "Sự kiện tập trung");
+        Cell(header, eventRow, "Ghi chú").Should().Be(AttentionReasons.GazeOffScreenHorizontal);
+    }
+
     private static ReportExportService CreateService(
         FakeActivitySampleRepository samples,
         FakeCsvExportStore store,
