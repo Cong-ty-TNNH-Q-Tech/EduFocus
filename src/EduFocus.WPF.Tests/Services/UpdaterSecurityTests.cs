@@ -10,6 +10,7 @@ using EduFocus.Ports.DTOs;
 using EduFocus.Ports.Inbound;
 using EduFocus.Ports.Outbound.Persistence;
 using EduFocus.Ports.Outbound.Services;
+using EduFocus.UseCases.Protection;
 using EduFocus.WPF.Services;
 using EduFocus.WPF.Tests.TestSupport;
 using EduFocus.WPF.ViewModels;
@@ -523,6 +524,53 @@ public sealed class UpdaterSecurityTests : IDisposable
         protection.EnableCalls.Should().Be(1);
         vm.HasError.Should().BeTrue();
         vm.IsDownloading.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Service_managed_msi_upgrade_keeps_protection_enabled_fail_closed_and_builds_env_safe_relaunch_process()
+    {
+        var msiBytes = Encoding.UTF8.GetBytes("signed-service-managed-msi");
+        var releaseJson = BuildGitHubReleaseListJson("v99.0.0", msiBytes.Length);
+        var exitState = new AppExitState();
+        var protection = new RecordingProtectionUseCase();
+        var shutdownRequested = false;
+
+        using var updater = CreateFullFlowUpdater(
+            releaseJson,
+            msiBytes,
+            BuildManifest(msiBytes, "EduFocus-99.0.0-win-x64.msi"),
+            exitState,
+            _ => true,
+            () => shutdownRequested = true);
+
+        var settings = CreateProtectionAndUpdateEnabledSettings();
+        var vm = new UpdateViewModel(
+            updater,
+            new StubSettingsRepo(settings),
+            new AuthenticatedParentStub(),
+            protection,
+            exitState,
+            new RecordingLogger(),
+            new ProtectionHostModeOptions { ServiceManaged = true });
+
+        await vm.CheckForUpdateAsync();
+        await vm.DownloadAndInstallAsync();
+
+        shutdownRequested.Should().BeTrue();
+        exitState.IsExitApproved.Should().BeTrue();
+        protection.DisableForExitCalls.Should().Be(0, "ServiceManaged upgrades must keep AppSettings.ProtectionEnabled = true fail-closed in SQLite");
+        settings.ProtectionEnabled.Should().BeTrue();
+
+        var trickyMsiPath = @"C:\ProgramData\EduFocus\Updates\EduFocus-update-$('$(calc)')\EduFocus-99.0.0.msi";
+        var startInfo = UpdaterService.BuildInstallerAndRelaunchStartInfo(trickyMsiPath, _appExePath);
+        startInfo.UseShellExecute.Should().BeFalse();
+        if (startInfo.FileName.EndsWith("powershell.exe", StringComparison.OrdinalIgnoreCase))
+        {
+            startInfo.CreateNoWindow.Should().BeTrue();
+            startInfo.Environment["EDUFOCUS_MSI_PATH"].Should().Be(trickyMsiPath);
+            startInfo.Environment["EDUFOCUS_RELAUNCH_EXE"].Should().Be(_appExePath);
+            string.Join(" ", startInfo.ArgumentList).Should().NotContain("calc", "paths must be passed via environment variables, never interpolated into script text");
+        }
     }
 
     private UpdaterTrustOptions CreatePinnedTrustOptions() => new()
