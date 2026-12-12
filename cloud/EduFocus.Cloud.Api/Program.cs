@@ -26,6 +26,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Options;
 using Serilog;
 using Serilog.Events;
 using Serilog.Formatting.Compact;
@@ -248,6 +249,14 @@ builder.Services.AddOptions<BillingOptions>()
     .ValidateOnStart();
 builder.Services.AddScoped<IFamilyEntitlementEvaluator, FamilyEntitlementEvaluator>();
 builder.Services.AddSingleton<ILicenseLeaseSigner, Ed25519LicenseLeaseSigner>();
+builder.Services.AddSingleton<GooglePlayBillingVerifier>();
+builder.Services.AddSingleton<IBillingGateway>(sp =>
+{
+    var opts = sp.GetRequiredService<IOptions<BillingOptions>>();
+    return string.Equals(opts.Value.Provider, "Sandbox", StringComparison.OrdinalIgnoreCase)
+        ? new SandboxBillingGateway(opts)
+        : new VietQrPayOsBillingGateway(opts);
+});
 builder.Services.AddScoped<CloudMaintenanceService>();
 builder.Services.AddHostedService<CloudMaintenanceWorker>();
 builder.Services.AddOptions<CloudApiOptions>()
@@ -441,6 +450,7 @@ v1.MapCommandEndpoints();
 v1.MapProtectionEndpoints();
 v1.MapFamilyEndpoints();
 v1.MapBillingReadEndpoints();
+v1.MapBillingCheckoutEndpoints();
 
 static bool IsValidHttpBaseUrl(string? url) =>
     !string.IsNullOrWhiteSpace(url)

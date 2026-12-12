@@ -25,6 +25,6 @@ public static class ApiResults
     public static IResult Forbidden(string message) =>
         Error(StatusCodes.Status403Forbidden, "forbidden", message);
 
-    public static IResult NotFound() =>
-        Error(StatusCodes.Status404NotFound, "not_found", "Không tìm thấy dữ liệu.");
+    public static IResult NotFound(string message = "Không tìm thấy dữ liệu.") =>
+        Error(StatusCodes.Status404NotFound, "not_found", message);
 }
