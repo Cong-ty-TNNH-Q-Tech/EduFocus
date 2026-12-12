@@ -174,7 +174,7 @@
                                 BackgroundColor="Black"
                                 Padding="0"
                                 InputTransparent="False">
-                            <Grid ClipToBounds="True" MinimumHeightRequest="210">
+                            <Grid IsClippedToBounds="True" MinimumHeightRequest="210">
                                 <Image x:Name="ScreenSnapshotImage"
                                        Aspect="AspectFit"
                                        AutomationId="ScreenSnapshotRamImage"
@@ -197,7 +197,7 @@
                                 Stroke="{AppThemeBinding Light={StaticResource BorderLight}, Dark={StaticResource BorderDark}}"
                                 BackgroundColor="Black"
                                 Padding="0">
-                            <Grid ClipToBounds="True" MinimumHeightRequest="180">
+                            <Grid IsClippedToBounds="True" MinimumHeightRequest="180">
                                 <Image x:Name="WebcamSnapshotImage"
                                        Aspect="AspectFit"
                                        AutomationId="WebcamSnapshotRamImage"
