@@ -1,3 +1,4 @@
+using EduFocus.Ports.DTOs;
 using EduFocus.Ports.Outbound.Cloud;
 
 namespace EduFocus.UseCases.Tests.TestSupport;
@@ -35,6 +36,10 @@ internal sealed class FakeCloudSyncPort : ICloudSyncPort
     public CloudSyncException? LinkStatusFailure { get; set; }
 
     public CloudSyncException? UnlinkFailure { get; set; }
+
+    public CloudLicenseLeaseDto? RemoteLicenseLease { get; set; }
+
+    public CloudSyncException? LicenseFailure { get; set; }
 
     public Task<CloudPairingSession> CreatePairingSessionAsync(
         Uri cloudBaseUrl,
@@ -146,6 +151,19 @@ internal sealed class FakeCloudSyncPort : ICloudSyncPort
             throw UnlinkFailure;
 
         return Task.CompletedTask;
+    }
+
+    public Task<CloudLicenseLeaseDto?> FetchLicenseLeaseAsync(
+        Uri cloudBaseUrl,
+        string desktopToken,
+        CancellationToken cancellationToken = default)
+    {
+        Calls.Add("fetch-license-lease");
+
+        if (LicenseFailure is not null)
+            throw LicenseFailure;
+
+        return Task.FromResult(RemoteLicenseLease);
     }
 
     public static CloudPairingSession CreatePendingSession() =>

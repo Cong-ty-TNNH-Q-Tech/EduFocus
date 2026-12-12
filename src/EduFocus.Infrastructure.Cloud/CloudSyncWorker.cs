@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using EduFocus.Domain.Entities;
 using EduFocus.Domain.Enums;
+using EduFocus.Ports.Inbound;
 using EduFocus.Ports.Outbound.Cloud;
 using EduFocus.Ports.Outbound.Persistence;
 using EduFocus.Ports.Outbound.Services;
@@ -19,6 +20,7 @@ public sealed class CloudSyncWorker : ICloudOutboxNotifier, IDisposable
     public const string RePairMessage = "Cần ghép nối lại";
 
     public static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(60);
+    public static readonly TimeSpan LicenseRefreshInterval = TimeSpan.FromHours(24);
     public static readonly TimeSpan MaxBackoff = TimeSpan.FromMinutes(60);
 
     private static readonly TimeSpan DefaultRateLimitDelay = TimeSpan.FromMinutes(1);
@@ -34,6 +36,7 @@ public sealed class CloudSyncWorker : ICloudOutboxNotifier, IDisposable
     private readonly ICorrelationContext _correlation;
     private readonly IAppLogger _logger;
     private readonly TimeProvider _timeProvider;
+    private readonly ILicenseEntitlementUseCase? _licenseEntitlements;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly SemaphoreSlim _signal = new(0, 1);
@@ -54,7 +57,8 @@ public sealed class CloudSyncWorker : ICloudOutboxNotifier, IDisposable
         ICorrelationContext correlation,
         IAppLogger logger,
         TimeProvider timeProvider,
-        bool? allowInsecureDevelopmentEndpoints = null)
+        bool? allowInsecureDevelopmentEndpoints = null,
+        ILicenseEntitlementUseCase? licenseEntitlements = null)
     {
         _links = links ?? throw new ArgumentNullException(nameof(links));
         _outbox = outbox ?? throw new ArgumentNullException(nameof(outbox));
@@ -63,6 +67,7 @@ public sealed class CloudSyncWorker : ICloudOutboxNotifier, IDisposable
         _correlation = correlation ?? throw new ArgumentNullException(nameof(correlation));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
+        _licenseEntitlements = licenseEntitlements;
         _allowInsecureDevelopmentEndpoints = allowInsecureDevelopmentEndpoints ??
 #if DEBUG
             true;
@@ -236,6 +241,24 @@ public sealed class CloudSyncWorker : ICloudOutboxNotifier, IDisposable
             await RecordLinkErrorAsync(link, "Địa chỉ cloud không hợp lệ.", cancellationToken)
                 .ConfigureAwait(false);
             return;
+        }
+
+        if (_licenseEntitlements is not null)
+        {
+            try
+            {
+                await _licenseEntitlements
+                    .RefreshIfDueAsync(LicenseRefreshInterval, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                TryLogError("Periodic Ed25519 license lease refresh failed.", ex);
+            }
         }
 
         await DrainAsync(link, baseUrl, cancellationToken).ConfigureAwait(false);

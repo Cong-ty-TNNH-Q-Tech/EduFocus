@@ -33,6 +33,8 @@ public sealed class CloudLinkService : ICloudLinkUseCase
     private readonly TimeProvider _timeProvider;
     private readonly ICloudExecutedCommandRepository? _executedCommands;
     private readonly Action? _onLinkChanged;
+    private readonly ILicenseLeaseRepository? _licenseLeases;
+    private readonly ILicenseEntitlementUseCase? _licenseEntitlements;
 
     // LAN demos use http://<lan-ip>:8080; release builds must stay on TLS.
     private static bool AllowInsecureDevelopmentEndpoints =>
@@ -52,7 +54,9 @@ public sealed class CloudLinkService : ICloudLinkUseCase
         IAppLogger logger,
         TimeProvider timeProvider,
         ICloudExecutedCommandRepository? executedCommands = null,
-        Action? onLinkChanged = null)
+        Action? onLinkChanged = null,
+        ILicenseLeaseRepository? licenseLeases = null,
+        ILicenseEntitlementUseCase? licenseEntitlements = null)
     {
         _links = links ?? throw new ArgumentNullException(nameof(links));
         _outbox = outbox ?? throw new ArgumentNullException(nameof(outbox));
@@ -64,6 +68,8 @@ public sealed class CloudLinkService : ICloudLinkUseCase
         _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
         _executedCommands = executedCommands;
         _onLinkChanged = onLinkChanged;
+        _licenseLeases = licenseLeases;
+        _licenseEntitlements = licenseEntitlements;
     }
 
     public async Task<CloudLinkStatusSnapshot> GetStatusAsync(CancellationToken cancellationToken = default)
@@ -449,6 +455,20 @@ public sealed class CloudLinkService : ICloudLinkUseCase
                         link.RecordSync(firstSync, now);
 
                     await _links.UpdateAsync(link, cancellationToken).ConfigureAwait(false);
+                    if (_licenseEntitlements is not null)
+                    {
+                        try
+                        {
+                            await _licenseEntitlements.RefreshFromCloudAsync(cancellationToken).ConfigureAwait(false);
+                        }
+                        catch (Exception ex) when (ex is not OperationCanceledException)
+                        {
+                            _logger.Warning(
+                                LogCategories.Cloud,
+                                $"Initial Ed25519 license lease fetch after pairing failed ({ex.GetType().Name}).");
+                        }
+                    }
+
                     _onLinkChanged?.Invoke();
                     await WriteAuditAsync(
                             AuditActor.Parent,
@@ -642,6 +662,13 @@ public sealed class CloudLinkService : ICloudLinkUseCase
         {
             await _executedCommands.ClearAsync(cancellationToken).ConfigureAwait(false);
         }
+
+        if (_licenseLeases is not null)
+        {
+            await _licenseLeases.ClearAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        _licenseEntitlements?.InvalidateCache();
     }
 
     private Task WriteAuditAsync(

@@ -64,9 +64,6 @@ public static class AttentionAnalyzerFactory
         if (!options.EnableSecondStageGazeAndYawn)
             return new TwoStageFaceAndGazeDetector(stage1, stage2: null, logger, options.IsAdvancedAttentionEntitled);
 
-        if (options.IsAdvancedAttentionEntitled is not null && !options.IsAdvancedAttentionEntitled())
-            return new TwoStageFaceAndGazeDetector(stage1, stage2: null, logger, options.IsAdvancedAttentionEntitled);
-
         var candidatePath = ResolveSecondStageModelPath(options, modelDirectory);
         if (candidatePath is null || !File.Exists(candidatePath))
         {

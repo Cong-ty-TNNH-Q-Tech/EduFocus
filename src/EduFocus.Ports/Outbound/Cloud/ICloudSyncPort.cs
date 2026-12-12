@@ -1,3 +1,5 @@
+using EduFocus.Ports.DTOs;
+
 namespace EduFocus.Ports.Outbound.Cloud;
 
 /// <summary>
@@ -61,4 +63,10 @@ public interface ICloudSyncPort
         CloudRemoteCommandResult result,
         CancellationToken cancellationToken = default) =>
         Task.CompletedTask;
+
+    Task<CloudLicenseLeaseDto?> FetchLicenseLeaseAsync(
+        Uri cloudBaseUrl,
+        string desktopToken,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult<CloudLicenseLeaseDto?>(null);
 }

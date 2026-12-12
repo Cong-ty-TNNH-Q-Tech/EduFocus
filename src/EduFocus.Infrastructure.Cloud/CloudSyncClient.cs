@@ -3,12 +3,14 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Text.Json;
+using EduFocus.Cloud.Contracts.Billing;
 using EduFocus.Cloud.Contracts.Commands;
 using EduFocus.Cloud.Contracts.Common;
 using EduFocus.Cloud.Contracts.Family;
 using EduFocus.Cloud.Contracts.Json;
 using EduFocus.Cloud.Contracts.Pairing;
 using EduFocus.Cloud.Contracts.Sync;
+using EduFocus.Ports.DTOs;
 using EduFocus.Ports.Outbound.Cloud;
 
 namespace EduFocus.Infrastructure.Cloud;
@@ -328,6 +330,42 @@ public sealed class CloudSyncClient : ICloudSyncPort
                 desktopToken,
                 cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    public async Task<CloudLicenseLeaseDto?> FetchLicenseLeaseAsync(
+        Uri cloudBaseUrl,
+        string desktopToken,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(cloudBaseUrl);
+        ArgumentException.ThrowIfNullOrWhiteSpace(desktopToken);
+
+        var dto = await SendAndReadOptionalAsync<LicenseLeaseResponseDto>(
+                HttpMethod.Get,
+                BuildUri(cloudBaseUrl, "v1/license/lease"),
+                body: null,
+                desktopToken,
+                RequestTimeout,
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        if (dto is null || string.IsNullOrWhiteSpace(dto.SignedToken) || dto.Payload is null)
+            return null;
+
+        return new CloudLicenseLeaseDto(
+            dto.SignedToken,
+            new VerifiedLicensePayload(
+                dto.Payload.Version,
+                dto.Payload.FamilyId,
+                dto.Payload.DesktopDeviceId,
+                dto.Payload.PlanCode,
+                dto.Payload.SchoolOrganizationName,
+                dto.Payload.Entitlements,
+                dto.Payload.IssuedAtUnixSeconds,
+                dto.Payload.SubscriptionExpiresUnixSeconds,
+                dto.Payload.LeaseExpiresUnixSeconds,
+                dto.Payload.GraceExpiresUnixSeconds),
+            dto.ServerTimeUtc);
     }
 
     private async Task<T> SendAndReadAsync<T>(
