@@ -7,6 +7,27 @@ và dự án tuân theo [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [Unreleased] — EduFocus 2.7.0 (2026-12-12)
+
+### Added (Xem nhanh E2EE trên Desktop & Android, DPIA v3.0 — Epic #180, #192, #193, #194)
+
+- **Desktop E2EE Live Snapshot & Minh bạch cho học sinh (`#192`):** chụp màn hình ảo đa màn hình và khung hình webcam hoàn toàn trên RAM khi Bảo vệ đang bật + có quyền Parent Mode riêng biệt cho Màn hình/Webcam; tôn trọng lớp học trực tuyến (Zoom/Google Meet/Teams) mà không chiếm camera; ghim khóa công khai X25519 của điện thoại được phê duyệt bằng mã PIN Phụ huynh trong SQLCipher (`CloudTrustedDevices`); hiển thị hộp thoại minh bạch tức thì và bộ đếm lượt truy cập trong ngày cho học sinh.
+- **Mobile Android `FLAG_SECURE` Ephemeral Viewer (`#193`):** lưu khóa riêng X25519 bọc bằng phần cứng `AndroidKeyStore` (`AES/GCM/NoPadding`), bắt buộc xác thực `BiometricPrompt` mỗi lần chụp, tải & hủy tức thì trên máy chủ (`Burn-on-Read`), bật `FLAG_SECURE` chống chụp/quay màn hình và xóa `0` toàn bộ vùng đệm ảnh sau 120 giây hoặc ngay khi đóng trang / chuyển ứng dụng.
+- **Thông báo Quyền riêng tư & DPIA v3.0 (`#194`):** nâng cấp Thông báo quyền riêng tư và DPIA lên phiên bản `3.0`, bao phủ đầy đủ AI thị giác 2 tầng trên RAM, Xem nhanh E2EE Burn-on-Read và mô hình bản quyền B2C/B2B (`INV-B2B-01`).
+
+### Fixed & Security Hardening (`#195`–`#210`)
+
+- **Bảo mật Thanh toán & Bản quyền (`#195`, `#196`, `#199`, `#201`):** kiểm tra chặt trường `Status` của webhook PayOS và khóa endpoint sandbox ở môi trường Production; gỡ bỏ hoàn toàn khóa Ed25519 phát triển khỏi bản Release Desktop (ghim khóa công khai tại thời điểm build và giới hạn cửa sổ lease offline 7 ngày + 72 giờ); thu hồi ghế bản quyền B2B Nhà trường khi xóa dữ liệu gia đình / chuyển gói và bảo vệ gói B2C trả phí dài hạn; chống vét cạn `X-School-Admin-Key` / `X-Platform-Admin-Key` ở tầng pre-auth.
+- **Thị giác AI, Camera & Hoạt động Desktop (`#197`, `#204`, `#205`, `#206`):** tích hợp mô hình Apache-2.0 MediaPipe FaceMesh+Iris 478 điểm (`face_landmark_with_iris_int8.onnx`) kiểm định SHA-256 và sửa dấu hiệu chuẩn ánh mắt; chặn toàn bộ điểm bậc thấp Curve25519 theo RFC 7748; chống bão cảnh báo `attention_alert` 1 Hz với thời gian hồi 15 phút và tách khóa `OpenCvCameraPort` bằng lease đếm tham chiếu chống deadlock; trích xuất URL trình duyệt tiếng Việt qua duyệt cây UIA giới hạn độ sâu (cắt tỉa `ControlType.Document`) và bảo toàn `ProtectionEnabled` khi nâng cấp MSI `ServiceManaged`.
+- **Mobile & CI/CD (`#198`, `#202`, `#203`, `#207`):** điều phối luồng UI an toàn trên Paywall Android, hủy yêu cầu chụp trước khi đốt blob khi đóng trang, bỏ qua khử trùng lặp/Toast cho tín hiệu WSS điều khiển, tách workflow `cloud-release.yml` cho tag `v*` và bổ sung kiểm tra biên dịch Release Android trên CI.
+
+### Breaking changes
+
+- Không phá vỡ tương thích ngược API đồng bộ báo cáo và thông báo đẩy; các bản build Release của Desktop từ `2.7.0` yêu cầu khóa công khai Ed25519 sản xuất được ghim qua tham số MSBuild `EduFocusLicensePublicKeyBase64` (từ chối khóa mẫu môi trường phát triển).
+- Người dùng nâng cấp lên chính sách quyền riêng tư `v3.0` sẽ xem và xác nhận bảng minh bạch quyền riêng tư cập nhật trong Parent Mode trước khi bật các tính năng tùy chọn mới.
+
+---
+
 ## [2.7.0-rc.1] — 2026-12-12
 
 > **Bản demo dự thi (release candidate):** phát hành dưới dạng GitHub **pre-release** để demo/dự thi,
