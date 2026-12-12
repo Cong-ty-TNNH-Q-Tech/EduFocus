@@ -285,6 +285,39 @@ public sealed class SessionReportViewModelTests
         Assert.Contains(nameof(SessionReportViewModel.ShowEmptyState), notifiedProps);
     }
 
+    [Fact]
+    public async Task Displays_yawn_gaze_and_drowsy_badges_when_session_metrics_are_present()
+    {
+        var harness = new ScreenHarness();
+        harness.Api.SessionReportDetailResult = new SessionReportDetailDto(
+            ReportId,
+            SessionId,
+            LocalDate,
+            new DateTimeOffset(2026, 11, 17, 1, 0, 0, TimeSpan.Zero),
+            new DateTimeOffset(2026, 11, 17, 1, 30, 0, TimeSpan.Zero),
+            SessionReportStatus.Completed,
+            SessionReportTrigger.Manual,
+            1800,
+            false,
+            false,
+            [new SessionReportItemDto("Code.exe", 900)],
+            [],
+            YawnCount: 5,
+            DrowsySeconds: 120,
+            GazeDistractedSeconds: 180);
+
+        var viewModel = harness.SessionReport();
+        await viewModel.LoadBySessionIdAsync(SessionId);
+
+        Assert.True(viewModel.HasAttentionMetrics);
+        Assert.True(viewModel.HasYawns);
+        Assert.True(viewModel.HasGazeDistracted);
+        Assert.True(viewModel.HasDrowsyDuration);
+        Assert.Equal("Ngáp 5 lần", viewModel.YawnBadgeText);
+        Assert.Equal("Liếc mắt 3 phút", viewModel.GazeDistractedText);
+        Assert.Equal("Mỏi mắt 2 phút", viewModel.DrowsyDurationText);
+    }
+
     private static SessionReportDetailDto Detail() =>
         new(
             ReportId,

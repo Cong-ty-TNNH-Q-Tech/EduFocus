@@ -49,6 +49,8 @@ public sealed class CloudDailySummaryProducerTests
             "distractedSeconds",
             "absentSeconds",
             "drowsySeconds",
+            "yawnCount",
+            "gazeDistractedSeconds",
             "blockedAttempts",
             "attentionPercent",
             "coveragePercent",
@@ -60,6 +62,8 @@ public sealed class CloudDailySummaryProducerTests
         payload.GetProperty("activeSeconds").GetInt32().Should().Be(3_600);
         payload.GetProperty("idleSeconds").GetInt32().Should().Be(240);
         payload.GetProperty("blockedAttempts").GetInt32().Should().Be(4);
+        payload.GetProperty("yawnCount").GetInt32().Should().Be(3);
+        payload.GetProperty("gazeDistractedSeconds").GetInt64().Should().Be(140);
         payload.GetProperty("monitoredSeconds").GetInt32().Should().Be(2_280);
         payload.GetProperty("attentionPercent").GetDouble()
             .Should().BeApproximately(1_800 * 100.0 / 2_280, 0.0001);
@@ -157,6 +161,8 @@ public sealed class CloudDailySummaryProducerTests
         DistractedSeconds = 300,
         AbsentSeconds = 120,
         DrowsySeconds = 60,
+        YawnCount = 3,
+        GazeDistractedSeconds = 140,
         BlockedAttemptCount = 4,
     };
 

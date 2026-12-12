@@ -53,6 +53,9 @@ public sealed class CloudSessionActivityReportProducerTests
             "websites",
             "appsTruncated",
             "websitesTruncated",
+            "yawnCount",
+            "drowsySeconds",
+            "gazeDistractedSeconds",
         ]);
         payload.GetProperty("sessionId").GetGuid().Should().Be(session.Id.Value);
         payload.GetProperty("status").GetString().Should().Be("completed");
@@ -60,6 +63,9 @@ public sealed class CloudSessionActivityReportProducerTests
         payload.GetProperty("trackedSeconds").GetInt32().Should().Be(600);
         payload.GetProperty("appsTruncated").GetBoolean().Should().BeTrue();
         payload.GetProperty("websitesTruncated").GetBoolean().Should().BeFalse();
+        payload.GetProperty("yawnCount").GetInt32().Should().Be(2);
+        payload.GetProperty("drowsySeconds").GetInt32().Should().Be(45);
+        payload.GetProperty("gazeDistractedSeconds").GetInt32().Should().Be(95);
         payload.GetProperty("apps")[0].GetProperty("name").GetString().Should().Be("Code.exe");
         payload.GetProperty("websites")[0].GetProperty("name").GetString().Should().Be("youtube.com");
     }
@@ -183,6 +189,10 @@ public sealed class CloudSessionActivityReportProducerTests
             DateOnly.FromDateTime(endedAtUtc.UtcDateTime),
             SessionTrigger.Manual,
             monitoringEnabled: true);
+        session.IncrementYawnCount(endedAtUtc.AddMinutes(-20).UtcDateTime);
+        session.IncrementYawnCount(endedAtUtc.AddMinutes(-15).UtcDateTime);
+        session.AddAttentionSeconds(EduFocus.Domain.Attention.AttentionState.Drowsy, 45, endedAtUtc.AddMinutes(-12).UtcDateTime);
+        session.AddGazeDistractedSeconds(95, endedAtUtc.AddMinutes(-10).UtcDateTime);
         session.Complete(endedAtUtc.UtcDateTime);
         return session;
     }

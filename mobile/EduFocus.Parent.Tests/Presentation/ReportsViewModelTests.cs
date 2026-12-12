@@ -491,4 +491,69 @@ public sealed class ReportsViewModelTests
         Assert.Single(viewModel.Days);
         Assert.Equal(ScreenHarness.Today.AddDays(-18), viewModel.Days[0].Date);
     }
+
+    [Fact]
+    public async Task Exposes_yawn_gaze_and_drowsy_metrics_on_selected_day_and_session_rows()
+    {
+        var harness = new ScreenHarness();
+        harness.Api.DailyResult =
+        [
+            new EduFocus.Cloud.Contracts.Reports.DailySummaryDto(
+                ScreenHarness.Today,
+                "Asia/Ho_Chi_Minh",
+                TestSummaries.GeneratedAt,
+                2,
+                7200,
+                6000,
+                300,
+                1200,
+                6000,
+                5800,
+                4800,
+                600,
+                200,
+                180,
+                1,
+                82.8,
+                96.7,
+                YawnCount: 4,
+                GazeDistractedSeconds: 240),
+        ];
+        harness.Api.SessionReportSummaries =
+        [
+            new EduFocus.Cloud.Contracts.Reports.SessionReportSummaryDto(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                ScreenHarness.Today,
+                new DateTimeOffset(2026, 11, 17, 2, 0, 0, TimeSpan.Zero),
+                new DateTimeOffset(2026, 11, 17, 2, 45, 0, TimeSpan.Zero),
+                EduFocus.Cloud.Contracts.Sync.SessionReportStatus.Completed,
+                EduFocus.Cloud.Contracts.Sync.SessionReportTrigger.Manual,
+                2700,
+                1,
+                1,
+                false,
+                false,
+                new[] { "Code.exe" },
+                new[] { "khanacademy.org" },
+                YawnCount: 3,
+                DrowsySeconds: 120,
+                GazeDistractedSeconds: 180),
+        ];
+
+        var viewModel = harness.Reports();
+        await viewModel.LoadAsync();
+
+        Assert.True(viewModel.SelectedHasFatigueMetrics);
+        Assert.Equal("4 lần", viewModel.SelectedYawnText);
+        Assert.Equal("4 phút", viewModel.SelectedGazeDistractedText);
+        Assert.Equal("3 phút", viewModel.SelectedDrowsyText);
+        Assert.Contains("Ngáp 4 lần", viewModel.Days[0].FatigueSummaryText);
+
+        var sessionRow = Assert.Single(viewModel.Sessions);
+        Assert.True(sessionRow.HasAttentionBadges);
+        Assert.Contains("Ngáp 3 lần", sessionRow.AttentionBadgesText);
+        Assert.Contains("Liếc mắt 3 phút", sessionRow.AttentionBadgesText);
+        Assert.Contains("Mỏi mắt 2 phút", sessionRow.AttentionBadgesText);
+    }
 }

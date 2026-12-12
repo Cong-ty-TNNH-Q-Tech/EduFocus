@@ -136,6 +136,37 @@ public sealed class CloudAttentionAlertProducerTests
             .Which.Should().Contain(nameof(InvalidOperationException));
     }
 
+    [Fact]
+    public async Task Gaze_distracted_streak_includes_gaze_off_screen_reason()
+    {
+        var harness = new Harness();
+
+        await harness.ObserveWithReasonAsync(AttentionState.Distracted, 0, AttentionReasons.GazeOffScreenHorizontal);
+        await harness.ObserveWithReasonAsync(AttentionState.Distracted, 5, AttentionReasons.GazeOffScreenHorizontal);
+
+        var queued = harness.Sink.Enqueued.Should().ContainSingle().Subject;
+        queued.Payload.GetProperty("kind").GetString().Should().Be("distracted");
+        queued.Payload.GetProperty("reason").GetString().Should().Be("gaze_off_screen");
+    }
+
+    [Fact]
+    public async Task Stage2_frequent_yawning_drowsy_streak_alerts_with_cooldown()
+    {
+        var harness = new Harness();
+
+        await harness.ObserveWithReasonAsync(AttentionState.Drowsy, 0, AttentionReasons.FrequentYawning);
+        await harness.ObserveWithReasonAsync(AttentionState.Drowsy, 1, AttentionReasons.FrequentYawning);
+        await harness.ObserveWithReasonAsync(AttentionState.Drowsy, 2, AttentionReasons.FrequentYawning);
+
+        var queued = harness.Sink.Enqueued.Should().ContainSingle().Subject;
+        queued.Payload.GetProperty("kind").GetString().Should().Be("drowsy");
+        queued.Payload.GetProperty("reason").GetString().Should().Be("frequent_yawning");
+        queued.Payload.GetProperty("durationSeconds").GetInt32().Should().Be(60);
+
+        await harness.ObserveWithReasonAsync(AttentionState.Drowsy, 17, AttentionReasons.FrequentYawning);
+        harness.Sink.Enqueued.Should().HaveCount(2);
+    }
+
     private sealed class Harness
     {
         public Harness()
@@ -154,5 +185,8 @@ public sealed class CloudAttentionAlertProducerTests
 
         public ValueTask ObserveAsync(AttentionState? state, int minutes) =>
             Producer.OnStateObservedAsync(state, Now.AddMinutes(minutes));
+
+        public ValueTask ObserveWithReasonAsync(AttentionState? state, int minutes, string? reason) =>
+            Producer.OnStateObservedAsync(state, Now.AddMinutes(minutes), reason);
     }
 }

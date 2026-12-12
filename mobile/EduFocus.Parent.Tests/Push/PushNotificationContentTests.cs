@@ -46,4 +46,20 @@ public sealed class PushNotificationContentTests
 
         Assert.Equal(titles.Length, titles.Distinct(StringComparer.Ordinal).Count());
     }
+
+    [Theory]
+    [InlineData("frequent_yawning", "ngáp")]
+    [InlineData("drowsy_eyes", "mỏi mắt")]
+    [InlineData("gaze_off_screen", "ánh mắt")]
+    public void Attention_alert_reasons_produce_friendly_vietnamese_copy_without_forbidden_fragments(
+        string reason,
+        string expectedKeyword)
+    {
+        var content = PushNotificationContentFactory.Create(PushNotificationType.AttentionAlert, reason);
+
+        Assert.Contains(expectedKeyword, $"{content.Title} {content.Body}", StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("EduFocus", $"{content.Title} {content.Body}");
+        foreach (var fragment in ForbiddenFragments)
+            Assert.DoesNotContain(fragment, $"{content.Title} {content.Body}", StringComparison.OrdinalIgnoreCase);
+    }
 }

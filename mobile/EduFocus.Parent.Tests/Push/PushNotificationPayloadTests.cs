@@ -94,6 +94,22 @@ public sealed class PushNotificationPayloadTests
         }
     }
 
+    [Fact]
+    public void Parses_whitelisted_attention_reason_and_drops_unknown_reason()
+    {
+        var validData = Data("attention_alert", "2026-11-17", NotificationId);
+        validData["reason"] = "frequent_yawning";
+
+        Assert.True(PushNotificationPayloadParser.TryParse(validData, out var parsedValid));
+        Assert.Equal("frequent_yawning", parsedValid!.Reason);
+
+        var unknownData = Data("attention_alert", "2026-11-17", NotificationId);
+        unknownData["reason"] = "injected_free_text";
+
+        Assert.True(PushNotificationPayloadParser.TryParse(unknownData, out var parsedUnknown));
+        Assert.Null(parsedUnknown!.Reason);
+    }
+
     private static Dictionary<string, string> Data(string? type, string? date, string? notificationId)
     {
         var data = new Dictionary<string, string>();
