@@ -19,6 +19,7 @@ using EduFocus.Cloud.Api.Protection;
 using EduFocus.Cloud.Api.Push;
 using EduFocus.Cloud.Api.RateLimiting;
 using EduFocus.Cloud.Api.Reports;
+using EduFocus.Cloud.Api.Snapshots;
 using EduFocus.Cloud.Api.Sync;
 using EduFocus.Cloud.Contracts.Common;
 using EduFocus.Cloud.Data;
@@ -202,6 +203,7 @@ builder.Services.AddSingleton<IPushSender, WebPushSender>();
 builder.Services.AddSingleton<PushStreamRegistry>();
 builder.Services.AddSingleton<PushDispatchSignal>();
 builder.Services.AddSingleton<CommandWaitRegistry>();
+builder.Services.AddSingleton<SnapshotRateLimiter>();
 builder.Services.AddScoped<PushDispatchService>();
 builder.Services.AddHostedService<PushWorker>();
 builder.Services.AddOptions<JobOptions>()
@@ -466,6 +468,7 @@ v1.MapFamilyEndpoints();
 v1.MapBillingReadEndpoints();
 v1.MapBillingCheckoutEndpoints();
 v1.MapSchoolAdminEndpoints();
+v1.MapSnapshotEndpoints();
 
 static bool IsValidHttpBaseUrl(string? url) =>
     !string.IsNullOrWhiteSpace(url)

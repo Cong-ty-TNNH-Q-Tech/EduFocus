@@ -1,0 +1,87 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using EduFocus.Cloud.Api.Common;
+using EduFocus.Cloud.Contracts.Billing;
+
+namespace EduFocus.Cloud.Api.Snapshots;
+
+/// <summary>
+/// Enforces strict anti-abuse snapshot limits per family (<c>ADR-24 §2 S3</c>, <c>ADR-25 §2</c>):
+/// 1. Hard 60-second cooldown between snapshot commands (<c>1 / 60s</c>).
+/// 2. Maximum 6 snapshot commands per rolling 1-hour window (<c>6 / hour</c>).
+/// 3. Trial families (<c>trial_family</c>) are capped at 3 snapshot commands per 24 hours.
+/// </summary>
+public sealed class SnapshotRateLimiter
+{
+    public static readonly TimeSpan CooldownWindow = TimeSpan.FromSeconds(60);
+    public static readonly TimeSpan HourlyWindow = TimeSpan.FromHours(1);
+    public static readonly TimeSpan DailyWindow = TimeSpan.FromHours(24);
+
+    public const int MaxPerHour = 6;
+    public const int MaxPerDayTrial = 3;
+
+    private readonly ConcurrentDictionary<Guid, FamilyWindow> _windows = new();
+
+    public IResult? TryAcquireOrReject(
+        HttpContext httpContext,
+        Guid familyId,
+        string? planCode,
+        DateTimeOffset nowUtc)
+    {
+        var bucket = _windows.GetOrAdd(familyId, _ => new FamilyWindow());
+        lock (bucket.Gate)
+        {
+            var dayCutoff = nowUtc - DailyWindow;
+            bucket.Timestamps.RemoveAll(ts => ts <= dayCutoff);
+
+            if (bucket.Timestamps.Count > 0)
+            {
+                var latest = bucket.Timestamps[^1];
+                var cooldownElapsed = nowUtc - latest;
+                if (cooldownElapsed < CooldownWindow)
+                {
+                    var retrySeconds = Math.Max(1, (int)Math.Ceiling((CooldownWindow - cooldownElapsed).TotalSeconds));
+                    httpContext.Response.Headers.RetryAfter = retrySeconds.ToString(CultureInfo.InvariantCulture);
+                    return ApiResults.Error(
+                        StatusCodes.Status429TooManyRequests,
+                        "snapshot_cooldown",
+                        $"Mỗi lần xem ảnh nhanh cần cách nhau ít nhất 60 giây. Vui lòng thử lại sau {retrySeconds} giây.");
+                }
+            }
+
+            var hourCutoff = nowUtc - HourlyWindow;
+            var recentHour = bucket.Timestamps.Where(ts => ts > hourCutoff).OrderBy(ts => ts).ToList();
+            if (recentHour.Count >= MaxPerHour)
+            {
+                var oldestInHour = recentHour[0];
+                var retrySeconds = Math.Max(1, (int)Math.Ceiling((oldestInHour + HourlyWindow - nowUtc).TotalSeconds));
+                httpContext.Response.Headers.RetryAfter = retrySeconds.ToString(CultureInfo.InvariantCulture);
+                return ApiResults.Error(
+                    StatusCodes.Status429TooManyRequests,
+                    "rate_limited",
+                    "Gia đình đã đạt giới hạn tối đa 6 lần xem ảnh nhanh mỗi giờ. Vui lòng thử lại sau.");
+            }
+
+            if (string.Equals(planCode, SubscriptionPlanCodes.TrialFamily, StringComparison.OrdinalIgnoreCase)
+                && bucket.Timestamps.Count >= MaxPerDayTrial)
+            {
+                var oldestInDay = bucket.Timestamps[0];
+                var retrySeconds = Math.Max(1, (int)Math.Ceiling((oldestInDay + DailyWindow - nowUtc).TotalSeconds));
+                httpContext.Response.Headers.RetryAfter = retrySeconds.ToString(CultureInfo.InvariantCulture);
+                return ApiResults.Error(
+                    StatusCodes.Status429TooManyRequests,
+                    "trial_snapshot_limit_reached",
+                    "Gói dùng thử giới hạn tối đa 3 lần xem ảnh nhanh mỗi ngày. Nâng cấp Gói Gia đình để mở hạn mức 6 lần/giờ.");
+            }
+
+            bucket.Timestamps.Add(nowUtc);
+            return null;
+        }
+    }
+
+    private sealed class FamilyWindow
+    {
+        public object Gate { get; } = new();
+        public List<DateTimeOffset> Timestamps { get; } = [];
+    }
+}

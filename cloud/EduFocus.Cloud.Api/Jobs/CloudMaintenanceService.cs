@@ -19,7 +19,8 @@ public sealed record RetentionCounts(
     int InvalidatedPushRegistrations = 0,
     int OrphanFamilies = 0,
     int SessionReports = 0,
-    int Commands = 0)
+    int Commands = 0,
+    int EncryptedSnapshots = 0)
 {
     public int Total =>
         PairingSessions
@@ -32,7 +33,8 @@ public sealed record RetentionCounts(
         + InvalidatedPushRegistrations
         + OrphanFamilies
         + SessionReports
-        + Commands;
+        + Commands
+        + EncryptedSnapshots;
 }
 
 public sealed record MaintenanceResult(
@@ -280,6 +282,9 @@ public sealed class CloudMaintenanceService(
         var invalidatedPushRegistrations = await db.PushRegistrations
             .Where(p => p.InvalidatedAtUtc != null && p.InvalidatedAtUtc < notificationCutoff)
             .ExecuteDeleteAsync(cancellationToken);
+        var expiredSnapshots = await db.EncryptedSnapshots
+            .Where(s => s.ExpiresAtUtc <= now)
+            .ExecuteDeleteAsync(cancellationToken);
 
         if (transaction is not null)
         {
@@ -297,7 +302,8 @@ public sealed class CloudMaintenanceService(
             invalidatedPushRegistrations,
             orphanFamilies,
             sessionReports,
-            commands);
+            commands,
+            expiredSnapshots);
     }
 
     private async Task ExpireOverdueCommandsAsync(

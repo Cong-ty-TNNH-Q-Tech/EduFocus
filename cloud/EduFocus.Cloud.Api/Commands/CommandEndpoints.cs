@@ -1,23 +1,31 @@
 using System.Text.Json;
 using EduFocus.Cloud.Api.Auth;
+using EduFocus.Cloud.Api.Billing;
 using EduFocus.Cloud.Api.Common;
+using EduFocus.Cloud.Api.Push;
 using EduFocus.Cloud.Api.RateLimiting;
+using EduFocus.Cloud.Api.Snapshots;
+using EduFocus.Cloud.Contracts.Billing;
 using EduFocus.Cloud.Contracts.Commands;
 using EduFocus.Cloud.Contracts.Json;
+using EduFocus.Cloud.Contracts.Snapshots;
 using EduFocus.Cloud.Data;
 using EduFocus.Cloud.Data.Entities;
 using Microsoft.EntityFrameworkCore;
 using ContractCommandKind = EduFocus.Cloud.Contracts.Commands.RemoteCommandKind;
 using ContractCommandOutcome = EduFocus.Cloud.Contracts.Commands.RemoteCommandOutcome;
 using ContractCommandStatus = EduFocus.Cloud.Contracts.Commands.RemoteCommandStatus;
+using ContractSnapshotMode = EduFocus.Cloud.Contracts.Snapshots.SnapshotCaptureMode;
 using EntityCommandKind = EduFocus.Cloud.Data.Entities.RemoteCommandKind;
 using EntityCommandStatus = EduFocus.Cloud.Data.Entities.RemoteCommandStatus;
+using EntitySnapshotMode = EduFocus.Cloud.Data.Entities.SnapshotMode;
 
 namespace EduFocus.Cloud.Api.Commands;
 
 public static class CommandEndpoints
 {
     public const int CommandTtlMinutes = 5;
+    public const int SnapshotCommandTtlSeconds = 60;
     public const int MaxWaitSeconds = 25;
     public const int MaxResultCodeLength = 64;
     public const int MaxResultMessageLength = 256;
@@ -50,6 +58,8 @@ public static class CommandEndpoints
         HttpContext httpContext,
         CloudDbContext db,
         CommandCreateRateLimiter commandRateLimiter,
+        SnapshotRateLimiter snapshotRateLimiter,
+        IFamilyEntitlementEvaluator entitlementEvaluator,
         CommandWaitRegistry waitRegistry,
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
@@ -85,7 +95,8 @@ public static class CommandEndpoints
 
         if (request is null
             || !Enum.IsDefined(request.Kind)
-            || request.TargetDeviceId == Guid.Empty)
+            || request.TargetDeviceId == Guid.Empty
+            || (request.SnapshotMode is { } requestedMode && !Enum.IsDefined(requestedMode)))
         {
             return ApiResults.InvalidRequest("Lệnh điều khiển không hợp lệ.");
         }
@@ -115,6 +126,24 @@ public static class CommandEndpoints
         }
 
         var now = timeProvider.GetUtcNow();
+        if (request.Kind == ContractCommandKind.CaptureSnapshot)
+        {
+            var subscription = await entitlementEvaluator.EvaluateFamilyAsync(familyId, cancellationToken);
+            if (subscription is null
+                || !subscription.Entitlements.Contains(EntitlementCodes.LiveSnapshot, StringComparer.Ordinal))
+            {
+                return ApiResults.Error(
+                    StatusCodes.Status402PaymentRequired,
+                    "upgrade_required_live_snapshot",
+                    "Tính năng Xem nhanh hiện tại yêu cầu kích hoạt Gói Gia đình hoặc Gói Tập thể Nhà trường có hỗ trợ Xem nhanh.");
+            }
+
+            if (snapshotRateLimiter.TryAcquireOrReject(httpContext, familyId, subscription.PlanCode, now) is { } snapRejected)
+            {
+                return snapRejected;
+            }
+        }
+
         RemoteCommand command;
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
@@ -162,6 +191,7 @@ public static class CommandEndpoints
                 await db.SaveChangesAsync(cancellationToken);
             }
 
+            var isSnapshot = request.Kind == ContractCommandKind.CaptureSnapshot;
             command = new RemoteCommand
             {
                 Id = Guid.NewGuid(),
@@ -169,9 +199,14 @@ public static class CommandEndpoints
                 DesktopDeviceId = desktop.Id,
                 RequestedByDeviceId = mobileDeviceId,
                 Kind = MapKind(request.Kind),
+                SnapshotMode = isSnapshot
+                    ? MapSnapshotMode(request.SnapshotMode ?? ContractSnapshotMode.Both)
+                    : null,
                 Status = EntityCommandStatus.Pending,
                 CreatedAtUtc = now,
-                ExpiresAtUtc = now.AddMinutes(CommandTtlMinutes),
+                ExpiresAtUtc = isSnapshot
+                    ? now.AddSeconds(SnapshotCommandTtlSeconds)
+                    : now.AddMinutes(CommandTtlMinutes),
             };
             db.Commands.Add(command);
             db.CloudAuditLogs.Add(CloudAudit.Create(
@@ -351,6 +386,7 @@ public static class CommandEndpoints
         Guid commandId,
         HttpContext httpContext,
         CloudDbContext db,
+        PushStreamRegistry pushStreams,
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
@@ -444,6 +480,18 @@ public static class CommandEndpoints
             }));
 
         await db.SaveChangesAsync(cancellationToken);
+
+        _ = await pushStreams.SendAsync(
+            familyId,
+            new Dictionary<string, string>
+            {
+                ["type"] = "command_completed",
+                ["commandId"] = command.Id.ToString("D"),
+                ["kind"] = WireName(command.Kind),
+                ["status"] = WireStatus(command.Status),
+            },
+            cancellationToken);
+
         return Results.Ok(ToDto(command, now));
     }
 
@@ -520,13 +568,30 @@ public static class CommandEndpoints
     private static EntityCommandKind MapKind(ContractCommandKind kind) => kind switch
     {
         ContractCommandKind.EnableProtection => EntityCommandKind.EnableProtection,
+        ContractCommandKind.CaptureSnapshot => EntityCommandKind.CaptureSnapshot,
         _ => EntityCommandKind.DisableProtection,
     };
 
     private static ContractCommandKind MapKind(EntityCommandKind kind) => kind switch
     {
         EntityCommandKind.EnableProtection => ContractCommandKind.EnableProtection,
+        EntityCommandKind.CaptureSnapshot => ContractCommandKind.CaptureSnapshot,
         _ => ContractCommandKind.DisableProtection,
+    };
+
+    private static EntitySnapshotMode MapSnapshotMode(ContractSnapshotMode mode) => mode switch
+    {
+        ContractSnapshotMode.Screen => EntitySnapshotMode.Screen,
+        ContractSnapshotMode.Webcam => EntitySnapshotMode.Webcam,
+        _ => EntitySnapshotMode.Both,
+    };
+
+    private static ContractSnapshotMode? MapSnapshotMode(EntitySnapshotMode? mode) => mode switch
+    {
+        EntitySnapshotMode.Screen => ContractSnapshotMode.Screen,
+        EntitySnapshotMode.Webcam => ContractSnapshotMode.Webcam,
+        EntitySnapshotMode.Both => ContractSnapshotMode.Both,
+        _ => null,
     };
 
     private static ContractCommandStatus MapStatus(EntityCommandStatus status) => status switch
@@ -549,6 +614,7 @@ public static class CommandEndpoints
     private static string WireName(EntityCommandKind kind) => kind switch
     {
         EntityCommandKind.EnableProtection => "enable_protection",
+        EntityCommandKind.CaptureSnapshot => "capture_snapshot",
         _ => "disable_protection",
     };
 
@@ -575,5 +641,7 @@ public static class CommandEndpoints
             command.CompletedAtUtc,
             command.ResultCode,
             command.ResultMessage,
-            serverTimeUtc);
+            serverTimeUtc,
+            MapSnapshotMode(command.SnapshotMode),
+            command.PayloadReadyAtUtc);
 }

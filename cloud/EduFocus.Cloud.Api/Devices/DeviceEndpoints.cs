@@ -195,6 +195,12 @@ public static class DeviceEndpoints
                         .SetProperty(c => c.CompletedAtUtc, now)
                         .SetProperty(c => c.ResultCode, "device_revoked"),
                     cancellationToken);
+            await db.DeviceSnapshotKeys
+                .Where(k => k.DeviceId == target.Id)
+                .ExecuteDeleteAsync(cancellationToken);
+            await db.EncryptedSnapshots
+                .Where(s => s.DesktopDeviceId == target.Id || s.RecipientDeviceId == target.Id)
+                .ExecuteDeleteAsync(cancellationToken);
 
             db.CloudAuditLogs.Add(CloudAudit.Create(
                 familyId,
