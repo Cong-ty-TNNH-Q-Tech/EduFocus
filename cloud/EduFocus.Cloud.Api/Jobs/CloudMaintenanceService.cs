@@ -272,9 +272,24 @@ public sealed class CloudMaintenanceService(
         var auditLogs = await db.CloudAuditLogs
             .Where(a => a.CreatedAtUtc < now.AddDays(-settings.CloudAuditDays))
             .ExecuteDeleteAsync(cancellationToken);
+        var softDeletedCutoff = now.AddDays(-settings.SoftDeletedFamilyDays);
+        var softDeletedFamilyIds = await db.Families
+            .AsNoTracking()
+            .Where(f => f.DeletedAtUtc != null && f.DeletedAtUtc < softDeletedCutoff)
+            .Select(f => f.Id)
+            .ToListAsync(cancellationToken);
+        if (softDeletedFamilyIds.Count > 0)
+        {
+            await EduFocus.Cloud.Api.Billing.SchoolSeatReleaseHelper.ReleaseForFamiliesAsync(
+                db,
+                softDeletedFamilyIds,
+                now,
+                cancellationToken: cancellationToken);
+        }
+
         var families = await db.Families
             .Where(f => f.DeletedAtUtc != null
-                && f.DeletedAtUtc < now.AddDays(-settings.SoftDeletedFamilyDays))
+                && f.DeletedAtUtc < softDeletedCutoff)
             .ExecuteDeleteAsync(cancellationToken);
         var revokedTokens = await db.DeviceTokens
             .Where(t => t.RevokedAtUtc != null && t.RevokedAtUtc < notificationCutoff)

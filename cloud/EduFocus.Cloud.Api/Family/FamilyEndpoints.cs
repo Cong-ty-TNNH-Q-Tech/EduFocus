@@ -1,5 +1,6 @@
 using System.Text.Json;
 using EduFocus.Cloud.Api.Auth;
+using EduFocus.Cloud.Api.Billing;
 using EduFocus.Cloud.Api.Commands;
 using EduFocus.Cloud.Api.Common;
 using EduFocus.Cloud.Api.Push;
@@ -74,6 +75,12 @@ public static class FamilyEndpoints
             .Where(d => d.FamilyId == familyId && d.Kind == DeviceKind.Desktop)
             .Select(d => d.Id)
             .ToListAsync(cancellationToken);
+
+        await SchoolSeatReleaseHelper.ReleaseForFamilyAsync(
+            db,
+            familyId,
+            now,
+            cancellationToken: cancellationToken);
 
         var deleted = await db.Families
             .Where(f => f.Id == familyId)
