@@ -3,6 +3,7 @@ using CommunityToolkit.Maui;
 using EduFocus.Parent.App.Services;
 using EduFocus.Parent.App.ViewModels;
 using EduFocus.Parent.Core;
+using EduFocus.Parent.Core.Billing;
 using EduFocus.Parent.Core.Pairing;
 using EduFocus.Parent.Core.Presentation;
 using EduFocus.Parent.Core.Push;
@@ -44,6 +45,12 @@ public static class MauiProgram
             sp.GetRequiredService<SessionExpiryService>()));
         builder.Services.AddSingleton<LinkStateRestorer>();
         builder.Services.AddSingleton<PairingViewModel>();
+        builder.Services.AddSingleton<IBillingService, BillingService>();
+        builder.Services.AddSingleton(sp => new SubscriptionStateStore(
+            sp.GetRequiredService<IBillingService>(),
+            sp.GetRequiredService<AppState>(),
+            sp.GetRequiredService<PushEventHub>()));
+        builder.Services.AddSingleton<SubscriptionPaywallViewModel>();
         builder.Services.AddSingleton<SettingsViewModel>();
         builder.Services.AddSingleton<IParentDataService, ParentDataService>();
         builder.Services.AddSingleton<IFamilyAdminService, FamilyAdminService>();

@@ -1,6 +1,9 @@
+using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
+using EduFocus.Cloud.Contracts.Billing;
 using EduFocus.Parent.App.Services;
 using EduFocus.Parent.Core;
+using EduFocus.Parent.Core.Billing;
 using EduFocus.Parent.Core.Pairing;
 using EduFocus.Parent.Core.Presentation;
 using EduFocus.Parent.Core.Settings;
@@ -16,7 +19,8 @@ public sealed partial class SettingsViewModel(
     UnifiedPushManager unifiedPush,
     IFamilyAdminService admin,
     ParentDataCache cache,
-    SessionExpiryService session) : ObservableObject
+    SessionExpiryService session,
+    SubscriptionStateStore? subscriptionStore = null) : ObservableObject
 {
     [ObservableProperty] private bool _isLinked;
     [ObservableProperty] private bool _hasPendingRevoke;
@@ -33,6 +37,10 @@ public sealed partial class SettingsViewModel(
     [ObservableProperty] private string _devicesStatus = string.Empty;
     [ObservableProperty] private bool _isLoadingDevices;
     [ObservableProperty] private bool _isDeletingCloudData;
+    [ObservableProperty] private string _subscriptionBadgeText = "Đang kiểm tra";
+    [ObservableProperty] private string _subscriptionPlanText = "Chưa tải thông tin gói bản quyền.";
+    [ObservableProperty] private string _subscriptionSchoolText = string.Empty;
+    [ObservableProperty] private string _subscriptionExpiryText = string.Empty;
 
     public event EventHandler? Unlinked;
 
@@ -68,6 +76,10 @@ public sealed partial class SettingsViewModel(
     public bool HasDevicesStatus => DevicesStatus.Length > 0;
 
     public bool ShowEmptyDevices => !HasDevices && !IsLoadingDevices && !HasDevicesStatus;
+
+    public bool HasSubscriptionSchool => SubscriptionSchoolText.Length > 0;
+
+    public bool HasSubscriptionExpiry => SubscriptionExpiryText.Length > 0;
 
     public string NotificationStatusText
     {
@@ -116,6 +128,12 @@ public sealed partial class SettingsViewModel(
     partial void OnIsLoadingDevicesChanged(bool value) =>
         OnPropertyChanged(nameof(ShowEmptyDevices));
 
+    partial void OnSubscriptionSchoolTextChanged(string value) =>
+        OnPropertyChanged(nameof(HasSubscriptionSchool));
+
+    partial void OnSubscriptionExpiryTextChanged(string value) =>
+        OnPropertyChanged(nameof(HasSubscriptionExpiry));
+
     public void Refresh()
     {
         EnsureWssStateSubscription();
@@ -141,7 +159,63 @@ public sealed partial class SettingsViewModel(
             Devices = [];
             HasDevices = false;
             DevicesStatus = string.Empty;
+            SubscriptionBadgeText = "Chưa ghép nối";
+            SubscriptionPlanText = "Ghép nối với máy tính để xem gói bản quyền.";
+            SubscriptionSchoolText = string.Empty;
+            SubscriptionExpiryText = string.Empty;
         }
+        else
+        {
+            ApplySubscriptionStatus(subscriptionStore?.CurrentStatus);
+        }
+    }
+
+    public async Task LoadSubscriptionAsync()
+    {
+        if (!IsLinked || subscriptionStore is null)
+            return;
+
+        try
+        {
+            var status = await subscriptionStore.RefreshAsync();
+            ApplySubscriptionStatus(status);
+        }
+        catch (Exception ex)
+        {
+            if (CloudErrors.IsUnauthorized(ex))
+                await session.HandleUnauthorizedAsync(ex);
+        }
+    }
+
+    private void ApplySubscriptionStatus(FamilySubscriptionStatusDto? status)
+    {
+        if (status is null)
+        {
+            SubscriptionBadgeText = "Đang đồng bộ";
+            SubscriptionPlanText = "Chạm Quản lý gói để kiểm tra hoặc nhập mã nhà trường.";
+            SubscriptionSchoolText = string.Empty;
+            SubscriptionExpiryText = string.Empty;
+            return;
+        }
+
+        SubscriptionBadgeText = status.Status switch
+        {
+            SubscriptionStatusCode.Trialing => "Đang dùng thử",
+            SubscriptionStatusCode.Active => "Đang hoạt động",
+            SubscriptionStatusCode.GracePeriod => "Ân hạn",
+            _ => "Cần gia hạn"
+        };
+        SubscriptionPlanText = status.PlanDisplayNameVi;
+        SubscriptionSchoolText = !string.IsNullOrWhiteSpace(status.SchoolOrganizationName)
+            ? string.IsNullOrWhiteSpace(status.ClassLabel)
+                ? $"Đơn vị: {status.SchoolOrganizationName}"
+                : $"Đơn vị: {status.SchoolOrganizationName} · Lớp {status.ClassLabel}"
+            : string.Empty;
+
+        var zone = FamilyCalendar.Resolve(appState.TimeZone);
+        SubscriptionExpiryText = status.CurrentPeriodEndUtc is { } endUtc
+            ? $"Hiệu lực đến: {TimeZoneInfo.ConvertTime(endUtc, zone).ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}"
+            : string.Empty;
     }
 
     public async Task<bool> EnableNotificationsAsync(Page page)
@@ -222,6 +296,7 @@ public sealed partial class SettingsViewModel(
         try
         {
             await admin.DeleteFamilyAsync(FamilyAdminService.DeleteConfirmation);
+            subscriptionStore?.Clear();
             coordinator.OnUnlinked();
             Refresh();
             return true;
@@ -255,6 +330,7 @@ public sealed partial class SettingsViewModel(
         try
         {
             var outcome = await pairing.UnlinkWithStatusAsync();
+            subscriptionStore?.Clear();
             coordinator.OnUnlinked();
             cache.Clear();
             Refresh();

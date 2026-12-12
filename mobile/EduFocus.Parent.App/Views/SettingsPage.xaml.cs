@@ -25,6 +25,7 @@ public partial class SettingsPage : ContentPage
         _viewModel.Refresh();
         _ = RefreshPushAsync();
         _ = _viewModel.LoadDevicesAsync();
+        _ = _viewModel.LoadSubscriptionAsync();
     }
 
     private async Task RefreshPushAsync()
@@ -86,6 +87,26 @@ public partial class SettingsPage : ContentPage
         catch (Exception ex)
         {
             Debug.WriteLine($"Privacy navigation failed: {ex.GetType().Name}");
+        }
+        finally
+        {
+            _navigating = false;
+        }
+    }
+
+    private async void OnOpenSubscriptionPaywallClicked(object sender, EventArgs e)
+    {
+        if (_navigating)
+            return;
+
+        _navigating = true;
+        try
+        {
+            await Shell.Current.GoToAsync("paywall");
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Subscription paywall navigation failed: {ex.GetType().Name}");
         }
         finally
         {

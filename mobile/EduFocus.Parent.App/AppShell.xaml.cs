@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using EduFocus.Parent.App.Services;
 using EduFocus.Parent.Core;
+using EduFocus.Parent.Core.Billing;
 using EduFocus.Parent.Core.Pairing;
 using EduFocus.Parent.Core.Presentation;
 
@@ -18,6 +19,7 @@ public partial class AppShell : Shell
         InitializeComponent();
         Routing.RegisterRoute("privacy", typeof(Views.PrivacyPage));
         Routing.RegisterRoute("session-report", typeof(Views.SessionReportPage));
+        Routing.RegisterRoute("paywall", typeof(Views.SubscriptionPaywallPage));
     }
 
     internal void Cleanup()
@@ -94,7 +96,22 @@ public partial class AppShell : Shell
             {
                 _ = ServiceHelper.GetService<PushCoordinator>().SyncEndpointAsync();
 
-                if (PushTapRouter.ConsumePending() is { } route)
+                var subscriptionStore = ServiceHelper.GetService<SubscriptionStateStore>();
+                try
+                {
+                    await subscriptionStore.RefreshAsync();
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine($"Initial subscription check failed: {ex.GetType().Name}");
+                }
+
+                if (subscriptionStore.IsPaywallRequired)
+                {
+                    PushTapRouter.ConsumePending();
+                    await GoToAsync("paywall", animate: false);
+                }
+                else if (PushTapRouter.ConsumePending() is { } route)
                     await GoToAsync(route, animate: false);
                 else
                     await ServiceHelper.GetService<OverviewViewModel>().LoadAsync();
@@ -183,6 +200,7 @@ public partial class AppShell : Shell
 
             try
             {
+                ServiceHelper.GetService<SubscriptionStateStore>().Clear();
                 ServiceHelper.GetService<PushCoordinator>().OnUnlinked();
                 await GoToAsync("//welcome", animate: false);
                 await DisplayAlertAsync(

@@ -158,6 +158,43 @@
                                IsVisible="{Binding IsBusy}"
                                HorizontalOptions="Center" />
 
+            <!-- Subscription & School License (#190) -->
+            <Border IsVisible="{Binding IsLinked}"
+                    Style="{StaticResource CardBorder}"
+                    AutomationId="SettingsSubscriptionCard">
+                <VerticalStackLayout Spacing="12">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                        <VerticalStackLayout Spacing="2">
+                            <Label Text="Gói bản quyền &amp; Nhà trường" Style="{StaticResource SectionLabel}" />
+                            <Label Text="{Binding SubscriptionPlanText}" Style="{StaticResource BodyLabel}" />
+                        </VerticalStackLayout>
+                        <Border Grid.Column="1"
+                                VerticalOptions="Start"
+                                StrokeThickness="0"
+                                StrokeShape="RoundRectangle 999"
+                                BackgroundColor="{AppThemeBinding Light={StaticResource PrimarySoft}, Dark={StaticResource PrimarySoftDark}}"
+                                Padding="10,4">
+                            <Label Text="{Binding SubscriptionBadgeText}"
+                                   FontSize="11.5"
+                                   FontAttributes="Bold"
+                                   TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark=#5EEAD4}" />
+                        </Border>
+                    </Grid>
+                    <Label Text="{Binding SubscriptionSchoolText}"
+                           IsVisible="{Binding HasSubscriptionSchool}"
+                           FontSize="13"
+                           FontAttributes="Bold" />
+                    <Label Text="{Binding SubscriptionExpiryText}"
+                           IsVisible="{Binding HasSubscriptionExpiry}"
+                           Style="{StaticResource CaptionLabel}" />
+                    <Button Text="Quản lý gói / Nhập mã nhà trường"
+                            Clicked="OnOpenSubscriptionPaywallClicked"
+                            Style="{StaticResource SecondaryButton}"
+                            AutomationId="OpenSubscriptionPaywallButton"
+                            SemanticProperties.Description="Mở màn hình mua gói cá nhân VietQR hoặc nhập mã tập thể nhà trường" />
+                </VerticalStackLayout>
+            </Border>
+
             <!-- This phone -->
             <Border Style="{StaticResource CardBorder}">
                 <VerticalStackLayout Spacing="14">

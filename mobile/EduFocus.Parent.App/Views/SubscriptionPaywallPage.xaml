@@ -1,0 +1,329 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage x:Class="EduFocus.Parent.App.Views.SubscriptionPaywallPage"
+             xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:core="clr-namespace:EduFocus.Parent.Core.Presentation;assembly=EduFocus.Parent.Core"
+             x:DataType="core:SubscriptionPaywallViewModel"
+             Title="Gói Bản quyền"
+             Shell.TabBarIsVisible="False"
+             Shell.NavBarIsVisible="False"
+             SafeAreaEdges="Container">
+    <ScrollView>
+        <VerticalStackLayout Padding="20,16,20,28" Spacing="16" MaximumWidthRequest="680">
+
+            <Button Text="← Quay lại ứng dụng"
+                    Clicked="OnBackClicked"
+                    IsVisible="{Binding IsUnlocked}"
+                    Style="{StaticResource GhostButton}"
+                    AutomationId="PaywallBackButton"
+                    SemanticProperties.Description="Quay lại màn hình trước khi bản quyền đã kích hoạt"
+                    HorizontalOptions="Start" />
+
+            <!-- Header & Current Status -->
+            <Border Style="{StaticResource HeroBorder}">
+                <VerticalStackLayout Spacing="10">
+                    <Border StrokeThickness="0" StrokeShape="RoundRectangle 999"
+                            BackgroundColor="#26FFFFFF" Padding="10,4"
+                            HorizontalOptions="Start">
+                        <Label Text="{Binding CurrentStatusBadge}"
+                               FontSize="11.5"
+                               FontAttributes="Bold"
+                               TextColor="White" />
+                    </Border>
+                    <Label Text="Bản quyền EduFocus Gia đình &amp; Nhà trường"
+                           FontSize="21"
+                           FontAttributes="Bold"
+                           TextColor="White"
+                           SemanticProperties.HeadingLevel="Level1" />
+                    <Label Text="{Binding CurrentPlanSummaryText}"
+                           FontSize="13"
+                           LineHeight="1.35"
+                           TextColor="#E6FFFFFF" />
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- 2-Mode Selector -->
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                <Button Text="Gói Cá nhân"
+                        Command="{Binding SelectPersonalModeCommand}"
+                        AutomationId="PaywallPersonalTabButton"
+                        SemanticProperties.Description="Chọn mua gói cá nhân gia đình qua VietQR"
+                        Style="{StaticResource SecondaryButton}">
+                    <Button.Triggers>
+                        <DataTrigger TargetType="Button"
+                                     Binding="{Binding IsPersonalMode}"
+                                     Value="True">
+                            <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                            <Setter Property="TextColor" Value="White" />
+                        </DataTrigger>
+                    </Button.Triggers>
+                </Button>
+                <Button Grid.Column="1"
+                        Text="Mã Nhà trường"
+                        Command="{Binding SelectSchoolModeCommand}"
+                        AutomationId="PaywallSchoolTabButton"
+                        SemanticProperties.Description="Nhập mã tập thể nhà trường EDU-SCH"
+                        Style="{StaticResource SecondaryButton}">
+                    <Button.Triggers>
+                        <DataTrigger TargetType="Button"
+                                     Binding="{Binding IsSchoolMode}"
+                                     Value="True">
+                            <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                            <Setter Property="TextColor" Value="White" />
+                        </DataTrigger>
+                    </Button.Triggers>
+                </Button>
+            </Grid>
+
+            <!-- MODE 0: PERSONAL B2C FAMILY PLAN -->
+            <VerticalStackLayout IsVisible="{Binding IsPersonalMode}" Spacing="14">
+                <Border Style="{StaticResource CardBorder}">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="Chọn Gói Cá nhân Gia đình" Style="{StaticResource SectionLabel}" />
+                        <Label Text="Mở khóa toàn bộ ứng dụng di động Phụ huynh, AI nhận diện Ánh mắt &amp; Ngáp, Xem nhanh E2EE và báo cáo 365 ngày cho tối đa 3 máy tính &amp; 3 điện thoại."
+                               Style="{StaticResource BodyLabel}" />
+
+                        <VerticalStackLayout Spacing="10"
+                                             BindableLayout.ItemsSource="{Binding PersonalPlans}">
+                            <BindableLayout.ItemTemplate>
+                                <DataTemplate x:DataType="core:PaywallPlanOption">
+                                    <Border Style="{StaticResource SoftCardBorder}"
+                                            Padding="14"
+                                            StrokeThickness="1.5"
+                                            Stroke="{AppThemeBinding Light={StaticResource BorderLight}, Dark={StaticResource BorderDark}}">
+                                        <Border.GestureRecognizers>
+                                            <TapGestureRecognizer Tapped="OnPlanOptionTapped" />
+                                        </Border.GestureRecognizers>
+                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                                            <VerticalStackLayout Spacing="3">
+                                                <Label Text="{Binding DisplayNameVi}"
+                                                       FontSize="14.5"
+                                                       FontAttributes="Bold" />
+                                                <Label Text="{Binding CycleLabel}"
+                                                       Style="{StaticResource CaptionLabel}" />
+                                                <Label Text="{Binding PriceText}"
+                                                       FontSize="15.5"
+                                                       FontAttributes="Bold"
+                                                       TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark=#5EEAD4}" />
+                                            </VerticalStackLayout>
+                                            <Border Grid.Column="1"
+                                                    IsVisible="{Binding IsRecommended}"
+                                                    VerticalOptions="Start"
+                                                    StrokeThickness="0"
+                                                    StrokeShape="RoundRectangle 999"
+                                                    BackgroundColor="{AppThemeBinding Light={StaticResource PrimarySoft}, Dark={StaticResource PrimarySoftDark}}"
+                                                    Padding="10,4">
+                                                <Label Text="{Binding SavingsBadge}"
+                                                       FontSize="11"
+                                                       FontAttributes="Bold"
+                                                       TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark=#5EEAD4}" />
+                                            </Border>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </BindableLayout.ItemTemplate>
+                        </VerticalStackLayout>
+
+                        <Button Text="Tạo mã VietQR thanh toán"
+                                Command="{Binding CreateVietQrCheckoutCommand}"
+                                IsEnabled="{Binding CanCreateCheckout}"
+                                AutomationId="CreateVietQrButton"
+                                SemanticProperties.Description="Khởi tạo phiên thanh toán VietQR Napas247"
+                                Style="{StaticResource PrimaryButton}"
+                                Margin="0,4,0,0" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- Active VietQR Checkout Session -->
+                <Border IsVisible="{Binding HasActiveCheckout}" Style="{StaticResource CardBorder}">
+                    <VerticalStackLayout Spacing="12">
+                        <Label Text="Quét mã VietQR để kích hoạt tự động"
+                               Style="{StaticResource SectionLabel}"
+                               HorizontalTextAlignment="Center" />
+
+                        <Border x:Name="VietQrHost"
+                                WidthRequest="210"
+                                HeightRequest="210"
+                                Padding="10"
+                                StrokeThickness="1"
+                                Stroke="{StaticResource BorderLight}"
+                                StrokeShape="RoundRectangle 16"
+                                BackgroundColor="White"
+                                HorizontalOptions="Center" />
+
+                        <Label Text="{Binding CheckoutAmountText}"
+                               FontSize="22"
+                               FontAttributes="Bold"
+                               HorizontalTextAlignment="Center"
+                               TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark=#5EEAD4}" />
+
+                        <Border Style="{StaticResource SoftCardBorder}" Padding="12">
+                            <VerticalStackLayout Spacing="4">
+                                <Label Text="{Binding CheckoutAccountNameText}"
+                                       FontSize="13"
+                                       FontAttributes="Bold" />
+                                <Label Text="{Binding CheckoutBankText}"
+                                       Style="{StaticResource CaptionLabel}" />
+                                <Label Text="{Binding CheckoutTransferContentText, StringFormat='Nội dung CK: {0}'}"
+                                       FontSize="13"
+                                       FontAttributes="Bold" />
+                            </VerticalStackLayout>
+                        </Border>
+
+                        <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                            <Button Text="Sao chép nội dung"
+                                    Clicked="OnCopyTransferContentClicked"
+                                    Style="{StaticResource SecondaryButton}"
+                                    AutomationId="CopyVietQrTransferContentButton" />
+                            <Button Grid.Column="1"
+                                    Text="Mở trang thanh toán"
+                                    Clicked="OnOpenCheckoutUrlClicked"
+                                    Style="{StaticResource SecondaryButton}"
+                                    AutomationId="OpenCheckoutUrlButton" />
+                        </Grid>
+
+                        <Button Text="Tôi đã thanh toán — Kiểm tra ngay"
+                                Command="{Binding CheckPaymentStatusCommand}"
+                                IsEnabled="{Binding IsNotBusy}"
+                                Style="{StaticResource PrimaryButton}"
+                                AutomationId="CheckVietQrStatusButton" />
+
+                        <Button Text="Mô phỏng thanh toán thành công (Demo)"
+                                IsVisible="{Binding IsSandboxCheckout}"
+                                Command="{Binding CompleteSandboxPaymentCommand}"
+                                IsEnabled="{Binding IsNotBusy}"
+                                Style="{StaticResource SecondaryButton}"
+                                AutomationId="CompleteSandboxPaymentButton" />
+                    </VerticalStackLayout>
+                </Border>
+            </VerticalStackLayout>
+
+            <!-- MODE 1: INSTITUTIONAL SCHOOL VOUCHER -->
+            <VerticalStackLayout IsVisible="{Binding IsSchoolMode}" Spacing="14">
+                <Border Style="{StaticResource CardBorder}">
+                    <VerticalStackLayout Spacing="14">
+                        <Label Text="Nhập Mã Tập thể Nhà trường" Style="{StaticResource SectionLabel}" />
+                        <Label Text="Nhập mã suất bản quyền do nhà trường hoặc giáo viên chủ nhiệm cấp để kích hoạt toàn bộ tính năng mà không cần thanh toán cá nhân."
+                               Style="{StaticResource BodyLabel}" />
+
+                        <VerticalStackLayout Spacing="6">
+                            <Label Text="Mã kích hoạt trường / lớp" Style="{StaticResource CardTitleLabel}" />
+                            <Border Style="{StaticResource InputBorder}" Padding="12,2">
+                                <Entry Text="{Binding VoucherCodeInput}"
+                                       Placeholder="EDU-SCH-XXXX-XXXX"
+                                       MaxLength="20"
+                                       Keyboard="Text"
+                                       FontSize="18"
+                                       CharacterSpacing="1.2"
+                                       HorizontalTextAlignment="Center"
+                                       IsEnabled="{Binding IsNotBusy}"
+                                       Style="{StaticResource InputEntry}"
+                                       AutomationId="SchoolVoucherCodeEntry"
+                                       SemanticProperties.Description="Nhập mã tập thể nhà trường EDU-SCH-XXXX-XXXX"
+                                       HeightRequest="50" />
+                            </Border>
+                        </VerticalStackLayout>
+
+                        <!-- Mandatory School-Family Privacy Boundary Disclosure (ADR-25 §4) -->
+                        <Border Style="{StaticResource SoftCardBorder}"
+                                Padding="14"
+                                BackgroundColor="{AppThemeBinding Light={StaticResource BlueSoft}, Dark={StaticResource BlueSoftDark}}">
+                            <VerticalStackLayout Spacing="8">
+                                <Label Text="Ranh giới Quyền riêng tư Nhà trường – Gia đình"
+                                       FontSize="13.5"
+                                       FontAttributes="Bold"
+                                       TextColor="{AppThemeBinding Light={StaticResource Blue}, Dark=#93C5FD}" />
+                                <Label Text="{x:Static core:SubscriptionPaywallViewModel.SchoolPrivacyWhatSchoolSeesText}"
+                                       FontSize="12.5"
+                                       LineHeight="1.35" />
+                                <Label Text="{x:Static core:SubscriptionPaywallViewModel.SchoolPrivacyWhatSchoolNeverSeesText}"
+                                       FontSize="12.5"
+                                       LineHeight="1.35"
+                                       FontAttributes="Bold" />
+                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Margin="0,4,0,0">
+                                    <CheckBox IsChecked="{Binding SchoolPrivacyAcknowledged}"
+                                              AutomationId="SchoolPrivacyCheckBox"
+                                              VerticalOptions="Start" />
+                                    <Label Grid.Column="1"
+                                           Text="Tôi đã đọc và hiểu rõ nhà trường hoàn toàn không có quyền truy cập hình ảnh hay dữ liệu học tập riêng tư tại nhà của gia đình."
+                                           FontSize="12.5"
+                                           LineHeight="1.3"
+                                           VerticalOptions="Center" />
+                                </Grid>
+                            </VerticalStackLayout>
+                        </Border>
+
+                        <Button Text="Kích hoạt Mã Nhà trường"
+                                Command="{Binding RedeemSchoolVoucherCommand}"
+                                IsEnabled="{Binding CanRedeemVoucher}"
+                                Style="{StaticResource PrimaryButton}"
+                                AutomationId="RedeemSchoolVoucherButton"
+                                SemanticProperties.Description="Xác nhận và kích hoạt mã tập thể nhà trường" />
+                    </VerticalStackLayout>
+                </Border>
+            </VerticalStackLayout>
+
+            <ActivityIndicator IsRunning="{Binding IsBusy}"
+                               IsVisible="{Binding IsBusy}"
+                               HorizontalOptions="Center" />
+
+            <!-- Status Banner -->
+            <Border IsVisible="{Binding HasStatusMessage}"
+                    Style="{StaticResource SoftCardBorder}"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource PrimarySoft}, Dark={StaticResource PrimarySoftDark}}">
+                <Border.Triggers>
+                    <DataTrigger TargetType="Border"
+                                 Binding="{Binding StatusIsError}"
+                                 Value="True">
+                        <Setter Property="BackgroundColor"
+                                Value="{AppThemeBinding Light={StaticResource DangerSoft}, Dark={StaticResource DangerSoftDark}}" />
+                    </DataTrigger>
+                </Border.Triggers>
+                <Label Text="{Binding StatusMessage}"
+                       FontSize="13"
+                       LineHeight="1.35"
+                       HorizontalTextAlignment="Center"
+                       TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark=#5EEAD4}">
+                    <Label.Triggers>
+                        <DataTrigger TargetType="Label"
+                                     Binding="{Binding StatusIsError}"
+                                     Value="True">
+                            <Setter Property="TextColor"
+                                    Value="{AppThemeBinding Light={StaticResource Danger}, Dark=#FCA5A5}" />
+                        </DataTrigger>
+                    </Label.Triggers>
+                </Label>
+            </Border>
+
+            <!-- MANDATORY DATA-RIGHTS ESCAPE HATCH (INV-PRIV-01 — GDPR / Decree 13/2023) -->
+            <Border Style="{StaticResource SoftCardBorder}" Padding="16" Margin="0,8,0,0">
+                <VerticalStackLayout Spacing="10">
+                    <Label Text="QUYỀN DỮ LIỆU &amp; TỰ DO NGẮT KẾT NỐI"
+                           Style="{StaticResource EyebrowLabel}" />
+                    <Label Text="Bạn luôn có toàn quyền xem chính sách quyền riêng tư, ngắt kết nối thiết bị hoặc xóa vĩnh viễn toàn bộ dữ liệu gia đình trên cloud mà không cần mua gói bản quyền."
+                           Style="{StaticResource CaptionLabel}" />
+
+                    <Button Text="Xem chính sách quyền riêng tư"
+                            Clicked="OnOpenPrivacyClicked"
+                            Style="{StaticResource SecondaryButton}"
+                            AutomationId="PaywallPrivacyButton" />
+
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                        <Button Text="Ngắt kết nối"
+                                Clicked="OnUnlinkClicked"
+                                IsEnabled="{Binding IsNotBusy}"
+                                Style="{StaticResource SecondaryButton}"
+                                AutomationId="PaywallUnlinkButton" />
+                        <Button Grid.Column="1"
+                                Text="Xóa dữ liệu (XÓA)"
+                                Clicked="OnDeleteFamilyDataClicked"
+                                IsEnabled="{Binding IsNotBusy}"
+                                Style="{StaticResource DangerButton}"
+                                AutomationId="PaywallDeleteCloudDataButton" />
+                    </Grid>
+                </VerticalStackLayout>
+            </Border>
+
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>
