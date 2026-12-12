@@ -225,7 +225,7 @@ EduFocus cung cấp một lớp bảo vệ và quan sát **tối thiểu, minh b
 | F15 | Nhiều hồ sơ học sinh | Mỗi con có lịch, blocklist, báo cáo riêng |
 | F16 | Báo cáo PDF | Xuất báo cáo tuần cho gia đình/gia sư |
 | F17 | Gợi ý cải thiện | Phân tích xu hướng, gợi ý thời gian học |
-| F18 | Cloud relay tùy chọn (Phase 8) | Đã thiết kế ở ADR-20/ADR-21 và [cloud-backend.md](./cloud-backend.md): desktop outbox → ASP.NET Core + SQLite → Web Push/UnifiedPush; sự kiện tổng hợp mặc định tắt, tên app/website bật mặc định khi ghép nối và có thể tắt |
+| F18 | Cloud relay tùy chọn (Phase 8) | Đã thiết kế ở ADR-20..ADR-22 và [cloud-backend.md](./cloud-backend.md): desktop outbox → ASP.NET Core + SQLite → WebSocket trực tiếp (`WSS /v1/push/stream`, kênh chính) kèm Web Push/UnifiedPush dự phòng tùy chọn; sự kiện tổng hợp mặc định tắt, tên app/website bật mặc định khi ghép nối và có thể tắt |
 | F19 | Ứng dụng phụ huynh mobile (Phase 8) | .NET MAUI Android: ghép nối QR/mã, nhận thông báo đẩy, xem báo cáo tóm tắt và chỉnh preference |
 
 ### 6.3. Tính năng sẽ loại bỏ khỏi sản phẩm cũ

@@ -26,15 +26,25 @@ jobs:
         with:
           global-json-file: global.json
 
+      - name: Setup Java 21
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install MAUI Android workload
+        run: dotnet workload install maui-android
+
       - name: Initialize CodeQL
         uses: github/codeql-action/init@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3
         with:
           languages: csharp
 
-      - name: Build Desktop and Cloud solutions
+      - name: Build Desktop, Cloud, and Mobile solutions
         run: |
           dotnet build EduFocus.slnx --configuration Release
           dotnet build cloud/EduFocus.Cloud.slnx --configuration Release
+          dotnet build mobile/EduFocus.Parent.slnx --configuration Release
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3

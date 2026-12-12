@@ -30,19 +30,20 @@ bảo vệ từ xa trên điện thoại. Khi phụ huynh không ghép nối đi
 
 ```text
 ┌─────────────────────────────┐        HTTPS (JSON)        ┌──────────────────────────────┐
-│ EduFocus Desktop (WPF)      │ ─────────────────────────► │ EduFocus Cloud API           │
+│ EduFocus Desktop (WPF/Svc)  │ ─────────────────────────► │ EduFocus Cloud API           │
 │  - CloudLinkService (opt-in)│   Bearer efd_…             │  ASP.NET Core .NET 10        │
-│  - SQLite outbox            │ ◄───────────────────────── │  SQLite (file)               │
-│  - event producers          │   pairing / status         │  - pairing, auth, ingest     │
+│  - SQLite outbox + commands │ ◄───────────────────────── │  SQLite (file)               │
+│  - event producers          │   pairing / long-poll      │  - pairing, auth, ingest     │
 └─────────────────────────────┘                            │  - preferences, reports      │
-                                                           │  - notification jobs         │
-┌─────────────────────────────┐        HTTPS (JSON)        │  - Web Push sender           │
-│ EduFocus Parent (MAUI)      │ ─────────────────────────► │  - VAPID / allowlist         │
+                                                           │  - remote commands queue     │
+┌─────────────────────────────┐   HTTPS + WSS (Primary)    │  - WSS /v1/push/stream hub   │
+│ EduFocus Parent (MAUI)      │ ◄────────────────────────► │  - Web Push sender (opt-in)  │
 │  - pairing (QR / mã)        │   Bearer efm_…             └──────────────┬───────────────┘
-│  - notifications, reports   │ ◄─────────────────────────                │ HTTPS (RFC8030)
-└──────────────▲──────────────┘                                           ▼
-               │ UnifiedPush distributor                     ┌─────────────────────────┐
-               └─────────────────────────────────────────────│ ntfy / distributor      │
+│  - WSS foreground service   │                                           │ HTTPS (RFC8030, optional)
+│  - notifications, reports   │                                           ▼
+└──────────────▲──────────────┘                              ┌─────────────────────────┐
+               │ UnifiedPush fallback (tùy chọn)             │ ntfy / distributor      │
+               └─────────────────────────────────────────────│ (chỉ khi Push__Enabled) │
                                                              └─────────────────────────┘
 ```
 

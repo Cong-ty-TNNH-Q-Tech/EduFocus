@@ -1,7 +1,7 @@
 # Tài liệu Use Case - EduFocus
 
 > **Trạng thái:** Thiết kế / đang chuyển đổi từ **Don't Be Lazy**.
-> **Phiên bản:** 2.2 — 2026-11-25 (push UnifiedPush/Web Push, bỏ FCM)
+> **Phiên bản:** 2.4 — 2026-12-11 (kênh push chính WSS `/v1/push/stream`, Web Push/UnifiedPush là dự phòng tùy chọn, điều khiển từ xa ADR-22)
 
 ---
 
@@ -14,7 +14,7 @@
 | **Hệ thống (System)** | Scheduler, protection engine, activity tracker, attention monitor, retention job |
 | **Windows OS** | Nguồn sự kiện khởi động, sleep/resume, camera, foreground window |
 | **Ứng dụng phụ huynh (mobile)** | App Android của phụ huynh: ghép nối, nhận thông báo đẩy, xem báo cáo tóm tắt từ xa |
-| **Cloud backend (tùy chọn)** | Relay do phụ huynh bật: ghép nối, nhận sự kiện tổng hợp, gửi push qua Web Push/UnifiedPush, lưu dữ liệu cloud |
+| **Cloud backend (tùy chọn)** | Relay do phụ huynh bật: ghép nối, nhận sự kiện tổng hợp, đẩy thông báo trực tiếp qua `WSS /v1/push/stream` (kèm Web Push/UnifiedPush dự phòng tùy chọn), chuyển tiếp lệnh điều khiển ngắn hạn và lưu dữ liệu cloud |
 
 ---
 

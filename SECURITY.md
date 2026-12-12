@@ -73,7 +73,10 @@ lớn nhất của bản này nên được giới hạn chặt:
 
 - Root CA là ECDSA P-256 sinh cục bộ một lần. Khóa riêng được lưu trong
   `%ProgramData%\EduFocus\certificates\block-root-ca.edufocus` dưới dạng `EDUCA1` + blob DPAPI
-  `DataProtectionScope.LocalMachine` (entropy `EduFocus.CertificateAuthority.v1`), không có PFX hay
+  (`DataProtectionScope.CurrentUser` khi chạy trong Windows Service `EduFocusProtection` dưới tài khoản
+  `NT AUTHORITY\SYSTEM`, hoặc `DataProtectionScope.LocalMachine` khi chạy độc lập với quyền Administrator,
+  có hỗ trợ tự chuyển đổi qua lại giữa hai chế độ mà không phải sinh lại CA; entropy
+  `EduFocus.CertificateAuthority.v1`), không có PFX hay
   khóa dạng plaintext; thư mục có ACL Administrators/SYSTEM kế thừa. Root có hiệu lực 10 năm và chỉ
   được dùng để ký leaf, không xuất hiện trong log hay IPC.
 - Chỉ **public root** được cài vào `LocalMachine\Root`. Root được cài trước khi listener 443 khởi động
@@ -116,7 +119,7 @@ lớn nhất của bản này nên được giới hạn chặt:
 - **Backup mã hóa:** SQLite backup API không hỗ trợ DB mã hóa nên backup dùng `ATTACH` + `sqlcipher_export` vào database đích đã key bằng `sqlite3_key_v2`; backup được verify và giữ tối đa 3 bản. Backup mã hóa bằng khóa khác bị từ chối; backup trước migration được kiểm tra `PRAGMA integrity_check`. Khi DB hỏng, ứng dụng giữ nguyên file và yêu cầu khôi phục từ backup, không tự xóa dữ liệu.
 - **Khóa gắn máy và quy trình mất khóa:** DPAPI `LocalMachine` chỉ giải mã trên đúng máy đã tạo khóa. Khi sao lưu thủ công, phải giữ `edufocus.key` cùng DB/backup và chỉ khôi phục trên máy đó; đổi máy hoặc mất file khóa làm dữ liệu 2.0 không thể khôi phục (không có backdoor, không lưu khóa trên cloud). App báo lỗi an toàn kèm hướng dẫn; không gửi file khóa/DB qua kênh công khai. Chi tiết: [docs/database_schema.md](docs/database_schema.md) §18.
 - **Chứng chỉ cục bộ cho block page HTTPS:** khóa riêng của root CA chỉ tồn tại trong
-  `%ProgramData%\EduFocus\certificates` dưới dạng DPAPI `LocalMachine`, không gửi đi đâu và không ghi
+  `%ProgramData%\EduFocus\certificates` dưới dạng blob DPAPI (`CurrentUser` dưới `NT AUTHORITY\SYSTEM` trong service mode, `LocalMachine` ở chế độ standalone nâng quyền), không gửi đi đâu và không ghi
   log; chỉ public root được tin cậy trên máy. Leaf được sinh trong bộ nhớ cho đúng domain đang bị chặn
   và khóa riêng leaf chỉ nằm trong key store của user đang chạy tiến trình, bị xóa khi dispose. Không
   có domain, URL hay dữ liệu duyệt web nào được gửi tới CA/OCSP/CRL bên ngoài — chứng chỉ do CA cục bộ

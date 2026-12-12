@@ -231,9 +231,9 @@ Chuẩn bị: một điện thoại đã ghép nối; với test nhiều thiết
 
 - [ ] Backend staging + SQLite volume chạy ổn định; đã test `/healthz` và một request đọc.
 - [ ] Desktop đã cài bản release, đăng nhập Parent Mode, có dữ liệu mẫu của ngày hôm nay.
-- [ ] Hai điện thoại Android đã cài APK và distributor UnifiedPush, đã bật thông báo; một điện thoại
+- [ ] Hai điện thoại Android đã cài APK, đã cấp quyền thông báo (kênh chính `WSS /v1/push/stream` hoạt động trực tiếp không cần cài distributor ngoài; chỉ cài thêm distributor UnifiedPush nếu muốn kiểm thử nhánh fallback); một điện thoại
       đã ghép nối sẵn để dự phòng, một điện thoại sạch để demo ghép nối.
-- [ ] Backend VAPID/ntfy hoạt động; đã gửi thử một push thành công trong vòng 24 giờ.
+- [ ] Kết nối WebSocket `WSS /v1/push/stream` trên backend hoạt động ổn định (và VAPID/ntfy nếu bật fallback); đã gửi thử một push thành công trong vòng 24 giờ.
 - [ ] Mạng Wi-Fi ổn định; có 4G dự phòng cho điện thoại.
 - [ ] Chuẩn bị sẵn công cụ mô phỏng attention > 5 phút (cấu hình test hoặc script).
 - [ ] Video quay trước toàn bộ luồng để phát nếu push bị chậm.

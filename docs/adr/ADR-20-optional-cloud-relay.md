@@ -2,7 +2,7 @@
 
 - **Status:** Proposed (chờ review)
 - **Date:** 2026-11-17
-- **Updated:** 2026-12-07 (bổ sung chia sẻ hoạt động theo phiên qua ADR-21)
+- **Updated:** 2026-12-11 (kênh push chính chuyển sang WebSocket trực tiếp `WSS /v1/push/stream` không phụ thuộc distributor ngoài, giữ Web Push/UnifiedPush làm kênh dự phòng tùy chọn; bổ sung chia sẻ hoạt động phiên qua ADR-21 và điều khiển bảo vệ từ xa qua ADR-22)
 - **Issue:** [#77](https://github.com/Cong-ty-TNNH-Q-Tech/EduFocus/issues/77)
 - **Related:** ADR-02 (local-first, không cloud mặc định), ADR-11 (`CameraUnavailable` là trạng thái hạng nhất), [dpia.md](../dpia.md), [privacy-notice.md](../privacy-notice.md)
 

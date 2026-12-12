@@ -30,11 +30,11 @@ Tham chiếu: [release-process.md](./release-process.md),
 
 ### 2.1. CI và artifact
 
-- [ ] Release workflow xanh; toàn bộ test pass (TRX đã upload).
+- [ ] Các workflow phát hành và CI xanh (`release.yml` cho Desktop, `mobile-release.yml` cho Android, `cloud-ci.yml` cho Cloud Relay); toàn bộ test pass (TRX đã upload).
 - [ ] Dry run trên branch thử nghiệm thành công trước khi push tag.
 - [ ] Version trong tên file, `EduFocus.exe`, `EduFocus.Service.exe`, MSI khớp tag.
 - [ ] `SHA256SUMS.txt` (desktop) khớp và đã được đọc lại tự động.
-- [ ] Chữ ký `Valid` trên exe/service exe/MSI (nếu đã cấu hình chứng chỉ); nếu unsigned, đã ghi rõ lý do.
+- [ ] Chữ ký Authenticode `Valid` trên `EduFocus.exe`, `EduFocus.Service.exe` và MSI (bắt buộc cho mọi bản phát hành chính thức; chỉ `dry_run = true` mới có thể không ký).
 - [ ] Artifact có đủ MSI, portable ZIP và hướng dẫn cài đặt.
 - [ ] CHANGELOG có section của version và `### Breaking changes`.
 - [ ] Không có secret, PFX, DB/log/bak/tmp trong artifact.

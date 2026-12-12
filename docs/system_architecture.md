@@ -1616,8 +1616,9 @@ EduFocus/
 | ADR-17 | (Đề xuất) OpenCV MSMF + ONNX Runtime + YuNet cho attention Phase 0; Haar chỉ baseline; Drowsy/gaze ở Phase 5 | Face 99,2%/30 phút, CPU 0,23% máy, RAM 184 MB; Haar bỏ sót nhiều; giữ local-first |
 | ADR-18 | Mã hóa DB bằng SQLCipher, khóa 32 byte DPAPI `LocalMachine` + raw key `x'…'` | Bảo vệ dữ liệu trẻ em khi file bị sao chép; raw key tránh PBKDF2 ~525 ms mỗi kết nối; giữ fail-closed khi mất khóa, chấp nhận key gắn thiết bị (issue #47) |
 | ADR-19 | Block page HTTPS bằng CA cục bộ + TLS loopback | Trang chặn nhất quán trên Chrome/Edge, không cần extension/kernel và không gửi dữ liệu ra ngoài; đánh đổi: trust anchor phạm vi máy và Firefox không dùng kho Windows (issue #149–#152) |
-| ADR-20 | (Đề xuất) Cloud relay tùy chọn: desktop outbox → ASP.NET Core + SQLite → Web Push/UnifiedPush; chỉ sự kiện tổng hợp, token đục/hash, tự host được | Đáp ứng thông báo từ xa mà không phá local-first; least-data, thu hồi/xóa được; đánh đổi: phụ thuộc distributor UnifiedPush/ntfy, thêm bề mặt tấn công và SQLite chỉ chạy một instance API (Phase 8, issue #77) |
+| ADR-20 | Cloud relay tùy chọn: desktop outbox → ASP.NET Core + SQLite → WebSocket trực tiếp (`WSS /v1/push/stream`, kênh chính) kèm Web Push/UnifiedPush dự phòng tùy chọn; chỉ sự kiện tổng hợp, token đục/hash, tự host được | Đáp ứng thông báo từ xa mà không phá local-first hay bắt buộc Google Play Services/distributor bên thứ ba; least-data, thu hồi/xóa được; đánh đổi: thêm bề mặt API và SQLite chạy một instance API (Phase 8, issue #77) |
 | ADR-21 | Chia sẻ hoạt động theo phiên là công tắc riêng, bật mặc định khi ghép nối và có thể tắt: `activity_event` (lần đầu mỗi tên/phiên) + `session_activity_report` (app/website + số giây khi phiên kết thúc), cloud retention 30 ngày | Cho phụ huynh biết hoạt động cụ thể mà vẫn tách khỏi consent cloud tổng hợp; đánh đổi: tên app/website có thể nhạy cảm, tăng dữ liệu cloud và cần xóa từng report (ADR-21) |
+| ADR-22 | Điều khiển bật/tắt bảo vệ từ xa qua hàng đợi lệnh ngắn hạn (TTL 5 phút, long-poll + WSS wake, yêu cầu sinh trắc học/khóa màn hình cục bộ trên Android khi tắt, không gửi PIN lên cloud) | Hỗ trợ phụ huynh can thiệp từ xa an toàn, minh bạch với banner/audit trên máy học sinh và chống replay qua `CloudExecutedCommands` (issue #146–#150) |
 
 ---
 
@@ -1637,7 +1638,7 @@ EduFocus/
 | Quyền admin | Bypass toàn bộ | Giới hạn đã biết; tài khoản Windows riêng |
 | Cloud bị xâm nhập | Lộ token/push endpoint/tóm tắt ngày | Token hash + thu hồi; endpoint allowlist; không có dữ liệu thô/URL/camera; rate limit; audit; self-host được |
 | Token cloud bị lộ | Gửi dữ liệu giả hoặc đọc báo cáo | Token đục, hash phía server, scope tối thiểu, thu hồi/xoay vòng, không ghi log |
-| UnifiedPush/ntfy xử lý ngoài Việt Nam | Rủi ro chuyển dữ liệu xuyên biên giới | Payload mã hóa + metadata giao nhận; cho phép self-host ntfy; nêu trong privacy notice/DPIA |
+| Fallback UnifiedPush/ntfy (nếu bật) xử lý ngoài Việt Nam | Rủi ro chuyển dữ liệu xuyên biên giới khi tự bật Web Push | Mặc định dùng WSS trực tiếp tới backend tự host (không qua bên thứ ba); nếu bật Web Push fallback thì payload mã hóa + cho phép self-host ntfy; nêu rõ trong privacy notice/DPIA |
 | Lạm dụng ingest/DoS | Backend quá tải, chi phí | Giới hạn 50 event/64 KB mỗi batch, rate limit theo token/IP, cảnh báo |
 | Phụ huynh hiểu nhầm thông báo | Kết luận sai về con | Nội dung "ước lượng", kèm coverage/độ tin cậy; không dùng làm bằng chứng |
 
@@ -1650,6 +1651,7 @@ EduFocus/
 - [Cloud relay (Phase 8)](./cloud-backend.md)
 - [ADR-20: Cloud relay tùy chọn](./adr/ADR-20-optional-cloud-relay.md)
 - [ADR-21: Chia sẻ hoạt động theo phiên](./adr/ADR-21-session-activity-sharing.md)
+- [ADR-22: Điều khiển bảo vệ từ xa](./adr/ADR-22-remote-protection-control.md)
 - [Database Schema](./database_schema.md)
 - [Domain Invariants](./domain-invariants.md)
 - [Security Policy](../SECURITY.md)

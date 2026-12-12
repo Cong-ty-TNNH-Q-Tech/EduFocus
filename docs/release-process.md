@@ -154,9 +154,12 @@ chỉ trừ khi đặt repository variable `REQUIRE_CODE_SIGNING = true`.
    có sẵn trên runner).
 
 Timestamp server mặc định là `http://timestamp.digicert.com` để chữ ký còn hiệu lực sau
-khi certificate hết hạn. Khi chưa cấu hình chứng chỉ, script cảnh báo và trả `false`;
-workflow vẫn phát hành nếu `REQUIRE_CODE_SIGNING` không bật, và summary ghi rõ
-`Code signed: false`. Bản unsigned vẫn có checksum để xác minh.
+khi certificate hết hạn. Với mọi bản phát hành chính thức (push tag `v*.*.*` hoặc `dry_run = false`),
+thiếu chứng chỉ ký số làm job dừng ngay lập tức (`fail-closed`); chỉ khi chạy thử nghiệm `dry_run = true`
+(và không bật `REQUIRE_CODE_SIGNING = true`) script mới cảnh báo, trả `false` và ghi summary
+`Code signed: false`. Bước publish cũng tự trích xuất SHA-256 thumbprint và SPKI SHA-256 từ chứng chỉ ký
+(kết hợp với `vars.UPDATER_PINNED_THUMBPRINTS` / `vars.UPDATER_PINNED_SPKI_SHA256`) để nhúng vào
+`AssemblyMetadata` phục vụ trình cập nhật tự động (§4.4).
 
 ### 4.3. Xác minh
 
@@ -303,5 +306,4 @@ Issue #43 bổ sung cổng hiệu năng/độ bền (performance test tự độ
 đo trên máy đại diện) và [release-checklist.md](./release-checklist.md) — bản ghi bắt buộc
 được ký và lưu cùng artifact trước khi push tag.
 
-Ngoài phạm vi: mua chứng chỉ, tích hợp EV token/cloud signing, auto-update trong app
-(post-MVP).
+Ngoài phạm vi: mua chứng chỉ thương mại, tích hợp EV hardware token/cloud HSM signing (trình cập nhật tự động trong app đã được triển khai và bảo vệ theo chuỗi tin cậy 5 lớp ở §4.4).

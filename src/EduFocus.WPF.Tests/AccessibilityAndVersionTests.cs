@@ -175,6 +175,12 @@ public sealed class AccessibilityAndVersionTests
         releaseWorkflow.Should().Contain("actions/download-artifact@");
         releaseWorkflow.Should().Contain("target_commitish: ${{ needs.build.outputs.commit }}");
         releaseWorkflow.Should().Contain("already exists on commit");
+        releaseWorkflow.Should().Contain("-p:UpdaterPinnedThumbprints=\"${{ steps.pins.outputs.pinned_thumbprints }}\"");
+        releaseWorkflow.Should().Contain("-p:UpdaterPinnedSpkiSha256=\"${{ steps.pins.outputs.pinned_spki_sha256 }}\"");
+
+        var codeqlWorkflow = File.ReadAllText(Path.Combine(repoRoot, ".github", "workflows", "codeql.yml"));
+        codeqlWorkflow.Should().Contain("maui-android");
+        codeqlWorkflow.Should().Contain("dotnet build mobile/EduFocus.Parent.slnx --configuration Release");
 
         var mobileReleaseWorkflow = File.ReadAllText(Path.Combine(repoRoot, ".github", "workflows", "mobile-release.yml"));
         mobileReleaseWorkflow.Should().Contain("actions/upload-artifact@");
@@ -206,7 +212,10 @@ public sealed class AccessibilityAndVersionTests
             Path.Combine(repoRoot, "CHANGELOG.md"),
             Path.Combine(repoRoot, "CONTRIBUTING.md"),
             Path.Combine(repoRoot, "docs", "installer.md"),
+            Path.Combine(repoRoot, "docs", "release-checklist.md"),
             Path.Combine(repoRoot, "docs", "release-process.md"),
+            Path.Combine(repoRoot, "docs", "system_architecture.md"),
+            Path.Combine(repoRoot, "docs", "cloud-backend.md"),
         };
         var linkRegex = new Regex(@"\[[^\]]+\]\((?!https?:|mailto:|#)(?<rel>[^)#]+)(?:#[^)]+)?\)");
         foreach (var docPath in docFiles)

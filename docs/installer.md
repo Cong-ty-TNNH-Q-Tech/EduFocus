@@ -16,7 +16,7 @@ Tham chiếu: [system_architecture.md](./system_architecture.md) §14,
 | Định dạng | MSI per-machine (WiX Toolset 4.0.6, UI + Util extension) |
 | Kiến trúc | `win-x64`, self-contained single-file |
 | .NET runtime | Đóng gói sẵn trong `EduFocus.exe`; máy đích không cần cài .NET |
-| Windows | Windows 10/11 64-bit (`VersionNT64` và `CurrentBuildNumber` từ registry ≥ 10240) |
+| Windows | Windows 10/11 64-bit (`VersionNT64`, `CurrentMajorVersionNumber` hiện diện và `CurrentBuildNumber` từ registry ≥ 10240) |
 | Nâng cấp | `MajorUpgrade` cùng `UpgradeCode`; bản cũ bị gỡ trước khi cài bản mới |
 | Thư mục cài | `%ProgramFiles%\EduFocus` |
 | Thư mục dữ liệu | `%ProgramData%\EduFocus` (ACL Administrators/SYSTEM) |
@@ -26,8 +26,10 @@ Tham chiếu: [system_architecture.md](./system_architecture.md) §14,
 Windows 8/8.1, MSIX/Microsoft Store và cloud auto-update nằm ngoài phạm vi.
 
 > Windows Installer trả về `VersionNT = 603` và `WindowsBuild = 9600` trên Windows 10/11
-> vì gói MSI không có OS manifest. Vì vậy launch condition đọc `CurrentBuildNumber`
-> thật từ registry (`>= 10240`) thay vì `VersionNT`; `Installed OR` bảo đảm việc gỡ
+> vì gói MSI không có OS manifest. Vì vậy launch condition đọc cả `CurrentMajorVersionNumber`
+> (chỉ tồn tại từ Windows 10+) lẫn `CurrentBuildNumber` từ registry
+> (`Installed OR VersionNT > 603 OR (EDUFOCUS_WINDOWS_MAJOR AND EDUFOCUS_WINDOWS_BUILD >= "10240")`)
+> để tránh bẫy so sánh chuỗi `"9600" >= "10240"` trên Windows 8.1; `Installed OR` bảo đảm việc gỡ
 > cài đặt không bị chặn.
 
 ---

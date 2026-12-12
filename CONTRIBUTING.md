@@ -77,14 +77,16 @@ dotnet publish src/EduFocus.WPF/EduFocus.WPF.csproj --configuration Release --ou
 
 - NuGet được cache theo `**/*.csproj` và `.config/dotnet-tools.json`; không cache DB, log hay secret.
 - Kết quả test (TRX) và bản publish framework-dependent được upload làm artifact `edufocus-test-results` / `edufocus-ci-publish`.
+- Cloud backend (`cloud/EduFocus.Cloud.slnx`) và ứng dụng phụ huynh Android (`mobile/EduFocus.Parent.slnx`) có workflow CI riêng tại [`.github/workflows/cloud-ci.yml`](./.github/workflows/cloud-ci.yml) và [`.github/workflows/mobile-ci.yml`](./.github/workflows/mobile-ci.yml); cả ba solution cùng được quét bảo mật trong [`.github/workflows/codeql.yml`](./.github/workflows/codeql.yml).
 - Repo **chưa bật branch protection** cho `master`. Maintainer nên bật required status check **EduFocus — Build & Test** (Settings → Branches) để PR fail CI không merge được.
 - Log CI chỉ chứa thông tin build/test; không đặt token, PIN hay connection string trong workflow.
 
-Release chạy bằng [`.github/workflows/release.yml`](./.github/workflows/release.yml) khi push tag `v*.*.*`:
-build Release, chạy toàn bộ test, publish self-contained, ký exe/MSI bằng chứng chỉ trong
-GitHub Secrets (nếu có), tạo MSI/ZIP + `SHA256SUMS.txt`, rồi công bố GitHub Release với
+Release chạy bằng [`.github/workflows/release.yml`](./.github/workflows/release.yml) (desktop MSI/ZIP) và [`.github/workflows/mobile-release.yml`](./.github/workflows/mobile-release.yml) (Android APK/AAB) khi push tag `v*.*.*`:
+build Release, chạy toàn bộ test, publish self-contained, **bắt buộc ký số** exe/MSI/APK bằng chứng chỉ trong
+GitHub Secrets đối với mọi bản phát hành chính thức, nhúng metadata ghim chứng chỉ nhà phát hành cho trình cập nhật,
+tạo MSI/ZIP + `SHA256SUMS.txt`, rồi công bố GitHub Release với
 release notes lấy từ `CHANGELOG.md`. Có thể chạy **dry run** trên branch thử nghiệm bằng
-`workflow_dispatch` với `dry_run = true` — artifact được upload nhưng không tạo release.
+`workflow_dispatch` với `dry_run = true` — artifact được upload nhưng không tạo release (riêng dry run desktop cho phép không ký trừ khi bật `REQUIRE_CODE_SIGNING = true`).
 Secret chỉ được truyền vào step ký số, không được echo hay đính kèm artifact; job build chạy
 với `contents: read`, chỉ job công bố có `contents: write`. Chi tiết versioning, ký số và
 checklist phát hành: [docs/release-process.md](./docs/release-process.md).

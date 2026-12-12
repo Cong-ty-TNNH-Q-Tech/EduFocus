@@ -188,6 +188,49 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      - name: Resolve updater publisher pin metadata
+        id: pins
+        shell: pwsh
+        env:
+          CODESIGN_PFX_BASE64: ${{ secrets.CODESIGN_PFX_BASE64 }}
+          CODESIGN_PFX_PASSWORD: ${{ secrets.CODESIGN_PFX_PASSWORD }}
+          UPDATER_PINNED_THUMBPRINTS: ${{ vars.UPDATER_PINNED_THUMBPRINTS }}
+          UPDATER_PINNED_SPKI_SHA256: ${{ vars.UPDATER_PINNED_SPKI_SHA256 }}
+        run: |
+          $thumbprints = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+          $spkiHashes = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+          foreach ($raw in @("$($env:UPDATER_PINNED_THUMBPRINTS)" -split "[,;\s]+")) {
+              $norm = ($raw -replace "[:\-]", "").Trim().ToUpperInvariant()
+              if ($norm -match "^[0-9A-F]{40}$|^[0-9A-F]{64}$") { [void]$thumbprints.Add($norm) }
+          }
+          foreach ($raw in @("$($env:UPDATER_PINNED_SPKI_SHA256)" -split "[,;\s]+")) {
+              $norm = ($raw -replace "[:\-]", "").Trim().ToUpperInvariant()
+              if ($norm -match "^[0-9A-F]{64}$") { [void]$spkiHashes.Add($norm) }
+          }
+          if (-not [string]::IsNullOrWhiteSpace($env:CODESIGN_PFX_BASE64) -and -not [string]::IsNullOrEmpty($env:CODESIGN_PFX_PASSWORD)) {
+              $pfxBytes = [Convert]::FromBase64String($env:CODESIGN_PFX_BASE64.Trim())
+              $coll = [System.Security.Cryptography.X509Certificates.X509CertificateLoader]::LoadPkcs12Collection(
+                  $pfxBytes,
+                  $env:CODESIGN_PFX_PASSWORD,
+                  [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]::EphemeralKeySet)
+              try {
+                  $signer = $coll | Where-Object { $_.HasPrivateKey } | Select-Object -First 1
+                  if ($signer) {
+                      $sha256Hex = [Convert]::ToHexString($signer.GetCertHash([System.Security.Cryptography.HashAlgorithmName]::SHA256))
+                      $spkiBytes = $signer.PublicKey.ExportSubjectPublicKeyInfo()
+                      $spkiHex = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($spkiBytes))
+                      [void]$thumbprints.Add($sha256Hex)
+                      [void]$spkiHashes.Add($spkiHex)
+                  }
+              } finally {
+                  foreach ($cert in $coll) { $cert.Dispose() }
+                  [System.Security.Cryptography.CryptographicOperations]::ZeroMemory($pfxBytes)
+              }
+          }
+          "pinned_thumbprints=$(($thumbprints | Sort-Object) -join ';')" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "pinned_spki_sha256=$(($spkiHashes | Sort-Object) -join ';')" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Resolved updater pins: $($thumbprints.Count) thumbprint(s), $($spkiHashes.Count) SPKI hash(es)."
+
       - name: Publish (self-contained single file)
         shell: pwsh
         run: |
@@ -203,6 +246,8 @@ jobs:
             -p:AssemblyVersion="${{ steps.ver.outputs.numeric }}" `
             -p:FileVersion="${{ steps.ver.outputs.numeric }}" `
             -p:CloudRelayBaseUrl="$env:CLOUD_RELAY_BASE_URL" `
+            -p:UpdaterPinnedThumbprints="${{ steps.pins.outputs.pinned_thumbprints }}" `
+            -p:UpdaterPinnedSpkiSha256="${{ steps.pins.outputs.pinned_spki_sha256 }}" `
             --output publish/
 
       - name: Publish Windows service
