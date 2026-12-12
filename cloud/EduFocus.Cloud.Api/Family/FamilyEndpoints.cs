@@ -5,6 +5,7 @@ using EduFocus.Cloud.Api.Commands;
 using EduFocus.Cloud.Api.Common;
 using EduFocus.Cloud.Api.Push;
 using EduFocus.Cloud.Api.RateLimiting;
+using EduFocus.Cloud.Api.Snapshots;
 using EduFocus.Cloud.Contracts.Common;
 using EduFocus.Cloud.Contracts.Family;
 using EduFocus.Cloud.Contracts.Json;
@@ -32,6 +33,8 @@ public static class FamilyEndpoints
         CloudDbContext db,
         PushStreamRegistry streams,
         CommandWaitRegistry commandWaits,
+        SnapshotRateLimiter snapshotRateLimiter,
+        VoucherRedeemAttemptLimiter voucherAttemptLimiter,
         CancellationToken cancellationToken)
     {
         if (httpContext.User.DeviceKind() != DeviceKind.Mobile)
@@ -70,11 +73,13 @@ public static class FamilyEndpoints
         var now = DateTimeOffset.UtcNow;
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        var desktopDeviceIds = await db.Devices
+        var familyDevices = await db.Devices
             .AsNoTracking()
-            .Where(d => d.FamilyId == familyId && d.Kind == DeviceKind.Desktop)
-            .Select(d => d.Id)
+            .Where(d => d.FamilyId == familyId)
+            .Select(d => new { d.Id, d.Kind })
             .ToListAsync(cancellationToken);
+        var desktopDeviceIds = familyDevices.Where(d => d.Kind == DeviceKind.Desktop).Select(d => d.Id).ToList();
+        var mobileDeviceIds = familyDevices.Where(d => d.Kind == DeviceKind.Mobile).Select(d => d.Id).ToList();
 
         await SchoolSeatReleaseHelper.ReleaseForFamilyAsync(
             db,
@@ -96,6 +101,8 @@ public static class FamilyEndpoints
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         streams.DisconnectFamily(familyId);
+        snapshotRateLimiter.RemoveFamily(familyId);
+        voucherAttemptLimiter.RemoveDevices(mobileDeviceIds);
         foreach (var desktopId in desktopDeviceIds)
         {
             commandWaits.RemoveDevice(desktopId);

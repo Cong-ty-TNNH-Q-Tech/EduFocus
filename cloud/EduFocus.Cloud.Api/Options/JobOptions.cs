@@ -14,4 +14,5 @@ public sealed class JobOptions
     public int DailySummaryDays { get; set; } = 180;
     public int CloudAuditDays { get; set; } = 365;
     public int SoftDeletedFamilyDays { get; set; } = 30;
+    public int PendingPaymentDays { get; set; } = 7;
 }

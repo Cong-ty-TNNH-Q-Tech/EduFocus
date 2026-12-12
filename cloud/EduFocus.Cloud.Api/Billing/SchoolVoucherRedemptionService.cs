@@ -15,47 +15,161 @@ public sealed class VoucherRedeemAttemptLimiter(TimeProvider? timeProvider = nul
 {
     public const int MaxFailedAttempts = 5;
     public static readonly TimeSpan Window = TimeSpan.FromMinutes(15);
+    private static readonly TimeSpan SweepInterval = TimeSpan.FromMinutes(5);
 
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
-    private readonly ConcurrentDictionary<Guid, List<DateTimeOffset>> _failures = new();
+    private readonly ConcurrentDictionary<Guid, FailureBucket> _failures = new();
+    private long _lastSweepUtcTicks;
+
+    public int TrackedDeviceCount => _failures.Count;
 
     public bool IsBlocked(Guid deviceId, out int retryAfterSeconds)
     {
+        var now = _timeProvider.GetUtcNow();
+        MaybeSweep(now);
+
         retryAfterSeconds = 0;
-        if (!_failures.TryGetValue(deviceId, out var list))
+        if (!_failures.TryGetValue(deviceId, out var bucket))
         {
             return false;
         }
 
-        var now = _timeProvider.GetUtcNow();
-        lock (list)
+        var removeEmpty = false;
+        try
         {
-            PruneLocked(list, now);
-            if (list.Count < MaxFailedAttempts)
+            lock (bucket.Gate)
             {
-                return false;
-            }
+                if (bucket.Disposed)
+                {
+                    return false;
+                }
 
-            var oldest = list[0];
-            var remaining = (oldest + Window) - now;
-            retryAfterSeconds = Math.Max(1, (int)Math.Ceiling(remaining.TotalSeconds));
-            return true;
+                PruneLocked(bucket.Timestamps, now);
+                if (bucket.Timestamps.Count == 0)
+                {
+                    bucket.Disposed = true;
+                    removeEmpty = true;
+                    return false;
+                }
+
+                if (bucket.Timestamps.Count < MaxFailedAttempts)
+                {
+                    return false;
+                }
+
+                var oldest = bucket.Timestamps[0];
+                var remaining = (oldest + Window) - now;
+                retryAfterSeconds = Math.Max(1, (int)Math.Ceiling(remaining.TotalSeconds));
+                return true;
+            }
+        }
+        finally
+        {
+            if (removeEmpty)
+            {
+                ((ICollection<KeyValuePair<Guid, FailureBucket>>)_failures)
+                    .Remove(new KeyValuePair<Guid, FailureBucket>(deviceId, bucket));
+            }
         }
     }
 
     public void RecordFailure(Guid deviceId)
     {
         var now = _timeProvider.GetUtcNow();
-        var list = _failures.GetOrAdd(deviceId, _ => new List<DateTimeOffset>(MaxFailedAttempts + 1));
-        lock (list)
+        MaybeSweep(now);
+
+        while (true)
         {
-            PruneLocked(list, now);
-            list.Add(now);
+            var bucket = _failures.GetOrAdd(deviceId, static _ => new FailureBucket());
+            lock (bucket.Gate)
+            {
+                if (bucket.Disposed)
+                {
+                    continue;
+                }
+
+                PruneLocked(bucket.Timestamps, now);
+                bucket.Timestamps.Add(now);
+                return;
+            }
+        }
+    }
+
+    public void RemoveDevice(Guid deviceId)
+    {
+        if (_failures.TryRemove(deviceId, out var bucket))
+        {
+            lock (bucket.Gate)
+            {
+                bucket.Timestamps.Clear();
+                bucket.Disposed = true;
+            }
+        }
+    }
+
+    public void RemoveDevices(IEnumerable<Guid> deviceIds)
+    {
+        ArgumentNullException.ThrowIfNull(deviceIds);
+        foreach (var deviceId in deviceIds)
+        {
+            RemoveDevice(deviceId);
+        }
+    }
+
+    public int SweepExpired(DateTimeOffset? nowOverride = null)
+    {
+        var now = nowOverride ?? _timeProvider.GetUtcNow();
+        Interlocked.Exchange(ref _lastSweepUtcTicks, now.UtcTicks);
+        var removed = 0;
+
+        foreach (var entry in _failures)
+        {
+            var bucket = entry.Value;
+            var empty = false;
+            lock (bucket.Gate)
+            {
+                PruneLocked(bucket.Timestamps, now);
+                if (bucket.Timestamps.Count == 0)
+                {
+                    bucket.Disposed = true;
+                    empty = true;
+                }
+            }
+
+            if (empty
+                && ((ICollection<KeyValuePair<Guid, FailureBucket>>)_failures)
+                    .Remove(new KeyValuePair<Guid, FailureBucket>(entry.Key, bucket)))
+            {
+                removed++;
+            }
+        }
+
+        return removed;
+    }
+
+    private void MaybeSweep(DateTimeOffset nowUtc)
+    {
+        var lastTicks = Interlocked.Read(ref _lastSweepUtcTicks);
+        if (nowUtc.UtcTicks - lastTicks < SweepInterval.Ticks)
+        {
+            return;
+        }
+
+        if (Interlocked.CompareExchange(ref _lastSweepUtcTicks, nowUtc.UtcTicks, lastTicks) == lastTicks)
+        {
+            SweepExpired(nowUtc);
         }
     }
 
     private static void PruneLocked(List<DateTimeOffset> list, DateTimeOffset now) =>
         list.RemoveAll(t => now - t >= Window);
+
+    private sealed class FailureBucket
+    {
+        public object Gate { get; } = new();
+        public List<DateTimeOffset> Timestamps { get; } = new(MaxFailedAttempts + 1);
+        public bool Disposed { get; set; }
+    }
 }
 
 public sealed class SchoolVoucherRedemptionService(

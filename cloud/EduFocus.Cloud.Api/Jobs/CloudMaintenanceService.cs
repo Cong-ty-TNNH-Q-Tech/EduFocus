@@ -1,6 +1,8 @@
+using EduFocus.Cloud.Api.Billing;
 using EduFocus.Cloud.Api.Commands;
 using EduFocus.Cloud.Api.Options;
 using EduFocus.Cloud.Api.Push;
+using EduFocus.Cloud.Api.Snapshots;
 using EduFocus.Cloud.Data;
 using EduFocus.Cloud.Data.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -20,7 +22,8 @@ public sealed record RetentionCounts(
     int OrphanFamilies = 0,
     int SessionReports = 0,
     int Commands = 0,
-    int EncryptedSnapshots = 0)
+    int EncryptedSnapshots = 0,
+    int ExpiredPendingPayments = 0)
 {
     public int Total =>
         PairingSessions
@@ -34,7 +37,8 @@ public sealed record RetentionCounts(
         + OrphanFamilies
         + SessionReports
         + Commands
-        + EncryptedSnapshots;
+        + EncryptedSnapshots
+        + ExpiredPendingPayments;
 }
 
 public sealed record MaintenanceResult(
@@ -51,7 +55,9 @@ public sealed class CloudMaintenanceService(
     IOptions<JobOptions> options,
     PushDispatchSignal dispatchSignal,
     TimeProvider timeProvider,
-    ILogger<CloudMaintenanceService> logger)
+    ILogger<CloudMaintenanceService> logger,
+    SnapshotRateLimiter? snapshotRateLimiter = null,
+    VoucherRedeemAttemptLimiter? voucherAttemptLimiter = null)
 {
     private const int BatchParameterChunkSize = 400;
 
@@ -300,11 +306,27 @@ public sealed class CloudMaintenanceService(
         var expiredSnapshots = await db.EncryptedSnapshots
             .Where(s => s.ExpiresAtUtc <= now)
             .ExecuteDeleteAsync(cancellationToken);
+        var pendingPaymentCutoff = now.AddDays(-Math.Max(1, settings.PendingPaymentDays));
+        var expiredPendingPayments = await db.PaymentTransactions
+            .Where(t => t.Status == PaymentTransactionStatus.Pending && t.ExpiresAtUtc < pendingPaymentCutoff)
+            .ExecuteDeleteAsync(cancellationToken);
 
         if (transaction is not null)
         {
             await transaction.CommitAsync(cancellationToken);
         }
+
+        if (snapshotRateLimiter is not null)
+        {
+            foreach (var deletedFamilyId in softDeletedFamilyIds)
+            {
+                snapshotRateLimiter.RemoveFamily(deletedFamilyId);
+            }
+
+            snapshotRateLimiter.SweepExpired(now);
+        }
+
+        voucherAttemptLimiter?.SweepExpired(now);
 
         return new RetentionCounts(
             pairingSessions,
@@ -318,7 +340,8 @@ public sealed class CloudMaintenanceService(
             orphanFamilies,
             sessionReports,
             commands,
-            expiredSnapshots);
+            expiredSnapshots,
+            expiredPendingPayments);
     }
 
     private async Task ExpireOverdueCommandsAsync(
