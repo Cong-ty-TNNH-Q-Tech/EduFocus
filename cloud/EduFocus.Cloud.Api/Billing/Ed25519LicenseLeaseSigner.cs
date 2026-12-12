@@ -10,6 +10,8 @@ namespace EduFocus.Cloud.Api.Billing;
 
 public interface ILicenseLeaseSigner
 {
+    bool IsConfigured { get; }
+
     string PublicKeyBase64 { get; }
 
     LicenseLeaseResponseDto IssueLease(
@@ -20,8 +22,9 @@ public interface ILicenseLeaseSigner
 
 public sealed class Ed25519LicenseLeaseSigner : ILicenseLeaseSigner
 {
-    private readonly byte[] _privateSeed;
+    private readonly byte[]? _privateSeed;
     private readonly int _leaseDurationDays;
+    private readonly int _gracePeriodHours;
 
     public Ed25519LicenseLeaseSigner(
         IOptions<BillingOptions> options,
@@ -33,23 +36,36 @@ public sealed class Ed25519LicenseLeaseSigner : ILicenseLeaseSigner
         {
             if (environment?.IsProduction() == true)
             {
-                _privateSeed = RandomNumberGenerator.GetBytes(Curve25519Crypto.KeySizeBytes);
+                _privateSeed = null;
+                PublicKeyBase64 = string.Empty;
                 logger?.LogWarning(
-                    "Billing:LicenseSigningPrivateKeyBase64 is not set in Production; generated an ephemeral Ed25519 signing key. Configure Billing__LicenseSigningPrivateKeyBase64 to persist offline lease verification across restarts.");
+                    "Billing:LicenseSigningPrivateKeyBase64 is not configured in Production; /v1/license/lease will fail closed (503) until a persistent Ed25519 private key is configured.");
             }
             else
             {
-                _privateSeed = [.. Ed25519LicenseTokenVerifier.DefaultDevelopmentPrivateSeed];
+                _privateSeed = [.. BillingOptions.DefaultDevelopmentLicensePrivateSeed];
+                PublicKeyBase64 = Convert.ToBase64String(Curve25519Crypto.GetEd25519PublicKey(_privateSeed));
             }
         }
-        else if (!BillingOptions.TryDecodePrivateSeed(cfg.LicenseSigningPrivateKeyBase64, out _privateSeed))
+        else if (!BillingOptions.TryDecodePrivateSeed(cfg.LicenseSigningPrivateKeyBase64, out var seed))
         {
             throw new InvalidOperationException("Billing:LicenseSigningPrivateKeyBase64 must decode to 32 bytes.");
         }
+        else if (environment?.IsProduction() == true && BillingOptions.UsesDefaultDevelopmentKey(cfg.LicenseSigningPrivateKeyBase64))
+        {
+            throw new InvalidOperationException("Billing:LicenseSigningPrivateKeyBase64 cannot use the public development seed in Production.");
+        }
+        else
+        {
+            _privateSeed = seed;
+            PublicKeyBase64 = Convert.ToBase64String(Curve25519Crypto.GetEd25519PublicKey(_privateSeed));
+        }
 
         _leaseDurationDays = Math.Clamp(cfg.LeaseDurationDays, 1, 30);
-        PublicKeyBase64 = Convert.ToBase64String(Curve25519Crypto.GetEd25519PublicKey(_privateSeed));
+        _gracePeriodHours = Math.Clamp(cfg.GracePeriodHours, 0, 336);
     }
+
+    public bool IsConfigured => _privateSeed is { Length: Curve25519Crypto.KeySizeBytes };
 
     public string PublicKeyBase64 { get; }
 
@@ -64,6 +80,12 @@ public sealed class Ed25519LicenseLeaseSigner : ILicenseLeaseSigner
             throw new ArgumentException("Desktop device id is required.", nameof(desktopDeviceId));
         }
 
+        if (_privateSeed is null)
+        {
+            throw new InvalidOperationException(
+                "Offline license signing key is not configured for Production (Billing:LicenseSigningPrivateKeyBase64).");
+        }
+
         var nowUnix = nowUtc.ToUnixTimeSeconds();
         long subExpUnix;
         long graceExpUnix;
@@ -72,15 +94,22 @@ public sealed class Ed25519LicenseLeaseSigner : ILicenseLeaseSigner
         if (status.Status == SubscriptionStatusCode.Expired || status.Entitlements.Count == 0)
         {
             subExpUnix = status.CurrentPeriodEndUtc?.ToUnixTimeSeconds() ?? 0;
-            graceExpUnix = status.GraceUntilUtc?.ToUnixTimeSeconds() ?? 0;
-            leaseExpUnix = nowUnix;
+            leaseExpUnix = nowUnix - 1;
+            graceExpUnix = Math.Min(status.GraceUntilUtc?.ToUnixTimeSeconds() ?? 0, nowUnix - 1);
         }
         else
         {
-            subExpUnix = (status.CurrentPeriodEndUtc ?? nowUtc.AddDays(_leaseDurationDays)).ToUnixTimeSeconds();
-            graceExpUnix = (status.GraceUntilUtc ?? nowUtc.AddDays(_leaseDurationDays)).ToUnixTimeSeconds();
-            var maxOfflineUnix = nowUtc.AddDays(_leaseDurationDays).ToUnixTimeSeconds();
-            leaseExpUnix = Math.Min(maxOfflineUnix, graceExpUnix);
+            var maxLeaseEndUtc = nowUtc.AddDays(_leaseDurationDays);
+            var subEndUtc = status.CurrentPeriodEndUtc ?? maxLeaseEndUtc;
+            var subGraceCapUtc = status.GraceUntilUtc ?? subEndUtc.AddHours(_gracePeriodHours);
+
+            subExpUnix = subEndUtc.ToUnixTimeSeconds();
+            var subGraceCapUnix = subGraceCapUtc.ToUnixTimeSeconds();
+            var maxLeaseEndUnix = maxLeaseEndUtc.ToUnixTimeSeconds();
+            var maxOfflineGraceEndUnix = maxLeaseEndUtc.AddHours(_gracePeriodHours).ToUnixTimeSeconds();
+
+            leaseExpUnix = Math.Min(maxLeaseEndUnix, Math.Max(nowUnix, Math.Min(subExpUnix, subGraceCapUnix)));
+            graceExpUnix = Math.Min(maxOfflineGraceEndUnix, subGraceCapUnix);
         }
 
         var payload = new LicenseLeasePayloadDto(

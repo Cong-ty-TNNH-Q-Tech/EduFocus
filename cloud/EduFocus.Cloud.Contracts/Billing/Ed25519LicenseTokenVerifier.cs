@@ -44,17 +44,12 @@ public static class Ed25519LicenseTokenVerifier
     public const int MaxTokenLength = 4096;
 
     /// <summary>
-    /// Non-production development/test Ed25519 public key paired with the development seed.
-    /// Production deployments override via configuration and embedded release build key.
+    /// Non-production development/test Ed25519 public key.
+    /// Production deployments never trust this key in Release builds and instead
+    /// embed the production Ed25519 public key via assembly metadata.
     /// </summary>
     public const string DefaultDevelopmentPublicKeyBase64 =
         "PUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw=";
-
-    public static readonly byte[] DefaultDevelopmentPrivateSeed =
-        Convert.FromHexString("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb");
-
-    public static string GetDefaultDevelopmentPublicKeyBase64() =>
-        Convert.ToBase64String(Curve25519Crypto.GetEd25519PublicKey(DefaultDevelopmentPrivateSeed));
 
     public static string SignToken(
         LicenseLeasePayloadDto payload,
@@ -164,7 +159,10 @@ public static class Ed25519LicenseTokenVerifier
         }
 
         var effectiveGraceEnd = Math.Max(payload.LeaseExpiresUnixSeconds, payload.GraceExpiresUnixSeconds);
-        if (nowUnix > effectiveGraceEnd || payload.SubscriptionExpiresUnixSeconds <= 0)
+        if (payload.Entitlements is null
+            || payload.Entitlements.Count == 0
+            || payload.SubscriptionExpiresUnixSeconds <= 0
+            || nowUnix > effectiveGraceEnd)
         {
             return new LicenseVerificationResult(false, false, payload, LicenseTokenErrors.LeaseExpired);
         }

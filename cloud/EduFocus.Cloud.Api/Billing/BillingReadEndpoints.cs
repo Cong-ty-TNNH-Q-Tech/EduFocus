@@ -123,6 +123,14 @@ public static class BillingReadEndpoints
             targetDesktopId = desktop.Id;
         }
 
+        if (!signer.IsConfigured)
+        {
+            return ApiResults.Error(
+                StatusCodes.Status503ServiceUnavailable,
+                "license_signer_unconfigured",
+                "Máy chủ chưa cấu hình khóa ký bản quyền ngoại tuyến Production.");
+        }
+
         var status = await evaluator.EvaluateFamilyAsync(familyId, cancellationToken);
         if (status is null)
         {

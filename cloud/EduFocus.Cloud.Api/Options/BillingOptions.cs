@@ -7,6 +7,14 @@ public sealed class BillingOptions
 {
     public const string SectionName = "Billing";
 
+    /// <summary>
+    /// Server-side development-only Ed25519 private seed (RFC 8032 test vector #2) paired with
+    /// <see cref="Ed25519LicenseTokenVerifier.DefaultDevelopmentPublicKeyBase64"/>.
+    /// Forbidden in Production.
+    /// </summary>
+    internal static readonly byte[] DefaultDevelopmentLicensePrivateSeed =
+        Convert.FromHexString("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb");
+
     public int TrialDays { get; set; } = 14;
 
     public int GracePeriodHours { get; set; } = 72;
@@ -72,7 +80,7 @@ public sealed class BillingOptions
 
     public static bool UsesDefaultDevelopmentKey(string? base64) =>
         TryDecodePrivateSeed(base64, out var decoded)
-        && decoded.AsSpan().SequenceEqual(Ed25519LicenseTokenVerifier.DefaultDevelopmentPrivateSeed);
+        && decoded.AsSpan().SequenceEqual(DefaultDevelopmentLicensePrivateSeed);
 
     public static bool UsesDefaultDevelopmentPayOsSecret(string? secret) =>
         !string.IsNullOrWhiteSpace(secret)
