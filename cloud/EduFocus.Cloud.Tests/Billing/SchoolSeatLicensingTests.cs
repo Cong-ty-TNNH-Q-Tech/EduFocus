@@ -216,6 +216,114 @@ public sealed class SchoolSeatLicensingTests
         }
     }
 
+    [Fact]
+    public async Task Family_delete_and_cross_school_or_B2C_transitions_release_school_seats_and_protect_longer_paid_B2C_plans()
+    {
+        await TestDatabase.ResetAsync();
+        await using var factory = new CloudApiFactory(
+            TestDatabase.ConnectionString,
+            new Dictionary<string, string>
+            {
+                ["Billing:PlatformAdminApiKey"] = PlatformAdminKey,
+                ["Billing:Provider"] = "Sandbox",
+                ["Billing:TrialDays"] = "0",
+            });
+        using var anon = factory.CreateClient();
+
+        // Create School A (6-month contract) and School B (2-month contract)
+        async Task<CreateSchoolOrgResponse> CreateSchoolAsync(string code, string name, int months)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, "/v1/school-admin/organizations")
+            {
+                Content = JsonContent.Create(
+                    new CreateSchoolOrgRequest(code, name, "Hà Nội", null, 10, DateTimeOffset.UtcNow.AddMonths(months)),
+                    options: Json),
+            };
+            req.Headers.Add(SchoolAdminAuthenticationDefaults.PlatformHeaderName, PlatformAdminKey);
+            var resp = await anon.SendAsync(req);
+            Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+            return (await resp.Content.ReadFromJsonAsync<CreateSchoolOrgResponse>(Json))!;
+        }
+
+        var schoolA = await CreateSchoolAsync("THPT-A", "Trường THPT A", months: 6);
+        var schoolB = await CreateSchoolAsync("THPT-B", "Trường THPT B", months: 2);
+
+        using var adminA = factory.CreateClient();
+        adminA.DefaultRequestHeaders.Add(SchoolAdminAuthenticationDefaults.HeaderName, schoolA.SchoolAdminApiKey);
+        using var adminB = factory.CreateClient();
+        adminB.DefaultRequestHeaders.Add(SchoolAdminAuthenticationDefaults.HeaderName, schoolB.SchoolAdminApiKey);
+
+        var voucherA = Assert.Single((await (await adminA.PostAsJsonAsync(
+                "/v1/school-admin/vouchers/batch",
+                new IssueVoucherBatchRequest("single_use", 1, "10A1"),
+                Json))
+            .Content.ReadFromJsonAsync<IssueVoucherBatchResponse>(Json))!.Vouchers).VoucherCode;
+
+        var voucherB = Assert.Single((await (await adminB.PostAsJsonAsync(
+                "/v1/school-admin/vouchers/batch",
+                new IssueVoucherBatchRequest("single_use", 1, "10B2"),
+                Json))
+            .Content.ReadFromJsonAsync<IssueVoucherBatchResponse>(Json))!.Vouchers).VoucherCode;
+
+        // 1. Family 1 redeems single-use voucherA -> ActivatedSeatsCount == 1, then exercises DELETE /v1/family ("XÓA")
+        using var mobile1 = CreateAuthenticatedClient(factory, await PairMobileTokenAsync(anon, 101));
+        var redeem1 = await mobile1.PostAsJsonAsync("/v1/billing/redeem-voucher", new RedeemVoucherRequest(voucherA), Json);
+        Assert.Equal(HttpStatusCode.OK, redeem1.StatusCode);
+
+        var summaryABeforeDelete = (await adminA.GetFromJsonAsync<SchoolSeatSummaryDto>("/v1/school-admin/seats/summary", Json))!;
+        Assert.Equal(1, summaryABeforeDelete.ActivatedSeatsCount);
+        Assert.Single(summaryABeforeDelete.ByClass);
+
+        using var delReq = new HttpRequestMessage(HttpMethod.Delete, "/v1/family")
+        {
+            Content = JsonContent.Create(new { confirmation = "XÓA" }, options: Json),
+        };
+        Assert.Equal(HttpStatusCode.OK, (await mobile1.SendAsync(delReq)).StatusCode);
+
+        // Seat and single-use voucher MUST be released back to 0!
+        var summaryAAfterDelete = (await adminA.GetFromJsonAsync<SchoolSeatSummaryDto>("/v1/school-admin/seats/summary", Json))!;
+        Assert.Equal(0, summaryAAfterDelete.ActivatedSeatsCount);
+        Assert.Equal(10, summaryAAfterDelete.RemainingSeatsCount);
+        var classSummary = Assert.Single(summaryAAfterDelete.ByClass);
+        Assert.Equal("10A1", classSummary.ClassLabel);
+        Assert.Equal(1, classSummary.IssuedVouchersCount);
+        Assert.Equal(0, classSummary.ActivatedSeatsCount);
+
+        // 2. Re-paired student re-redeems the EXACT SAME single-use voucherA -> succeeds!
+        using var mobile2 = CreateAuthenticatedClient(factory, await PairMobileTokenAsync(anon, 102));
+        var reRedeemResp = await mobile2.PostAsJsonAsync("/v1/billing/redeem-voucher", new RedeemVoucherRequest(voucherA), Json);
+        Assert.Equal(HttpStatusCode.OK, reRedeemResp.StatusCode);
+        Assert.Equal(1, (await adminA.GetFromJsonAsync<SchoolSeatSummaryDto>("/v1/school-admin/seats/summary", Json))!.ActivatedSeatsCount);
+
+        // 3. Cross-school switch (School A -> School B) releases School A's seat cleanly
+        var switchSchoolResp = await mobile2.PostAsJsonAsync("/v1/billing/redeem-voucher", new RedeemVoucherRequest(voucherB), Json);
+        Assert.Equal(HttpStatusCode.OK, switchSchoolResp.StatusCode);
+        Assert.Equal(0, (await adminA.GetFromJsonAsync<SchoolSeatSummaryDto>("/v1/school-admin/seats/summary", Json))!.ActivatedSeatsCount);
+        Assert.Equal(1, (await adminB.GetFromJsonAsync<SchoolSeatSummaryDto>("/v1/school-admin/seats/summary", Json))!.ActivatedSeatsCount);
+
+        // 4. Upgrading to a 1-year paid B2C subscription releases School B's seat AND blocks shorter school voucher downgrades!
+        var checkout = (await (await mobile2.PostAsJsonAsync(
+                "/v1/billing/checkout",
+                new CreateCheckoutRequest(SubscriptionPlanCodes.B2CFamilyYearly),
+                Json))
+            .Content.ReadFromJsonAsync<CheckoutSessionDto>(Json))!;
+        var completeB2C = await mobile2.PostAsJsonAsync(
+            "/v1/billing/sandbox/complete",
+            new SandboxCompleteCheckoutRequest(checkout.OrderCode),
+            Json);
+        Assert.Equal(HttpStatusCode.OK, completeB2C.StatusCode);
+        Assert.Equal(0, (await adminB.GetFromJsonAsync<SchoolSeatSummaryDto>("/v1/school-admin/seats/summary", Json))!.ActivatedSeatsCount);
+
+        var downgradeAttempt = await mobile2.PostAsJsonAsync(
+            "/v1/billing/redeem-voucher",
+            new RedeemVoucherRequest(voucherA),
+            Json);
+        Assert.Equal(HttpStatusCode.Conflict, downgradeAttempt.StatusCode);
+        var downgradeErr = (await downgradeAttempt.Content.ReadFromJsonAsync<ApiErrorResponse>(Json))!;
+        Assert.Equal("active_subscription_longer", downgradeErr.Error.Code);
+        Assert.Equal(0, (await adminA.GetFromJsonAsync<SchoolSeatSummaryDto>("/v1/school-admin/seats/summary", Json))!.ActivatedSeatsCount);
+    }
+
     private static async Task<string> PairMobileTokenAsync(HttpClient anonymous, int index)
     {
         var sessionResponse = await anonymous.PostAsJsonAsync(
