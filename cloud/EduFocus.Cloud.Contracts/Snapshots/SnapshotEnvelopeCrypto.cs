@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -88,6 +89,82 @@ public static class SnapshotEnvelopeCrypto
     }
 
     public static byte[] EncryptManifest(
+        Guid commandId,
+        DateTimeOffset capturedAtUtc,
+        SnapshotCaptureMode captureMode,
+        string screenStatus,
+        ReadOnlySpan<byte> screenJpegBytes,
+        int? screenWidth,
+        int? screenHeight,
+        string webcamStatus,
+        ReadOnlySpan<byte> webcamJpegBytes,
+        int? webcamWidth,
+        int? webcamHeight,
+        ReadOnlySpan<byte> recipientPublicKey,
+        Guid familyId,
+        Guid desktopDeviceId,
+        Guid recipientDeviceId,
+        long commandExpiresUnixSeconds)
+    {
+        if (commandId == Guid.Empty)
+            throw new ArgumentException("Manifest CommandId is required.", nameof(commandId));
+        ArgumentException.ThrowIfNullOrWhiteSpace(screenStatus);
+        ArgumentException.ThrowIfNullOrWhiteSpace(webcamStatus);
+        if (recipientPublicKey.Length != PublicKeySizeBytes)
+            throw new ArgumentException("Recipient X25519 public key must be 32 bytes.", nameof(recipientPublicKey));
+        if (familyId == Guid.Empty)
+            throw new ArgumentException("FamilyId is required.", nameof(familyId));
+        if (desktopDeviceId == Guid.Empty)
+            throw new ArgumentException("DesktopDeviceId is required.", nameof(desktopDeviceId));
+        if (recipientDeviceId == Guid.Empty)
+            throw new ArgumentException("RecipientDeviceId is required.", nameof(recipientDeviceId));
+
+        var estimatedBase64Bytes = (((screenJpegBytes.Length + webcamJpegBytes.Length + 2) / 3) * 4) + 512;
+        using var pooledBuffer = new PooledZeroingBufferWriter(estimatedBase64Bytes);
+        using (var writer = new Utf8JsonWriter(pooledBuffer))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("commandId", commandId);
+            writer.WriteString("capturedAtUtc", capturedAtUtc);
+            writer.WriteString(
+                "captureMode",
+                captureMode switch
+                {
+                    SnapshotCaptureMode.Screen => "screen",
+                    SnapshotCaptureMode.Webcam => "webcam",
+                    _ => "both",
+                });
+            writer.WriteString("screenStatus", screenStatus);
+            if (!screenJpegBytes.IsEmpty)
+                writer.WriteBase64String("screenJpegBase64", screenJpegBytes);
+            if (screenWidth is { } sw)
+                writer.WriteNumber("screenWidth", sw);
+            if (screenHeight is { } sh)
+                writer.WriteNumber("screenHeight", sh);
+
+            writer.WriteString("webcamStatus", webcamStatus);
+            if (!webcamJpegBytes.IsEmpty)
+                writer.WriteBase64String("webcamJpegBase64", webcamJpegBytes);
+            if (webcamWidth is { } ww)
+                writer.WriteNumber("webcamWidth", ww);
+            if (webcamHeight is { } wh)
+                writer.WriteNumber("webcamHeight", wh);
+
+            writer.WriteEndObject();
+            writer.Flush();
+        }
+
+        return EncryptUtf8Plaintext(
+            pooledBuffer.WrittenSpan,
+            commandId,
+            recipientPublicKey,
+            familyId,
+            desktopDeviceId,
+            recipientDeviceId,
+            commandExpiresUnixSeconds);
+    }
+
+    public static byte[] EncryptManifest(
         SnapshotPayloadManifestDto manifest,
         ReadOnlySpan<byte> recipientPublicKey,
         Guid familyId,
@@ -107,10 +184,38 @@ public static class SnapshotEnvelopeCrypto
         if (recipientDeviceId == Guid.Empty)
             throw new ArgumentException("RecipientDeviceId is required.", nameof(recipientDeviceId));
 
+        byte[]? plaintext = null;
+        try
+        {
+            plaintext = JsonSerializer.SerializeToUtf8Bytes(manifest, ApiJson.Options);
+            return EncryptUtf8Plaintext(
+                plaintext,
+                manifest.CommandId,
+                recipientPublicKey,
+                familyId,
+                desktopDeviceId,
+                recipientDeviceId,
+                commandExpiresUnixSeconds);
+        }
+        finally
+        {
+            if (plaintext is not null)
+                CryptographicOperations.ZeroMemory(plaintext);
+        }
+    }
+
+    private static byte[] EncryptUtf8Plaintext(
+        ReadOnlySpan<byte> plaintext,
+        Guid commandId,
+        ReadOnlySpan<byte> recipientPublicKey,
+        Guid familyId,
+        Guid desktopDeviceId,
+        Guid recipientDeviceId,
+        long commandExpiresUnixSeconds)
+    {
         var ephemeralPrivate = RandomNumberGenerator.GetBytes(Curve25519Crypto.KeySizeBytes);
         byte[]? sharedSecret = null;
         byte[]? aesKey = null;
-        byte[]? plaintext = null;
 
         try
         {
@@ -120,12 +225,11 @@ public static class SnapshotEnvelopeCrypto
 
             aesKey = DeriveAes256Key(
                 sharedSecret,
-                manifest.CommandId,
+                commandId,
                 familyId,
                 desktopDeviceId,
                 recipientDeviceId);
 
-            plaintext = JsonSerializer.SerializeToUtf8Bytes(manifest, ApiJson.Options);
             var totalLength = HeaderSizeBytes + plaintext.Length;
             if (totalLength > MaxEnvelopeBytes)
             {
@@ -142,7 +246,7 @@ public static class SnapshotEnvelopeCrypto
 
             var tagSpan = envelope.AsSpan(1 + PublicKeySizeBytes + NonceSizeBytes, TagSizeBytes);
             var ciphertextSpan = envelope.AsSpan(HeaderSizeBytes, plaintext.Length);
-            var aad = BuildAad(manifest.CommandId, commandExpiresUnixSeconds);
+            var aad = BuildAad(commandId, commandExpiresUnixSeconds);
 
             using var aesGcm = new AesGcm(aesKey, TagSizeBytes);
             aesGcm.Encrypt(nonceSpan, plaintext, ciphertextSpan, tagSpan, aad);
@@ -156,8 +260,6 @@ public static class SnapshotEnvelopeCrypto
                 CryptographicOperations.ZeroMemory(sharedSecret);
             if (aesKey is not null)
                 CryptographicOperations.ZeroMemory(aesKey);
-            if (plaintext is not null)
-                CryptographicOperations.ZeroMemory(plaintext);
         }
     }
 
@@ -265,5 +367,66 @@ public static class SnapshotEnvelopeCrypto
 
         if (acc == 0)
             throw new CryptographicException("Rejected low-order X25519 public key producing an all-zero shared secret.");
+    }
+
+    private sealed class PooledZeroingBufferWriter : IBufferWriter<byte>, IDisposable
+    {
+        private byte[]? _buffer;
+        private int _written;
+
+        public PooledZeroingBufferWriter(int initialCapacity)
+        {
+            _buffer = ArrayPool<byte>.Shared.Rent(Math.Max(1024, initialCapacity));
+        }
+
+        public ReadOnlySpan<byte> WrittenSpan => _buffer.AsSpan(0, _written);
+
+        public void Advance(int count)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(count);
+            if (_buffer is null || _written > _buffer.Length - count)
+                throw new InvalidOperationException("Cannot advance past the end of the pooled buffer.");
+
+            _written += count;
+        }
+
+        public Memory<byte> GetMemory(int sizeHint = 0)
+        {
+            EnsureCapacity(sizeHint);
+            return _buffer.AsMemory(_written);
+        }
+
+        public Span<byte> GetSpan(int sizeHint = 0)
+        {
+            EnsureCapacity(sizeHint);
+            return _buffer.AsSpan(_written);
+        }
+
+        private void EnsureCapacity(int sizeHint)
+        {
+            ObjectDisposedException.ThrowIf(_buffer is null, this);
+            var required = Math.Max(sizeHint, 256);
+            if (_buffer.Length - _written >= required)
+                return;
+
+            var nextCapacity = Math.Max(_buffer.Length * 2, _written + required);
+            var next = ArrayPool<byte>.Shared.Rent(nextCapacity);
+            _buffer.AsSpan(0, _written).CopyTo(next);
+            CryptographicOperations.ZeroMemory(_buffer.AsSpan(0, _written));
+            ArrayPool<byte>.Shared.Return(_buffer);
+            _buffer = next;
+        }
+
+        public void Dispose()
+        {
+            var buffer = _buffer;
+            if (buffer is null)
+                return;
+
+            _buffer = null;
+            CryptographicOperations.ZeroMemory(buffer.AsSpan(0, _written));
+            _written = 0;
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
     }
 }

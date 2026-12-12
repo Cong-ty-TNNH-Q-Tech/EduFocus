@@ -308,21 +308,18 @@ public sealed class LiveSnapshotCommandExecutor : ILiveSnapshotCommandExecutor
             }
 
             var capturedAtOffset = new DateTimeOffset(DateTime.SpecifyKind(nowUtc, DateTimeKind.Utc));
-            var manifest = new SnapshotPayloadManifestDto(
+            var envelope = SnapshotEnvelopeCrypto.EncryptManifest(
                 command.Id,
                 capturedAtOffset,
                 MapCaptureMode(requestedMode),
                 screenStatus,
-                hasScreenImage ? Convert.ToBase64String(screenJpeg!) : null,
+                hasScreenImage ? screenJpeg.AsSpan() : ReadOnlySpan<byte>.Empty,
                 screenWidth,
                 screenHeight,
                 webcamStatus,
-                hasWebcamImage ? Convert.ToBase64String(webcamJpeg!) : null,
+                hasWebcamImage ? webcamJpeg.AsSpan() : ReadOnlySpan<byte>.Empty,
                 webcamWidth,
-                webcamHeight);
-
-            var envelope = SnapshotEnvelopeCrypto.EncryptManifest(
-                manifest,
+                webcamHeight,
                 recipientPublicKey,
                 familyId,
                 desktopDeviceId,

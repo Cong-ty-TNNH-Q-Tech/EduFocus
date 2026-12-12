@@ -4,6 +4,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Windows.Forms;
 using EduFocus.Ports.DTOs;
 using EduFocus.Ports.Outbound.Services;
@@ -11,9 +12,10 @@ using EduFocus.Ports.Outbound.Services;
 namespace EduFocus.WPF.Services;
 
 /// <summary>
-/// Captures the active interactive desktop purely in RAM, downscales proportionally
-/// to at most <c>1280x720</c>, and encodes JPEG (quality 70) into a memory buffer
-/// (<c>ADR-24 §3.3</c>). Zero temporary files are ever written to disk.
+/// Captures the active interactive virtual desktop (all monitors) purely in RAM,
+/// downscales proportionally to at most <c>1280x720</c>, and encodes JPEG (quality 70)
+/// into a zeroed memory buffer (<c>ADR-24 §3.3</c>, <c>INV-SNAP-01</c>).
+/// Zero temporary files are ever written to disk.
 /// </summary>
 public sealed class WindowsScreenSnapshotCapturer : IScreenSnapshotPort
 {
@@ -35,8 +37,7 @@ public sealed class WindowsScreenSnapshotCapturer : IScreenSnapshotPort
     {
         cancellationToken.ThrowIfCancellationRequested();
 
-        var primary = Screen.PrimaryScreen;
-        var bounds = primary?.Bounds ?? new Rectangle(0, 0, 1280, 720);
+        var bounds = ResolveCaptureBounds(SystemInformation.VirtualScreen, Screen.PrimaryScreen?.Bounds);
         if (bounds.Width <= 0 || bounds.Height <= 0)
             return ScreenSnapshotCaptureResult.Failed();
 
@@ -46,8 +47,8 @@ public sealed class WindowsScreenSnapshotCapturer : IScreenSnapshotPort
             using (var graphics = Graphics.FromImage(fullBitmap))
             {
                 graphics.CopyFromScreen(
-                    bounds.X,
-                    bounds.Y,
+                    bounds.Left,
+                    bounds.Top,
                     0,
                     0,
                     bounds.Size,
@@ -93,25 +94,59 @@ public sealed class WindowsScreenSnapshotCapturer : IScreenSnapshotPort
     private static ScreenSnapshotCaptureResult EncodeJpeg(Bitmap bitmap, int width, int height)
     {
         using var stream = new MemoryStream(capacity: 96 * 1024);
-        if (JpegCodec is not null)
+        try
         {
-            using var encoderParams = new EncoderParameters(1);
-            using var qualityParam = new EncoderParameter(Encoder.Quality, JpegQuality);
-            encoderParams.Param[0] = qualityParam;
-            bitmap.Save(stream, JpegCodec, encoderParams);
-        }
-        else
-        {
-            bitmap.Save(stream, ImageFormat.Jpeg);
-        }
+            if (JpegCodec is not null)
+            {
+                using var encoderParams = new EncoderParameters(1);
+                using var qualityParam = new EncoderParameter(Encoder.Quality, JpegQuality);
+                encoderParams.Param[0] = qualityParam;
+                bitmap.Save(stream, JpegCodec, encoderParams);
+            }
+            else
+            {
+                bitmap.Save(stream, ImageFormat.Jpeg);
+            }
 
-        var jpegBytes = stream.ToArray();
-        return jpegBytes.Length > 0
-            ? ScreenSnapshotCaptureResult.Captured(jpegBytes, width, height)
-            : ScreenSnapshotCaptureResult.Failed();
+            var jpegBytes = ExtractAndZeroStreamBytes(stream);
+            return jpegBytes.Length > 0
+                ? ScreenSnapshotCaptureResult.Captured(jpegBytes, width, height)
+                : ScreenSnapshotCaptureResult.Failed();
+        }
+        finally
+        {
+            ZeroExposableStreamBuffer(stream);
+        }
     }
 
-    internal static (int Width, int Height) ComputeTargetDimensions(int width, int height)
+    public static byte[] ExtractAndZeroStreamBytes(MemoryStream stream)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        var bytes = stream.ToArray();
+        ZeroExposableStreamBuffer(stream);
+        return bytes;
+    }
+
+    private static void ZeroExposableStreamBuffer(MemoryStream stream)
+    {
+        if (stream.TryGetBuffer(out var segment) && segment.Array is not null)
+        {
+            CryptographicOperations.ZeroMemory(segment.Array);
+        }
+    }
+
+    public static Rectangle ResolveCaptureBounds(Rectangle virtualScreen, Rectangle? primaryScreen)
+    {
+        if (virtualScreen.Width > 0 && virtualScreen.Height > 0)
+            return virtualScreen;
+
+        if (primaryScreen is { Width: > 0, Height: > 0 } primary)
+            return primary;
+
+        return new Rectangle(0, 0, MaxWidth, MaxHeight);
+    }
+
+    public static (int Width, int Height) ComputeTargetDimensions(int width, int height)
     {
         if (width <= MaxWidth && height <= MaxHeight)
             return (width, height);
