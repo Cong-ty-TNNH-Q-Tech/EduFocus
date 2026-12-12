@@ -51,6 +51,8 @@ public sealed class CloudMaintenanceService(
     TimeProvider timeProvider,
     ILogger<CloudMaintenanceService> logger)
 {
+    private const int BatchParameterChunkSize = 400;
+
     public async Task<MaintenanceResult> RunAsync(CancellationToken cancellationToken)
     {
         var now = timeProvider.GetUtcNow();
@@ -70,115 +72,155 @@ public sealed class CloudMaintenanceService(
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        var families = await db.Families
-            .AsNoTracking()
-            .Where(f => f.DeletedAtUtc == null)
+        // Batch query 1: load active families joined with notification preferences in a single query (#178).
+        var familyRows = await (
+                from family in db.Families.AsNoTracking()
+                where family.DeletedAtUtc == null
+                join pref in db.NotificationPreferences.AsNoTracking()
+                    on family.Id equals pref.FamilyId into prefGroup
+                from pref in prefGroup.DefaultIfEmpty()
+                select new
+                {
+                    FamilyId = family.Id,
+                    FamilyTimeZoneId = family.TimeZoneId,
+                    HasPreferences = pref != null,
+                    DailySummaryEnabled = pref == null || pref.DailySummary,
+                    PrefTimeZoneId = pref != null ? pref.TimeZoneId : null,
+                    DailySummaryMinutes = pref != null ? pref.DailySummaryMinutes : 20 * 60 + 30,
+                    QuietStartMinutes = pref != null ? pref.QuietStartMinutes : 22 * 60,
+                    QuietEndMinutes = pref != null ? pref.QuietEndMinutes : 6 * 60,
+                })
             .ToListAsync(cancellationToken);
 
-        var created = 0;
-        foreach (var family in families)
+        if (familyRows.Count == 0)
         {
-            var preferences = await db.NotificationPreferences
-                .AsNoTracking()
-                .FirstOrDefaultAsync(p => p.FamilyId == family.Id, cancellationToken);
-            if (preferences is not null && !preferences.DailySummary)
+            return 0;
+        }
+
+        var candidates = new List<(Guid FamilyId, DateOnly LocalDate, string DedupeKey)>(familyRows.Count * 2);
+        foreach (var row in familyRows)
+        {
+            if (row.HasPreferences && !row.DailySummaryEnabled)
             {
                 continue;
             }
 
-            var timeZoneId = preferences?.TimeZoneId ?? family.TimeZoneId;
+            var timeZoneId = row.PrefTimeZoneId ?? row.FamilyTimeZoneId;
+            if (PushRules.IsQuietHours(now, timeZoneId, row.QuietStartMinutes, row.QuietEndMinutes))
+            {
+                continue;
+            }
+
             var zone = TimeZoneInfo.TryFindSystemTimeZoneById(timeZoneId, out var found)
                 ? found
                 : TimeZoneInfo.Utc;
             var localNow = TimeZoneInfo.ConvertTime(now, zone);
             var localMinutes = (localNow.Hour * 60) + localNow.Minute;
-            var summaryMinutes = preferences?.DailySummaryMinutes ?? 20 * 60 + 30;
-            if (PushRules.IsQuietHours(
-                    now,
-                    timeZoneId,
-                    preferences?.QuietStartMinutes ?? 22 * 60,
-                    preferences?.QuietEndMinutes ?? 6 * 60))
+            var localDate = DateOnly.FromDateTime(localNow.DateTime);
+
+            // Catch up yesterday's summary if its scheduled time fell inside overnight quiet hours.
+            var yesterday = localDate.AddDays(-1);
+            candidates.Add((row.FamilyId, yesterday, NotificationPlanner.DailySummary(yesterday).DedupeKey));
+
+            if (localMinutes >= row.DailySummaryMinutes)
+            {
+                candidates.Add((row.FamilyId, localDate, NotificationPlanner.DailySummary(localDate).DedupeKey));
+            }
+        }
+
+        if (candidates.Count == 0)
+        {
+            return 0;
+        }
+
+        // Batch query 2: resolve which (FamilyId, LocalDate) pairs actually have DailySummaries.
+        var minDate = candidates.Min(c => c.LocalDate);
+        var maxDate = candidates.Max(c => c.LocalDate);
+        var distinctFamilyIds = candidates.Select(c => c.FamilyId).Distinct().ToList();
+        var availableSummaries = new HashSet<(Guid FamilyId, DateOnly LocalDate)>();
+
+        foreach (var familyChunk in distinctFamilyIds.Chunk(BatchParameterChunkSize))
+        {
+            var rows = await db.DailySummaries
+                .AsNoTracking()
+                .Where(s => s.LocalDate >= minDate
+                    && s.LocalDate <= maxDate
+                    && familyChunk.Contains(s.FamilyId))
+                .Select(s => new { s.FamilyId, s.LocalDate })
+                .Distinct()
+                .ToListAsync(cancellationToken);
+            foreach (var item in rows)
+            {
+                availableSummaries.Add((item.FamilyId, item.LocalDate));
+            }
+        }
+
+        var eligible = candidates
+            .Where(c => availableSummaries.Contains((c.FamilyId, c.LocalDate)))
+            .ToList();
+        if (eligible.Count == 0)
+        {
+            return 0;
+        }
+
+        // Batch query 3: resolve which (FamilyId, DedupeKey) notifications already exist.
+        var dedupeKeys = eligible.Select(c => c.DedupeKey).Distinct(StringComparer.Ordinal).ToArray();
+        var eligibleFamilyIds = eligible.Select(c => c.FamilyId).Distinct().ToList();
+        var existingNotifications = new HashSet<(Guid FamilyId, string DedupeKey)>();
+
+        foreach (var familyChunk in eligibleFamilyIds.Chunk(BatchParameterChunkSize))
+        {
+            var rows = await db.Notifications
+                .AsNoTracking()
+                .Where(n => familyChunk.Contains(n.FamilyId) && dedupeKeys.Contains(n.DedupeKey))
+                .Select(n => new { n.FamilyId, n.DedupeKey })
+                .ToListAsync(cancellationToken);
+            foreach (var item in rows)
+            {
+                existingNotifications.Add((item.FamilyId, item.DedupeKey));
+            }
+        }
+
+        var created = 0;
+        foreach (var candidate in eligible)
+        {
+            if (!existingNotifications.Add((candidate.FamilyId, candidate.DedupeKey)))
             {
                 continue;
             }
 
-            var localDate = DateOnly.FromDateTime(localNow.DateTime);
-            var familyCreated = 0;
-            // Catch up yesterday's summary if its scheduled time fell inside overnight quiet hours.
-            if (await TryCreateDailySummaryNotificationAsync(
-                    family.Id,
-                    localDate.AddDays(-1),
-                    now,
-                    cancellationToken))
+            db.Notifications.Add(new NotificationRecord
             {
-                familyCreated++;
-            }
-
-            if (localMinutes >= summaryMinutes
-                && await TryCreateDailySummaryNotificationAsync(
-                    family.Id,
-                    localDate,
-                    now,
-                    cancellationToken))
-            {
-                familyCreated++;
-            }
-
-            if (familyCreated > 0)
-            {
-                await db.SaveChangesAsync(cancellationToken);
-                created += familyCreated;
-            }
+                Id = Guid.NewGuid(),
+                FamilyId = candidate.FamilyId,
+                Category = NotificationCategory.DailySummary,
+                DedupeKey = candidate.DedupeKey,
+                LocalDate = candidate.LocalDate,
+                CreatedAtUtc = now,
+                Status = NotificationStatus.Pending,
+            });
+            created++;
         }
 
-        if (created > 0)
+        if (created == 0)
         {
-            dispatchSignal.Notify();
+            return 0;
         }
 
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // Concurrent maintenance invocation hit UX_Notifications_Family_DedupeKey;
+            // fall back safely without crashing the worker.
+            db.ChangeTracker.Clear();
+            return 0;
+        }
+
+        dispatchSignal.Notify();
         return created;
-    }
-
-    private async Task<bool> TryCreateDailySummaryNotificationAsync(
-        Guid familyId,
-        DateOnly localDate,
-        DateTimeOffset now,
-        CancellationToken cancellationToken)
-    {
-        var hasSummary = await db.DailySummaries
-            .AsNoTracking()
-            .AnyAsync(
-                s => s.FamilyId == familyId && s.LocalDate == localDate,
-                cancellationToken);
-        if (!hasSummary)
-        {
-            return false;
-        }
-
-        var dedupeKey = NotificationPlanner.DailySummary(localDate).DedupeKey;
-        var exists = db.Notifications.Local.Any(
-                n => n.FamilyId == familyId && n.DedupeKey == dedupeKey)
-            || await db.Notifications
-                .AsNoTracking()
-                .AnyAsync(
-                    n => n.FamilyId == familyId && n.DedupeKey == dedupeKey,
-                    cancellationToken);
-        if (exists)
-        {
-            return false;
-        }
-
-        db.Notifications.Add(new NotificationRecord
-        {
-            Id = Guid.NewGuid(),
-            FamilyId = familyId,
-            Category = NotificationCategory.DailySummary,
-            DedupeKey = dedupeKey,
-            LocalDate = localDate,
-            CreatedAtUtc = now,
-            Status = NotificationStatus.Pending,
-        });
-        return true;
     }
 
     private async Task<RetentionCounts> ApplyRetentionAsync(
@@ -188,6 +230,10 @@ public sealed class CloudMaintenanceService(
         var settings = options.Value;
         var pairingCutoff = now.AddHours(-settings.PairingSessionHours);
         var notificationCutoff = now.AddDays(-settings.NotificationDays);
+
+        await using var transaction = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(cancellationToken)
+            : null;
 
         var orphanFamilies = await db.Families
             .Where(f => f.DeletedAtUtc == null
@@ -234,6 +280,11 @@ public sealed class CloudMaintenanceService(
         var invalidatedPushRegistrations = await db.PushRegistrations
             .Where(p => p.InvalidatedAtUtc != null && p.InvalidatedAtUtc < notificationCutoff)
             .ExecuteDeleteAsync(cancellationToken);
+
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
 
         return new RetentionCounts(
             pairingSessions,

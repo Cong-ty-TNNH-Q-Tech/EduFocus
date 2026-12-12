@@ -278,57 +278,77 @@ public static class PushEndpoints
 
         var deviceId = httpContext.User.DeviceId();
         var familyId = httpContext.User.FamilyId();
-        var device = await db.Devices
-            .FirstOrDefaultAsync(
-                d => d.Id == deviceId && d.FamilyId == familyId && d.RevokedAtUtc == null,
-                cancellationToken);
-        if (device is null)
-        {
-            return ApiResults.NotFound();
-        }
-
         var now = DateTimeOffset.UtcNow;
-        device.LastSeenAtUtc = now;
-        if (!string.IsNullOrWhiteSpace(appVersion))
-        {
-            device.AppVersion = appVersion;
-        }
 
-        await db.PushRegistrations
-            .Where(p => p.Endpoint == endpoint
-                && p.DeviceId != deviceId
-                && p.InvalidatedAtUtc == null)
-            .ExecuteUpdateAsync(
-                setters => setters.SetProperty(p => p.InvalidatedAtUtc, now),
-                cancellationToken);
-
-        var registration = await db.PushRegistrations
-            .FirstOrDefaultAsync(p => p.DeviceId == deviceId, cancellationToken);
-        if (registration is null)
+        for (var attempt = 0; attempt < 2; attempt++)
         {
-            registration = new PushRegistration
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            try
             {
-                Id = Guid.NewGuid(),
-                DeviceId = deviceId,
-            };
-            db.PushRegistrations.Add(registration);
+                var device = await db.Devices
+                    .FirstOrDefaultAsync(
+                        d => d.Id == deviceId && d.FamilyId == familyId && d.RevokedAtUtc == null,
+                        cancellationToken);
+                if (device is null)
+                {
+                    await transaction.RollbackAsync(cancellationToken);
+                    return ApiResults.NotFound();
+                }
+
+                device.LastSeenAtUtc = now;
+                if (!string.IsNullOrWhiteSpace(appVersion))
+                {
+                    device.AppVersion = appVersion;
+                }
+
+                await db.PushRegistrations
+                    .Where(p => p.Endpoint == endpoint
+                        && p.DeviceId != deviceId
+                        && p.InvalidatedAtUtc == null)
+                    .ExecuteUpdateAsync(
+                        setters => setters.SetProperty(p => p.InvalidatedAtUtc, now),
+                        cancellationToken);
+
+                var registration = await db.PushRegistrations
+                    .FirstOrDefaultAsync(p => p.DeviceId == deviceId, cancellationToken);
+                if (registration is null)
+                {
+                    registration = new PushRegistration
+                    {
+                        Id = Guid.NewGuid(),
+                        DeviceId = deviceId,
+                    };
+                    db.PushRegistrations.Add(registration);
+                }
+
+                registration.Endpoint = endpoint;
+                registration.P256dh = p256dh;
+                registration.Auth = auth;
+                registration.Platform = platform;
+                registration.UpdatedAtUtc = now;
+                registration.InvalidatedAtUtc = null;
+
+                db.CloudAuditLogs.Add(CloudAudit.Create(
+                    familyId,
+                    deviceId,
+                    "PushRegistrationUpdated",
+                    now,
+                    new { platform }));
+
+                await db.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                return Results.Ok(new RegisterPushResponse(now));
+            }
+            catch (DbUpdateException) when (attempt == 0)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                db.ChangeTracker.Clear();
+            }
         }
 
-        registration.Endpoint = endpoint;
-        registration.P256dh = p256dh;
-        registration.Auth = auth;
-        registration.Platform = platform;
-        registration.UpdatedAtUtc = now;
-        registration.InvalidatedAtUtc = null;
-
-        db.CloudAuditLogs.Add(CloudAudit.Create(
-            familyId,
-            deviceId,
-            "PushRegistrationUpdated",
-            now,
-            new { platform }));
-
-        await db.SaveChangesAsync(cancellationToken);
-        return Results.Ok(new RegisterPushResponse(now));
+        return ApiResults.Error(
+            StatusCodes.Status503ServiceUnavailable,
+            "store_unavailable",
+            "Không thể lưu đăng ký thông báo lúc này.");
     }
 }

@@ -16,8 +16,13 @@ public sealed class PushDispatchService(
 {
     public async Task<int> DispatchPendingAsync(CancellationToken cancellationToken)
     {
-        var now = timeProvider.GetUtcNow();
         var settings = options.Value;
+        if (!settings.Enabled && !settings.WebSocketEnabled)
+        {
+            return 0;
+        }
+
+        var now = timeProvider.GetUtcNow();
         var cutoff1 = now - PushRules.RetryBackoff(1);
         var cutoff2 = now - PushRules.RetryBackoff(2);
         var cutoff3 = now - PushRules.RetryBackoff(3);
@@ -123,22 +128,24 @@ public sealed class PushDispatchService(
         var streamConnections = settings.WebSocketEnabled
             ? streams.GetConnections(notification.FamilyId)
             : Array.Empty<PushStreamConnection>();
-        var registrations = await (
-                from registration in db.PushRegistrations.AsNoTracking()
-                join device in db.Devices.AsNoTracking() on registration.DeviceId equals device.Id
-                where device.FamilyId == notification.FamilyId
-                    && device.Kind == DeviceKind.Mobile
-                    && device.RevokedAtUtc == null
-                    && registration.InvalidatedAtUtc == null
-                select new
-                {
-                    registration.DeviceId,
-                    registration.Endpoint,
-                    registration.P256dh,
-                    registration.Auth,
-                })
-            .Distinct()
-            .ToListAsync(cancellationToken);
+        var registrations = settings.Enabled
+            ? await (
+                    from registration in db.PushRegistrations.AsNoTracking()
+                    join device in db.Devices.AsNoTracking() on registration.DeviceId equals device.Id
+                    where device.FamilyId == notification.FamilyId
+                        && device.Kind == DeviceKind.Mobile
+                        && device.RevokedAtUtc == null
+                        && registration.InvalidatedAtUtc == null
+                    select new
+                    {
+                        registration.DeviceId,
+                        registration.Endpoint,
+                        registration.P256dh,
+                        registration.Auth,
+                    })
+                .Distinct()
+                .ToListAsync(cancellationToken)
+            : [];
 
         if (streamConnections.Count == 0 && registrations.Count == 0)
         {

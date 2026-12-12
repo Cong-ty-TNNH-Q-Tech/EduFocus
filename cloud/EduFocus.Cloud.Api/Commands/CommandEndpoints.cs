@@ -21,6 +21,7 @@ public static class CommandEndpoints
     public const int MaxWaitSeconds = 25;
     public const int MaxResultCodeLength = 64;
     public const int MaxResultMessageLength = 256;
+    public static readonly TimeSpan RedeliveryCooldown = TimeSpan.FromSeconds(15);
 
     public static IEndpointRouteBuilder MapCommandEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -233,7 +234,7 @@ public static class CommandEndpoints
             ? waitRegistry.Subscribe(desktopDeviceId)
             : null;
 
-        var delivered = await TryDeliverNextAsync(
+        var (delivered, retryAfter) = await TryDeliverNextAsync(
             db, familyId, desktopDeviceId, timeProvider.GetUtcNow(), cancellationToken);
         if (delivered is not null)
         {
@@ -242,13 +243,16 @@ public static class CommandEndpoints
 
         if (waitSubscription is not null)
         {
-            var signaled = await waitSubscription.WaitAsync(
-                TimeSpan.FromSeconds(waitSeconds),
-                cancellationToken);
-            if (signaled)
+            var requestedWait = TimeSpan.FromSeconds(waitSeconds);
+            var effectiveWait = retryAfter is { } cooldown && cooldown < requestedWait
+                ? cooldown
+                : requestedWait;
+
+            var signaled = await waitSubscription.WaitAsync(effectiveWait, cancellationToken);
+            if (signaled || retryAfter is { } lease && lease <= requestedWait)
             {
                 db.ChangeTracker.Clear();
-                delivered = await TryDeliverNextAsync(
+                (delivered, _) = await TryDeliverNextAsync(
                     db, familyId, desktopDeviceId, timeProvider.GetUtcNow(), cancellationToken);
                 if (delivered is not null)
                 {
@@ -260,7 +264,7 @@ public static class CommandEndpoints
         return Results.NoContent();
     }
 
-    private static async Task<CommandDto?> TryDeliverNextAsync(
+    private static async Task<(CommandDto? Delivered, TimeSpan? RetryAfter)> TryDeliverNextAsync(
         CloudDbContext db,
         Guid familyId,
         Guid desktopDeviceId,
@@ -280,7 +284,7 @@ public static class CommandEndpoints
         if (active.Count == 0)
         {
             await transaction.CommitAsync(cancellationToken);
-            return null;
+            return (null, null);
         }
 
         RemoteCommand? chosen = null;
@@ -298,22 +302,40 @@ public static class CommandEndpoints
             chosen ??= candidate;
         }
 
-        if (chosen is not null && chosen.Status == EntityCommandStatus.Pending)
+        TimeSpan? retryAfter = null;
+        if (chosen is not null)
         {
-            chosen.Status = EntityCommandStatus.Delivered;
-            chosen.DeliveredAtUtc = now;
-            db.CloudAuditLogs.Add(CloudAudit.Create(
-                familyId,
-                desktopDeviceId,
-                "CommandDelivered",
-                now,
-                new
-                {
-                    commandId = chosen.Id,
+            if (chosen.Status == EntityCommandStatus.Pending)
+            {
+                chosen.Status = EntityCommandStatus.Delivered;
+                chosen.DeliveredAtUtc = now;
+                db.CloudAuditLogs.Add(CloudAudit.Create(
+                    familyId,
                     desktopDeviceId,
-                    kind = WireName(chosen.Kind),
-                }));
-            mutated = true;
+                    "CommandDelivered",
+                    now,
+                    new
+                    {
+                        commandId = chosen.Id,
+                        desktopDeviceId,
+                        kind = WireName(chosen.Kind),
+                    }));
+                mutated = true;
+            }
+            else if (chosen.Status == EntityCommandStatus.Delivered)
+            {
+                var nextRedeliveryAt = (chosen.DeliveredAtUtc ?? chosen.CreatedAtUtc) + RedeliveryCooldown;
+                if (now < nextRedeliveryAt)
+                {
+                    retryAfter = nextRedeliveryAt - now;
+                    chosen = null;
+                }
+                else
+                {
+                    chosen.DeliveredAtUtc = now;
+                    mutated = true;
+                }
+            }
         }
 
         if (mutated)
@@ -322,7 +344,7 @@ public static class CommandEndpoints
         }
 
         await transaction.CommitAsync(cancellationToken);
-        return chosen is null ? null : ToDto(chosen, now);
+        return (chosen is null ? null : ToDto(chosen, now), retryAfter);
     }
 
     private static async Task<IResult> ReportResultAsync(

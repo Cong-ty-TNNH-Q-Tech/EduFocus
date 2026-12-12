@@ -27,4 +27,8 @@ public sealed class PushOptions
     public int MaxAttempts { get; set; } = 3;
 
     public int BatchSize { get; set; } = 50;
+
+    public int MaxConcurrency { get; set; } = 4;
+
+    public int RequestTimeoutSeconds { get; set; } = 10;
 }

@@ -13,4 +13,6 @@ public sealed class CloudApiOptions
     public string[] TrustedProxyNetworks { get; set; } = [];
 
     public string[] TrustedProxies { get; set; } = [];
+
+    public string? PairingCodeHmacKey { get; set; }
 }

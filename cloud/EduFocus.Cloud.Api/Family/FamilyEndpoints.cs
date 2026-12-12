@@ -1,5 +1,6 @@
 using System.Text.Json;
 using EduFocus.Cloud.Api.Auth;
+using EduFocus.Cloud.Api.Commands;
 using EduFocus.Cloud.Api.Common;
 using EduFocus.Cloud.Api.Push;
 using EduFocus.Cloud.Api.RateLimiting;
@@ -29,6 +30,7 @@ public static class FamilyEndpoints
         HttpContext httpContext,
         CloudDbContext db,
         PushStreamRegistry streams,
+        CommandWaitRegistry commandWaits,
         CancellationToken cancellationToken)
     {
         if (httpContext.User.DeviceKind() != DeviceKind.Mobile)
@@ -67,6 +69,12 @@ public static class FamilyEndpoints
         var now = DateTimeOffset.UtcNow;
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var desktopDeviceIds = await db.Devices
+            .AsNoTracking()
+            .Where(d => d.FamilyId == familyId && d.Kind == DeviceKind.Desktop)
+            .Select(d => d.Id)
+            .ToListAsync(cancellationToken);
+
         var deleted = await db.Families
             .Where(f => f.Id == familyId)
             .ExecuteDeleteAsync(cancellationToken);
@@ -81,6 +89,10 @@ public static class FamilyEndpoints
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         streams.DisconnectFamily(familyId);
+        foreach (var desktopId in desktopDeviceIds)
+        {
+            commandWaits.RemoveDevice(desktopId);
+        }
 
         return Results.Ok(new OperationResponse(true));
     }

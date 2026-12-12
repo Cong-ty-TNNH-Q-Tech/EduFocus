@@ -42,6 +42,7 @@ public static class PairingEndpoints
     private static async Task<IResult> CreateSessionAsync(
         HttpContext httpContext,
         CloudDbContext db,
+        PairingCodeHasher codeHasher,
         IOptions<CloudApiOptions> apiOptions,
         CancellationToken cancellationToken)
     {
@@ -126,7 +127,7 @@ public static class PairingEndpoints
             Id = Guid.NewGuid(),
             FamilyId = family.Id,
             DesktopDeviceId = desktop.Id,
-            CodeHash = PairingCode.Hash(code),
+            CodeHash = codeHasher.Hash(code),
             CreatedAtUtc = now,
             ExpiresAtUtc = now.AddMinutes(PairingLifetimeMinutes),
         };
@@ -158,7 +159,7 @@ public static class PairingEndpoints
             catch (DbUpdateException) when (attempt < MaxCodeAttempts - 1)
             {
                 code = PairingCode.Create();
-                session.CodeHash = PairingCode.Hash(code);
+                session.CodeHash = codeHasher.Hash(code);
             }
         }
 
@@ -177,6 +178,7 @@ public static class PairingEndpoints
     private static async Task<IResult> ClaimAsync(
         HttpContext httpContext,
         CloudDbContext db,
+        PairingCodeHasher codeHasher,
         CancellationToken cancellationToken)
     {
         if (!httpContext.Request.HasJsonContentType())
@@ -232,7 +234,8 @@ public static class PairingEndpoints
         }
 
         var now = DateTimeOffset.UtcNow;
-        var codeHash = PairingCode.Hash(normalizedCode);
+        var codeHash = codeHasher.Hash(normalizedCode);
+        var legacyCodeHash = PairingCode.Hash(normalizedCode);
         PairingSession? session;
         if (!string.IsNullOrWhiteSpace(request.SessionId))
         {
@@ -248,9 +251,7 @@ public static class PairingEndpoints
                 return ApiResults.PairingUnavailable();
             }
 
-            if (!CryptographicOperations.FixedTimeEquals(
-                    Encoding.UTF8.GetBytes(session.CodeHash),
-                    Encoding.UTF8.GetBytes(codeHash)))
+            if (!codeHasher.VerifyConstantTime(session.CodeHash, normalizedCode))
             {
                 await IncrementAttemptAsync(db, session.Id, cancellationToken);
                 return ApiResults.PairingUnavailable();
@@ -260,7 +261,7 @@ public static class PairingEndpoints
         {
             session = await db.PairingSessions
                 .FirstOrDefaultAsync(
-                    s => s.CodeHash == codeHash && s.ClaimedAtUtc == null,
+                    s => (s.CodeHash == codeHash || s.CodeHash == legacyCodeHash) && s.ClaimedAtUtc == null,
                     cancellationToken);
             if (session is null)
             {

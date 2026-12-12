@@ -483,10 +483,13 @@ namespace EduFocus.Cloud.Data.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("DeviceId")
-                        .HasDatabaseName("IX_PushRegistrations_DeviceId");
+                        .IsUnique()
+                        .HasDatabaseName("UX_PushRegistrations_DeviceId");
 
                     b.HasIndex("Endpoint")
-                        .HasDatabaseName("IX_PushRegistrations_Endpoint");
+                        .IsUnique()
+                        .HasDatabaseName("UX_PushRegistrations_Endpoint_Active")
+                        .HasFilter("\"InvalidatedAtUtc\" IS NULL");
 
                     b.ToTable("PushRegistrations", (string)null);
                 });

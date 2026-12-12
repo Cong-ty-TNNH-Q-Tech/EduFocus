@@ -149,6 +149,12 @@ builder.Services.AddOptions<PushOptions>()
         options => options.BatchSize is >= 1 and <= 500,
         "Push:BatchSize must be between 1 and 500")
     .Validate(
+        options => options.MaxConcurrency is >= 1 and <= 32,
+        "Push:MaxConcurrency must be between 1 and 32")
+    .Validate(
+        options => options.RequestTimeoutSeconds is >= 2 and <= 60,
+        "Push:RequestTimeoutSeconds must be between 2 and 60")
+    .Validate(
         options => options.WebSocketHeartbeatSeconds is >= 5 and <= 120,
         "Push:WebSocketHeartbeatSeconds must be between 5 and 120")
     .Validate(
@@ -177,6 +183,7 @@ builder.Services.AddOptions<PushOptions>()
         "Push:AllowedEndpointHosts entries must be host or host:port values")
     .ValidateOnStart();
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<PairingCodeHasher>();
 builder.Services.AddSingleton<IPushSender, WebPushSender>();
 builder.Services.AddSingleton<PushStreamRegistry>();
 builder.Services.AddSingleton<PushDispatchSignal>();
@@ -231,6 +238,10 @@ builder.Services.AddOptions<CloudApiOptions>()
     .Validate(
         options => options.ForwardLimit is >= 1 and <= 10,
         "Cloud:ForwardLimit must be between 1 and 10")
+    .Validate(
+        options => string.IsNullOrWhiteSpace(options.PairingCodeHmacKey)
+            || options.PairingCodeHmacKey.Trim().Length >= 16,
+        "Cloud:PairingCodeHmacKey must be empty or at least 16 characters")
     .ValidateOnStart();
 
 builder.Services.ConfigureHttpJsonOptions(options =>

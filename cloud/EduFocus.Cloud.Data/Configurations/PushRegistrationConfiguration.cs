@@ -24,7 +24,12 @@ internal sealed class PushRegistrationConfiguration : IEntityTypeConfiguration<P
             .HasForeignKey(x => x.DeviceId)
             .OnDelete(DeleteBehavior.Cascade);
 
-        builder.HasIndex(x => x.DeviceId).HasDatabaseName("IX_PushRegistrations_DeviceId");
-        builder.HasIndex(x => x.Endpoint).HasDatabaseName("IX_PushRegistrations_Endpoint");
+        builder.HasIndex(x => x.DeviceId)
+            .IsUnique()
+            .HasDatabaseName("UX_PushRegistrations_DeviceId");
+        builder.HasIndex(x => x.Endpoint)
+            .IsUnique()
+            .HasFilter("\"InvalidatedAtUtc\" IS NULL")
+            .HasDatabaseName("UX_PushRegistrations_Endpoint_Active");
     }
 }

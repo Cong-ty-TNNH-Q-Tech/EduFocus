@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
@@ -26,9 +27,9 @@ public interface IPushSender
 }
 
 /// <summary>
-/// Sends encrypted Web Push requests through the UnifiedPush endpoint supplied
-/// by the phone's distributor. VAPID authentication is required; the endpoint
-/// host allowlist and public-IP dial validation are enforced as defence in depth.
+/// Sends encrypted Web Push requests through the optional UnifiedPush endpoint supplied
+/// by the phone's distributor. VAPID authentication is required; bounded concurrency,
+/// per-endpoint timeouts, host allowlist and public-IP dial validation are enforced.
 /// </summary>
 public sealed class WebPushSender : IPushSender, IDisposable
 {
@@ -36,13 +37,20 @@ public sealed class WebPushSender : IPushSender, IDisposable
 
     private readonly HttpClient? _httpClient;
     private readonly PushServiceClient? _client;
+    private readonly SemaphoreSlim? _concurrencyGate;
+    private readonly ConcurrentVapidTokenCache _tokenCache = new();
     private readonly IReadOnlyList<string> _allowedHosts;
+    private readonly TimeSpan _requestTimeout;
+    private readonly string? _vapidPublicKey;
+    private readonly string? _vapidPrivateKey;
+    private readonly string? _vapidSubject;
     private readonly ILogger<WebPushSender> _logger;
 
     public WebPushSender(IOptions<PushOptions> options, ILogger<WebPushSender> logger)
     {
         var value = options.Value;
         _allowedHosts = value.AllowedEndpointHosts;
+        _requestTimeout = TimeSpan.FromSeconds(Math.Clamp(value.RequestTimeoutSeconds, 2, 60));
         _logger = logger;
 
         if (!value.Enabled)
@@ -50,30 +58,37 @@ public sealed class WebPushSender : IPushSender, IDisposable
 
         try
         {
+            _vapidPublicKey = value.VapidPublicKey!;
+            _vapidPrivateKey = value.VapidPrivateKey!;
+            _vapidSubject = value.VapidSubject!;
+            _concurrencyGate = new SemaphoreSlim(
+                Math.Clamp(value.MaxConcurrency, 1, 32),
+                Math.Clamp(value.MaxConcurrency, 1, 32));
+
             var handler = new SocketsHttpHandler
             {
                 AllowAutoRedirect = false,
-                ConnectTimeout = TimeSpan.FromSeconds(5),
+                ConnectTimeout = TimeSpan.FromSeconds(Math.Min(5, _requestTimeout.TotalSeconds)),
                 ConnectCallback = ConnectPublicEndpointAsync,
             };
             _httpClient = new HttpClient(handler)
             {
-                Timeout = TimeSpan.FromSeconds(10),
+                // Enforce per-endpoint timeout via linked CancellationTokenSource in SendOneAsync.
+                Timeout = Timeout.InfiniteTimeSpan,
             };
             _client = new PushServiceClient(_httpClient)
             {
                 AutoRetryAfter = false,
                 DefaultTimeToLive = TimeToLiveSeconds,
             };
-            _client.DefaultAuthentication = new VapidAuthentication(
-                value.VapidPublicKey!,
-                value.VapidPrivateKey!)
-            {
-                Subject = value.VapidSubject!,
-            };
+
+            // Validate VAPID key material upfront at startup.
+            _ = CreateVapidAuthentication();
         }
         catch (Exception exception)
         {
+            _concurrencyGate?.Dispose();
+            _concurrencyGate = null;
             _httpClient?.Dispose();
             _httpClient = null;
             logger.LogError(
@@ -83,7 +98,18 @@ public sealed class WebPushSender : IPushSender, IDisposable
         }
     }
 
-    public void Dispose() => _httpClient?.Dispose();
+    public void Dispose()
+    {
+        _concurrencyGate?.Dispose();
+        _httpClient?.Dispose();
+    }
+
+    private VapidAuthentication CreateVapidAuthentication() =>
+        new(_vapidPublicKey!, _vapidPrivateKey!)
+        {
+            Subject = _vapidSubject!,
+            TokenCache = _tokenCache,
+        };
 
     private static async ValueTask<Stream> ConnectPublicEndpointAsync(
         SocketsHttpConnectionContext context,
@@ -160,67 +186,135 @@ public sealed class WebPushSender : IPushSender, IDisposable
         IReadOnlyDictionary<string, string> data,
         CancellationToken cancellationToken)
     {
-        if (_client is null)
+        if (_client is null || _concurrencyGate is null)
             throw new InvalidOperationException("Push is disabled.");
 
-        var content = JsonSerializer.Serialize(data);
-        var results = new List<PushSendResult>(targets.Count);
-        foreach (var target in targets)
-        {
-            if (!PushEndpointValidator.IsEndpointAllowed(target.Endpoint, _allowedHosts))
-            {
-                results.Add(new PushSendResult(
-                    target.Endpoint,
-                    false,
-                    false,
-                    "endpoint_not_allowed"));
-                continue;
-            }
+        if (targets.Count == 0)
+            return [];
 
+        var content = JsonSerializer.Serialize(data);
+        if (targets.Count == 1)
+        {
+            return [await SendOneGatedAsync(targets[0], content, cancellationToken)];
+        }
+
+        var results = new PushSendResult[targets.Count];
+        var tasks = new Task[targets.Count];
+        for (var index = 0; index < targets.Count; index++)
+        {
+            var slot = index;
+            var target = targets[index];
+            tasks[slot] = Task.Run(async () =>
+            {
+                results[slot] = await SendOneGatedAsync(target, content, cancellationToken);
+            }, cancellationToken);
+        }
+
+        await Task.WhenAll(tasks);
+        return results;
+    }
+
+    private async Task<PushSendResult> SendOneGatedAsync(
+        PushTarget target,
+        string content,
+        CancellationToken cancellationToken)
+    {
+        if (!PushEndpointValidator.IsEndpointAllowed(target.Endpoint, _allowedHosts))
+        {
+            return new PushSendResult(
+                target.Endpoint,
+                false,
+                false,
+                "endpoint_not_allowed");
+        }
+
+        await _concurrencyGate!.WaitAsync(cancellationToken);
+        try
+        {
             var subscription = new PushSubscription { Endpoint = target.Endpoint };
             subscription.SetKey(PushEncryptionKeyName.P256DH, target.P256dh);
             subscription.SetKey(PushEncryptionKeyName.Auth, target.Auth);
 
+            using var requestCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            requestCts.CancelAfter(_requestTimeout);
+
             try
             {
-                await _client.RequestPushMessageDeliveryAsync(
+                await _client!.RequestPushMessageDeliveryAsync(
                     subscription,
                     new WebPushMessage(content)
                     {
                         TimeToLive = TimeToLiveSeconds,
                         Urgency = PushMessageUrgency.Normal,
                     },
-                    cancellationToken);
+                    CreateVapidAuthentication(),
+                    requestCts.Token);
 
-                results.Add(new PushSendResult(target.Endpoint, true, false, null));
+                return new PushSendResult(target.Endpoint, true, false, null);
             }
             catch (PushServiceClientException exception)
             {
                 var invalid = exception.StatusCode is HttpStatusCode.NotFound
                     or HttpStatusCode.Gone;
-                results.Add(new PushSendResult(
+                return new PushSendResult(
                     target.Endpoint,
                     false,
                     invalid,
-                    $"http_{(int)exception.StatusCode}"));
+                    $"http_{(int)exception.StatusCode}");
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 throw;
+            }
+            catch (OperationCanceledException)
+            {
+                _logger.LogWarning("Web Push delivery timed out after {TimeoutSeconds}s.", _requestTimeout.TotalSeconds);
+                return new PushSendResult(
+                    target.Endpoint,
+                    false,
+                    false,
+                    "push_timeout");
             }
             catch (Exception exception)
             {
                 _logger.LogWarning(
                     "Web Push delivery failed with {ErrorType}",
                     exception.GetType().Name);
-                results.Add(new PushSendResult(
+                return new PushSendResult(
                     target.Endpoint,
                     false,
                     false,
-                    "push_unavailable"));
+                    "push_unavailable");
             }
         }
+        finally
+        {
+            _concurrencyGate.Release();
+        }
+    }
 
-        return results;
+    private sealed class ConcurrentVapidTokenCache : IVapidTokenCache
+    {
+        private readonly ConcurrentDictionary<string, CachedToken> _tokens = new(StringComparer.OrdinalIgnoreCase);
+
+        public string? Get(string audience)
+        {
+            if (_tokens.TryGetValue(audience, out var entry))
+            {
+                if (DateTimeOffset.UtcNow < entry.ExpiresAtUtc)
+                {
+                    return entry.Token;
+                }
+
+                _tokens.TryRemove(audience, out _);
+            }
+
+            return null;
+        }
+
+        public void Put(string audience, DateTimeOffset expiration, string token) =>
+            _tokens[audience] = new CachedToken(token, expiration.AddMinutes(-1));
+
+        private readonly record struct CachedToken(string Token, DateTimeOffset ExpiresAtUtc);
     }
 }

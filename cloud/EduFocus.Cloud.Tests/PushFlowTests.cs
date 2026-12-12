@@ -708,13 +708,25 @@ public sealed class PushFlowTests
         string connectionString,
         FakePushSender fake,
         IReadOnlyDictionary<string, string>? settings = null,
-        Action<IServiceCollection>? configureServices = null) =>
-        new(connectionString, settings, services =>
+        Action<IServiceCollection>? configureServices = null)
+    {
+        var effectiveSettings = settings ?? new Dictionary<string, string>
         {
+            ["Push:Enabled"] = "true",
+            ["Push:VapidPublicKey"] = P256dh,
+            ["Push:VapidPrivateKey"] = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            ["Push:VapidSubject"] = "mailto:admin@example.com",
+            ["Push:AllowedEndpointHosts:0"] = "push.example.com",
+        };
+
+        return new(connectionString, effectiveSettings, services =>
+        {
+            services.RemoveAll<IHostedService>();
             services.RemoveAll<IPushSender>();
             services.AddSingleton<IPushSender>(fake);
             configureServices?.Invoke(services);
         });
+    }
 
     private static HttpClient CreateClient(CloudApiFactory factory, string token)
     {
