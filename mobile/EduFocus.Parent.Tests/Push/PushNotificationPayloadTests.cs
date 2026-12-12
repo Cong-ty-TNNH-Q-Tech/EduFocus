@@ -134,6 +134,17 @@ public sealed class PushNotificationPayloadTests
         Assert.Equal(PushNotificationType.CommandCompleted, p1!.Type);
         Assert.Equal(cmd1, p1.CommandId);
         Assert.NotEqual(p1.DedupeKey, p2!.DedupeKey);
+        Assert.True(p1.IsControlSignal);
+
+        Assert.True(PushNotificationPayloadParser.TryParse(
+            new Dictionary<string, string> { ["type"] = "subscription_updated" },
+            out var subPayload));
+        Assert.True(subPayload!.IsControlSignal);
+
+        Assert.True(PushNotificationPayloadParser.TryParse(
+            Data("attention_alert", "2026-11-17", NotificationId),
+            out var alertPayload));
+        Assert.False(alertPayload!.IsControlSignal);
     }
 
     private static Dictionary<string, string> Data(string? type, string? date, string? notificationId)

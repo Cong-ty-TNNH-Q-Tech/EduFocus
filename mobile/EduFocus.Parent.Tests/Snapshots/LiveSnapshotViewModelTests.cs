@@ -214,6 +214,60 @@ public sealed class LiveSnapshotViewModelTests
         Assert.Null(harness2.ViewModel.GetScreenJpegCopyOrNull());
     }
 
+    [Fact]
+    public async Task Server_429_codes_map_trial_cap_with_upgrade_cta_and_pre_subscribed_wss_signal_wakes_immediately()
+    {
+        var holdTimers = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        // 1. Server 429 "trial_snapshot_limit_reached" displays 3/day message AND enables inline Upgrade CTA (IsPaywallRequired)
+        var trialHarness = new SnapshotMobileHarness(customVmDelay: (_, ct) => holdTimers.Task.WaitAsync(ct));
+        trialHarness.Api.CreateCommandException = new CloudApiException(
+            429,
+            "trial_snapshot_limit_reached",
+            "Limit reached",
+            retryAfter: TimeSpan.FromHours(4));
+
+        await trialHarness.ViewModel.CaptureNowCommand.ExecuteAsync(null);
+        Assert.True(trialHarness.ViewModel.HasError);
+        Assert.True(trialHarness.ViewModel.IsPaywallRequired);
+        Assert.Contains("3 lượt", trialHarness.ViewModel.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+
+        // 2. Server 429 "rate_limited" displays 6/hour message WITHOUT forcing paywall CTA
+        var hourlyHarness = new SnapshotMobileHarness(customVmDelay: (_, ct) => holdTimers.Task.WaitAsync(ct));
+        hourlyHarness.Api.CreateCommandException = new CloudApiException(
+            429,
+            "rate_limited",
+            "Hourly limit",
+            retryAfter: TimeSpan.FromMinutes(15));
+
+        await hourlyHarness.ViewModel.CaptureNowCommand.ExecuteAsync(null);
+        Assert.True(hourlyHarness.ViewModel.HasError);
+        Assert.False(hourlyHarness.ViewModel.IsPaywallRequired);
+        Assert.Contains("6 lượt", hourlyHarness.ViewModel.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+
+        // 3. WSS command_completed arriving DURING CreateCommandAsync (before WaitForCommandCompletionAsync starts)
+        // wakes immediately WITHOUT calling _delay(PollInterval)!
+        var serviceDelayCalls = 0;
+        var fastHarness = new SnapshotMobileHarness(
+            customVmDelay: (_, ct) => holdTimers.Task.WaitAsync(ct),
+            customServiceDelay: (_, _) =>
+            {
+                Interlocked.Increment(ref serviceDelayCalls);
+                return Task.CompletedTask;
+            });
+        fastHarness.ConfigureServerEncryptedPayload(
+            SnapshotPartStatuses.Ok,
+            [0xFF, 0xD8, 0x33, 0xFF, 0xD9],
+            SnapshotPartStatuses.DisabledByConsent,
+            null);
+
+        await fastHarness.ViewModel.CaptureNowCommand.ExecuteAsync(null);
+        Assert.Equal(0, serviceDelayCalls);
+        Assert.True(fastHarness.ViewModel.HasActiveSnapshot);
+        fastHarness.ViewModel.ResetAllState();
+        Assert.False(fastHarness.ViewModel.HasActiveSnapshot);
+    }
+
     private sealed class SnapshotMobileHarness
     {
         public SnapshotMobileHarness(
@@ -358,6 +412,7 @@ public sealed class LiveSnapshotViewModelTests
         public int RegisterKeyCalls { get; private set; }
         public int CreateCommandCalls { get; private set; }
         public int DownloadBlobCalls { get; private set; }
+        public CloudApiException? CreateCommandException { get; set; }
         public RemoteCommandStatus? FirstGetStatus { get; set; }
         public RemoteCommandStatus TerminalCommandStatus { get; set; } = RemoteCommandStatus.Succeeded;
         public string TerminalResultCode { get; set; } = SnapshotCommandResultCodes.Ok;
@@ -383,6 +438,9 @@ public sealed class LiveSnapshotViewModelTests
             CancellationToken cancellationToken = default)
         {
             CreateCommandCalls++;
+            if (CreateCommandException is { } ex)
+                throw ex;
+
             _lastCommandId = Guid.NewGuid();
             _lastExpiresAt = DateTimeOffset.UtcNow.AddSeconds(60);
             var created = new CommandDto(
