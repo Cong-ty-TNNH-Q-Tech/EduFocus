@@ -132,6 +132,46 @@ public sealed class TwoStageFaceAndGazeDetectorTests : IDisposable
         logger.Warnings.Should().ContainSingle();
     }
 
+    [Fact]
+    public void FetchModels_script_installer_and_CreateLazy_pin_Stage2_FaceMesh_ONNX_hash_and_pre_load_capabilities()
+    {
+        var repoRoot = FindRepositoryRoot();
+        var fetchScript = File.ReadAllText(Path.Combine(repoRoot, "tools", "AttentionPipelineSpike", "fetch-models.ps1"));
+        fetchScript.Should().Contain(AttentionAnalyzerFactory.DefaultFaceMeshInt8ModelFileName);
+        fetchScript.Should().Contain(OnnxFaceMeshIrisExtractor.DefaultExpectedModelSha256);
+
+        var buildInstaller = File.ReadAllText(Path.Combine(repoRoot, "installer", "Build-Installer.ps1"));
+        buildInstaller.Should().Contain(AttentionAnalyzerFactory.DefaultFaceMeshInt8ModelFileName);
+
+        var releaseYml = File.ReadAllText(Path.Combine(repoRoot, ".github", "workflows", "release.yml"));
+        releaseYml.Should().Contain(AttentionAnalyzerFactory.DefaultFaceMeshInt8ModelFileName);
+
+        // Lazy analyzer reports EyeGazeAndYawn before first frame when Stage-2 file exists and license is entitled
+        var modelPath = Path.Combine(_tempDir, AttentionAnalyzerFactory.DefaultFaceMeshInt8ModelFileName);
+        File.WriteAllBytes(modelPath, [1, 2, 3, 4]);
+
+        var entitled = true;
+        using var lazy = AttentionAnalyzerFactory.CreateLazy(
+            "yunet",
+            new AttentionAnalyzerOptions(IsAdvancedAttentionEntitled: () => entitled),
+            _tempDir);
+        lazy.Capabilities.Should().Be(AttentionCapabilities.EyeGazeAndYawn);
+
+        entitled = false;
+        lazy.Capabilities.Should().Be(AttentionCapabilities.BasicHeadPoseOnly);
+    }
+
+    private static string FindRepositoryRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "EduFocus.slnx")))
+        {
+            dir = dir.Parent;
+        }
+
+        return dir?.FullName ?? throw new DirectoryNotFoundException("Could not locate EduFocus.slnx repository root.");
+    }
+
     private static FaceObservation CreateStage1Face(float x, float y, float width, float height) => new(
         CameraAvailable: true,
         FacePresent: true,

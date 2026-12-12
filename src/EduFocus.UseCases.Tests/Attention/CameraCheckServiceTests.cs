@@ -272,6 +272,67 @@ public sealed class CameraCheckServiceTests
         warmUp.Should().Throw<ArgumentOutOfRangeException>();
     }
 
+    [Fact]
+    public async Task Stage1_off_center_webcam_calibration_cancels_yaw_and_pitch_offset_in_both_HeadPoseOnly_and_GazeFusion()
+    {
+        var offCenterFace = new FaceObservation(
+            CameraAvailable: true,
+            FacePresent: true,
+            FaceCount: 1,
+            Confidence: 0.92f,
+            X: 180,
+            Y: 100,
+            Width: 200,
+            Height: 200,
+            RightEye: new Landmark(230, 170),
+            LeftEye: new Landmark(330, 170),
+            Nose: new Landmark(280, 210),
+            RightMouth: new Landmark(245, 255),
+            LeftMouth: new Landmark(315, 255),
+            EyeCount: 2,
+            HeadYawRatio: 0.36,
+            HeadPitchRatio: 0.30,
+            LandmarksAvailable: true,
+            SignedHeadYawRatio: 0.36,
+            SignedHeadPitchRatio: 0.30);
+
+        var defaultThresholds = new AttentionThresholds();
+        AttentionClassifier.Classify(offCenterFace, luminance: 120.0, defaultThresholds)
+            .State.Should().Be(RawAttentionState.Distracted);
+
+        var harness = new Harness();
+        harness.Analyzer.DefaultResult = new AttentionFrameResult(offCenterFace, 120.0, 2, Error: null);
+        for (var i = 0; i < 8; i++)
+        {
+            harness.Camera.CaptureResults.Enqueue(CameraCaptureResult.Success(Frame()));
+        }
+
+        var cal = await harness.Service.CalibrateGazeCenterAsync();
+        cal.Succeeded.Should().BeTrue();
+        cal.OffsetX.Should().BePositive();
+        cal.OffsetY.Should().BePositive();
+
+        var calibratedThresholds = new AttentionThresholds
+        {
+            GazeCalibrationOffsetX = cal.OffsetX,
+            GazeCalibrationOffsetY = cal.OffsetY,
+        };
+
+        // 1. Stage-1 HeadPoseOnly classifier compensates the off-center camera and classifies as Focused
+        AttentionClassifier.Classify(offCenterFace, luminance: 120.0, calibratedThresholds)
+            .State.Should().Be(RawAttentionState.Focused);
+
+        // 2. Stage-2 GazeFusion classifier (when student looks straight with GazeRatio = 0) ALSO cancels to 0 -> Focused
+        var stage2Observation = offCenterFace with
+        {
+            GazeHorizontalRatio = 0.0,
+            GazeVerticalRatio = 0.0,
+            GazeReliable = true,
+        };
+        AttentionClassifier.Classify(stage2Observation, luminance: 120.0, calibratedThresholds)
+            .State.Should().Be(RawAttentionState.Focused);
+    }
+
     private static CameraFrame Frame() => new(1, 1, [1, 2, 3]);
 
     private sealed class Harness

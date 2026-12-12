@@ -31,18 +31,21 @@ public sealed class GazeCalibrationAndReportViewModelTests
                 Message: "Đã hiệu chuẩn hướng nhìn thành công (5 mẫu hợp lệ)."),
         };
 
+        var monitor = new RecordingAttentionMonitorUseCase();
         using var vm = new CameraStatusViewModel(
             new StubCameraSessionUseCase(),
             () => check,
             new StubCameraPlatformInfo(),
             settingsRepo,
             new RecordingLogger(),
-            new ManualTimeProvider(FixedNow));
+            new ManualTimeProvider(FixedNow),
+            attentionMonitor: monitor);
 
         await vm.CalibrateGazeAsync();
 
         settingsRepo.Current!.GazeCalibrationOffsetX.Should().BeApproximately(0.18, 1e-5);
         settingsRepo.Current.GazeCalibrationOffsetY.Should().BeApproximately(-0.07, 1e-5);
+        monitor.RefreshSettingsCount.Should().Be(1);
         vm.FeedbackIsWarning.Should().BeFalse();
         vm.CalibrationStatusText.Should().Contain("Đã căn tâm");
 
@@ -50,6 +53,7 @@ public sealed class GazeCalibrationAndReportViewModelTests
 
         settingsRepo.Current.GazeCalibrationOffsetX.Should().Be(0.0);
         settingsRepo.Current.GazeCalibrationOffsetY.Should().Be(0.0);
+        monitor.RefreshSettingsCount.Should().Be(2);
         vm.CalibrationStatusText.Should().Contain("Mặc định");
     }
 
@@ -208,6 +212,21 @@ public sealed class GazeCalibrationAndReportViewModelTests
     {
         public Task<ReportExportResult> ExportCsvAsync(StudyReport report, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
+    }
+
+    private sealed class RecordingAttentionMonitorUseCase : IAttentionMonitorUseCase
+    {
+        public int RefreshSettingsCount { get; private set; }
+        public bool IsRunning => false;
+        public AttentionState? CurrentState => null;
+        public Task StartAsync(EduFocus.Domain.ValueObjects.StudySessionId sessionId, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task StopAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task RefreshSettingsAsync(CancellationToken cancellationToken = default)
+        {
+            RefreshSettingsCount++;
+            return Task.CompletedTask;
+        }
+        public Task<bool> ProcessAsync(AttentionSample sample, CancellationToken cancellationToken = default) => Task.FromResult(false);
     }
 }
 
