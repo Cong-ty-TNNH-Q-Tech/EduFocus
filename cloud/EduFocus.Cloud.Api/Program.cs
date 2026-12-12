@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using EduFocus.Cloud.Api.Auth;
+using EduFocus.Cloud.Api.Billing;
 using EduFocus.Cloud.Api.Commands;
 using EduFocus.Cloud.Api.Common;
 using EduFocus.Cloud.Api.Devices;
@@ -220,6 +221,33 @@ builder.Services.AddOptions<JobOptions>()
         options => options.SoftDeletedFamilyDays is >= 1 and <= 365,
         "Jobs:SoftDeletedFamilyDays must be between 1 and 365")
     .ValidateOnStart();
+builder.Services.AddOptions<BillingOptions>()
+    .Bind(builder.Configuration.GetSection(BillingOptions.SectionName))
+    .Validate(
+        options => options.TrialDays is >= 0 and <= 90,
+        "Billing:TrialDays must be between 0 and 90")
+    .Validate(
+        options => options.GracePeriodHours is >= 0 and <= 336,
+        "Billing:GracePeriodHours must be between 0 and 336")
+    .Validate(
+        options => options.LeaseDurationDays is >= 1 and <= 30,
+        "Billing:LeaseDurationDays must be between 1 and 30")
+    .Validate(
+        options => string.IsNullOrWhiteSpace(options.LicenseSigningPrivateKeyBase64)
+            || BillingOptions.TryDecodePrivateSeed(options.LicenseSigningPrivateKeyBase64, out _),
+        "Billing:LicenseSigningPrivateKeyBase64 must be empty or a valid base64 32-byte Ed25519 private key seed")
+    .Validate(
+        options => !builder.Environment.IsProduction()
+            || !BillingOptions.UsesDefaultDevelopmentKey(options.LicenseSigningPrivateKeyBase64),
+        "Billing:LicenseSigningPrivateKeyBase64 cannot use the public development seed in Production")
+    .Validate(
+        options => !builder.Environment.IsProduction()
+            || options.AllowSandboxInProduction
+            || !string.Equals(options.Provider, "Sandbox", StringComparison.OrdinalIgnoreCase),
+        "Billing:Provider cannot be Sandbox in Production unless Billing:AllowSandboxInProduction is true")
+    .ValidateOnStart();
+builder.Services.AddScoped<IFamilyEntitlementEvaluator, FamilyEntitlementEvaluator>();
+builder.Services.AddSingleton<ILicenseLeaseSigner, Ed25519LicenseLeaseSigner>();
 builder.Services.AddScoped<CloudMaintenanceService>();
 builder.Services.AddHostedService<CloudMaintenanceWorker>();
 builder.Services.AddOptions<CloudApiOptions>()
@@ -412,6 +440,7 @@ v1.MapNotificationEndpoints();
 v1.MapCommandEndpoints();
 v1.MapProtectionEndpoints();
 v1.MapFamilyEndpoints();
+v1.MapBillingReadEndpoints();
 
 static bool IsValidHttpBaseUrl(string? url) =>
     !string.IsNullOrWhiteSpace(url)

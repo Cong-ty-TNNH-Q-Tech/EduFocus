@@ -20,6 +20,12 @@ public sealed class CloudDbContext(DbContextOptions<CloudDbContext> options) : D
     public DbSet<RemoteCommand> Commands => Set<RemoteCommand>();
     public DbSet<DeviceProtectionState> DeviceProtectionStates => Set<DeviceProtectionState>();
     public DbSet<CloudAuditLog> CloudAuditLogs => Set<CloudAuditLog>();
+    public DbSet<SubscriptionPlan> SubscriptionPlans => Set<SubscriptionPlan>();
+    public DbSet<FamilySubscription> FamilySubscriptions => Set<FamilySubscription>();
+    public DbSet<PaymentTransaction> PaymentTransactions => Set<PaymentTransaction>();
+    public DbSet<SchoolOrganization> SchoolOrganizations => Set<SchoolOrganization>();
+    public DbSet<SchoolVoucher> SchoolVouchers => Set<SchoolVoucher>();
+    public DbSet<SchoolSeatAllocation> SchoolSeatAllocations => Set<SchoolSeatAllocation>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {

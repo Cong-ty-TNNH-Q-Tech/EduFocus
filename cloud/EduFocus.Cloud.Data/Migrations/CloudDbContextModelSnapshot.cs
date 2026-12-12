@@ -744,6 +744,375 @@ namespace EduFocus.Cloud.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("EduFocus.Cloud.Data.Entities.FamilySubscription", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("CurrentPeriodEndUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ExternalSubscriptionRef")
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("FamilyId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("GraceUntilUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("PlanCode")
+                        .IsRequired()
+                        .HasMaxLength(48)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("SchoolSeatAllocationId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("StartedAtUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("UpdatedAtUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FamilyId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_FamilySubscriptions_FamilyId");
+
+                    b.HasIndex("PlanCode");
+
+                    b.HasIndex("SchoolSeatAllocationId");
+
+                    b.ToTable("FamilySubscriptions", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_FamilySubscriptions_Source", "\"Source\" IN ('Trial', 'VietQrPayOs', 'GooglePlay', 'SchoolVoucher', 'ManualGrant')");
+
+                            t.HasCheckConstraint("CK_FamilySubscriptions_Status", "\"Status\" IN ('Trialing', 'Active', 'PastDue', 'GracePeriod', 'Expired', 'Cancelled')");
+                        });
+                });
+
+            modelBuilder.Entity("EduFocus.Cloud.Data.Entities.PaymentTransaction", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("AmountVnd")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("CreatedAtUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("ExpiresAtUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid?>("FamilyId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("OrderCode")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("PaidAtUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("PlanCode")
+                        .IsRequired()
+                        .HasMaxLength(48)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ProviderTransactionId")
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RawWebhookHashSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FamilyId")
+                        .HasDatabaseName("IX_PaymentTransactions_FamilyId");
+
+                    b.HasIndex("OrderCode")
+                        .IsUnique()
+                        .HasDatabaseName("UX_PaymentTransactions_OrderCode");
+
+                    b.HasIndex("Provider", "ProviderTransactionId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_PaymentTransactions_Provider_TxId")
+                        .HasFilter("\"ProviderTransactionId\" IS NOT NULL");
+
+                    b.ToTable("PaymentTransactions", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_PaymentTransactions_Amount", "\"AmountVnd\" >= 0 AND \"OrderCode\" > 0");
+
+                            t.HasCheckConstraint("CK_PaymentTransactions_Provider", "\"Provider\" IN ('PayOs', 'GooglePlay', 'Sandbox')");
+
+                            t.HasCheckConstraint("CK_PaymentTransactions_Status", "\"Status\" IN ('Pending', 'Paid', 'Failed', 'Refunded')");
+                        });
+                });
+
+            modelBuilder.Entity("EduFocus.Cloud.Data.Entities.SchoolOrganization", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("ActivatedSeatsCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("AdminApiKeyHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("char(64)");
+
+                    b.Property<bool>("AllowLiveSnapshotFeature")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ContactEmail")
+                        .HasMaxLength(160)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("ContractExpiresAtUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("ContractStartsAtUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("CreatedAtUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("PlanCode")
+                        .IsRequired()
+                        .HasMaxLength(48)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Province")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SchoolCode")
+                        .IsRequired()
+                        .HasMaxLength(48)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SchoolName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("TotalPurchasedSeats")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("UpdatedAtUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AdminApiKeyHash")
+                        .IsUnique()
+                        .HasDatabaseName("UX_SchoolOrganizations_AdminApiKeyHash");
+
+                    b.HasIndex("SchoolCode")
+                        .IsUnique()
+                        .HasDatabaseName("UX_SchoolOrganizations_SchoolCode");
+
+                    b.ToTable("SchoolOrganizations", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_SchoolOrganizations_Seats", "\"TotalPurchasedSeats\" >= 1 AND \"ActivatedSeatsCount\" >= 0 AND \"ActivatedSeatsCount\" <= \"TotalPurchasedSeats\"");
+
+                            t.HasCheckConstraint("CK_SchoolOrganizations_Status", "\"Status\" IN ('Active', 'Suspended', 'Expired')");
+                        });
+                });
+
+            modelBuilder.Entity("EduFocus.Cloud.Data.Entities.SchoolSeatAllocation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("AllocatedAtUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ClassLabel")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("ExpiresAtUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("FamilyId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("SchoolOrganizationId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("SchoolVoucherId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FamilyId")
+                        .HasDatabaseName("IX_SchoolSeatAllocations_FamilyId");
+
+                    b.HasIndex("SchoolVoucherId");
+
+                    b.HasIndex("SchoolOrganizationId", "FamilyId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_SchoolSeatAllocations_School_Family");
+
+                    b.ToTable("SchoolSeatAllocations", (string)null);
+                });
+
+            modelBuilder.Entity("EduFocus.Cloud.Data.Entities.SchoolVoucher", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("BatchId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ClassLabel")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("CreatedAtUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("MaxRedemptions")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("RedeemExpiresAtUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("RedeemedCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long?>("RevokedAtUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("SchoolOrganizationId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("VoucherCode")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("VoucherCodeHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("char(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("VoucherCodeHash")
+                        .IsUnique()
+                        .HasDatabaseName("UX_SchoolVouchers_CodeHash");
+
+                    b.HasIndex("SchoolOrganizationId", "BatchId")
+                        .HasDatabaseName("IX_SchoolVouchers_Org_Batch");
+
+                    b.ToTable("SchoolVouchers", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_SchoolVouchers_Counts", "\"MaxRedemptions\" >= 1 AND \"RedeemedCount\" >= 0 AND \"RedeemedCount\" <= \"MaxRedemptions\"");
+
+                            t.HasCheckConstraint("CK_SchoolVouchers_Kind", "\"Kind\" IN ('SingleUse', 'ClassPool')");
+                        });
+                });
+
+            modelBuilder.Entity("EduFocus.Cloud.Data.Entities.SubscriptionPlan", b =>
+                {
+                    b.Property<string>("Code")
+                        .HasMaxLength(48)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("BillingCycle")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DisplayNameEn")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DisplayNameVi")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EntitlementsJson")
+                        .IsRequired()
+                        .HasMaxLength(512)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsInstitutional")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("MaxDesktopDevices")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("MaxMobileDevices")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("PriceVnd")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Code");
+
+                    b.ToTable("SubscriptionPlans", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_SubscriptionPlans_PriceAndLimits", "\"PriceVnd\" >= 0 AND \"MaxDesktopDevices\" >= 1 AND \"MaxMobileDevices\" >= 1");
+                        });
+                });
+
             modelBuilder.Entity("EduFocus.Cloud.Data.Entities.CloudAuditLog", b =>
                 {
                     b.HasOne("EduFocus.Cloud.Data.Entities.Device", null)
@@ -902,6 +1271,64 @@ namespace EduFocus.Cloud.Data.Migrations
                     b.HasOne("EduFocus.Cloud.Data.Entities.Family", null)
                         .WithMany()
                         .HasForeignKey("FamilyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EduFocus.Cloud.Data.Entities.FamilySubscription", b =>
+                {
+                    b.HasOne("EduFocus.Cloud.Data.Entities.Family", null)
+                        .WithMany()
+                        .HasForeignKey("FamilyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("EduFocus.Cloud.Data.Entities.SubscriptionPlan", null)
+                        .WithMany()
+                        .HasForeignKey("PlanCode")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EduFocus.Cloud.Data.Entities.SchoolSeatAllocation", null)
+                        .WithMany()
+                        .HasForeignKey("SchoolSeatAllocationId")
+                        .OnDelete(DeleteBehavior.SetNull);
+                });
+
+            modelBuilder.Entity("EduFocus.Cloud.Data.Entities.PaymentTransaction", b =>
+                {
+                    b.HasOne("EduFocus.Cloud.Data.Entities.Family", null)
+                        .WithMany()
+                        .HasForeignKey("FamilyId")
+                        .OnDelete(DeleteBehavior.SetNull);
+                });
+
+            modelBuilder.Entity("EduFocus.Cloud.Data.Entities.SchoolSeatAllocation", b =>
+                {
+                    b.HasOne("EduFocus.Cloud.Data.Entities.Family", null)
+                        .WithMany()
+                        .HasForeignKey("FamilyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("EduFocus.Cloud.Data.Entities.SchoolOrganization", null)
+                        .WithMany()
+                        .HasForeignKey("SchoolOrganizationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("EduFocus.Cloud.Data.Entities.SchoolVoucher", null)
+                        .WithMany()
+                        .HasForeignKey("SchoolVoucherId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("EduFocus.Cloud.Data.Entities.SchoolVoucher", b =>
+                {
+                    b.HasOne("EduFocus.Cloud.Data.Entities.SchoolOrganization", null)
+                        .WithMany()
+                        .HasForeignKey("SchoolOrganizationId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
