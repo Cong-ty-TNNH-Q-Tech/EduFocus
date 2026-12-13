@@ -500,11 +500,20 @@ public sealed partial class CloudLinkViewModel : ObservableObject
                 return;
 
             ApplyLicenseSnapshot(license);
-            SetStatus(
-                license.IsProActive
-                    ? $"Đã làm mới bản quyền thành công: {license.PlanDisplayNameVi}."
-                    : "Đã kiểm tra bản quyền. Gia đình có thể mua gói Cá nhân hoặc nhập Mã Nhà trường trên ứng dụng điện thoại.",
-                false);
+            if (license.State == LocalLicenseState.TamperedOrInvalid)
+            {
+                SetStatus(
+                    "Chứng chỉ bản quyền hiện không hợp lệ hoặc đồng hồ hệ thống bị lệch. Vui lòng kiểm tra giờ máy tính rồi thử làm mới lại.",
+                    true);
+            }
+            else
+            {
+                SetStatus(
+                    license.IsProActive
+                        ? $"Đã làm mới bản quyền thành công: {license.PlanDisplayNameVi}."
+                        : "Đã kiểm tra bản quyền. Gia đình có thể mua gói Cá nhân hoặc nhập Mã Nhà trường trên ứng dụng điện thoại.",
+                    false);
+            }
         }
         catch (CloudSyncException ex)
         {

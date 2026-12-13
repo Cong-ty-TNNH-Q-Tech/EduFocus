@@ -151,15 +151,18 @@ public sealed class LicenseEntitlementService : ILicenseEntitlementUseCase
             return false;
 
         var wallNow = _timeProvider.GetUtcNow();
+        var effectiveNow = wallNow;
 
         if (anchor is not null && monotonicTicks >= anchor.MonotonicTicks)
         {
-            var projectedUtc = anchor.WallClockUtc + TimeSpan.FromTicks(monotonicTicks - anchor.MonotonicTicks);
-            if (wallNow + ClockRollbackTolerance < projectedUtc)
+            var elapsed = TimeSpan.FromTicks(monotonicTicks - anchor.MonotonicTicks);
+            var projectedWallUtc = anchor.WallClockUtc + elapsed;
+            if (wallNow + ClockRollbackTolerance < projectedWallUtc)
                 return false;
 
-            if (projectedUtc > wallNow)
-                wallNow = projectedUtc;
+            var projectedServerUtc = anchor.ServerClockUtc + elapsed;
+            if (projectedServerUtc > effectiveNow)
+                effectiveNow = projectedServerUtc;
         }
 
         if (cached.Snapshot.LastVerifiedAtUtc is { } lastVerifiedUtc)
@@ -170,7 +173,7 @@ public sealed class LicenseEntitlementService : ILicenseEntitlementUseCase
         }
 
         var effectiveGraceEnd = Math.Max(payload.LeaseExpiresUnixSeconds, payload.GraceExpiresUnixSeconds);
-        if (wallNow.ToUnixTimeSeconds() > effectiveGraceEnd)
+        if (effectiveNow.ToUnixTimeSeconds() > effectiveGraceEnd)
             return false;
 
         return payload.Entitlements.Contains(entitlementCode.Trim(), StringComparer.Ordinal);
@@ -217,31 +220,46 @@ public sealed class LicenseEntitlementService : ILicenseEntitlementUseCase
                 return await GetCurrentStatusAsync(cancellationToken).ConfigureAwait(false);
 
             var wallNow = _timeProvider.GetUtcNow();
+            var authoritativeNow = remoteLease.ServerTimeUtc > DateTimeOffset.UnixEpoch
+                ? remoteLease.ServerTimeUtc
+                : wallNow;
             var monotonicTicks = Math.Max(0L, _monotonicClock.GetTickCount().Ticks);
 
             var existing = await _leases.GetAsync(cancellationToken).ConfigureAwait(false);
-            long? maxObservedUnix = existing is not null
-                ? ToUnixSeconds(existing.VerifiedWallClockUtc)
+            long? priorIssuedAtUnix = existing is not null
+                ? ToUnixSeconds(existing.IssuedAtUtc)
                 : null;
 
+            // Verify the freshly downloaded Cloud lease against authoritative server time and
+            // prior IssuedAtUtc (preventing token downgrade/replay) rather than a poisoned local
+            // VerifiedWallClockUtc so online refresh heals NTP step-backs and slow local clocks (#232).
             var verification = _verifier.VerifyAndParse(
                 remoteLease.SignedToken,
                 familyId,
                 desktopDeviceId,
-                wallNow,
-                maxObservedUnix);
+                authoritativeNow,
+                priorIssuedAtUnix);
 
             if (verification.Payload is null
                 || (!verification.IsValid && !string.Equals(verification.ErrorCode, "lease_expired", StringComparison.Ordinal)))
             {
                 var errorCode = verification.ErrorCode ?? "invalid_remote_lease";
-                await AuditTamperOnceAsync(
-                        $"remote:{errorCode}:{ComputeShortHash(remoteLease.SignedToken)}",
-                        "Cloud returned a license lease token that failed local Ed25519 or device binding verification.",
-                        wallNow.UtcDateTime,
-                        new { errorCode, familyId, desktopDeviceId },
-                        cancellationToken)
-                    .ConfigureAwait(false);
+                if (!string.Equals(errorCode, "clock_rollback", StringComparison.Ordinal))
+                {
+                    await AuditTamperOnceAsync(
+                            $"remote:{errorCode}:{ComputeShortHash(remoteLease.SignedToken)}",
+                            "Cloud returned a license lease token that failed local Ed25519 or device binding verification.",
+                            wallNow.UtcDateTime,
+                            new { errorCode, familyId, desktopDeviceId },
+                            cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                else
+                {
+                    _logger.Warning(
+                        LogCategories.Cloud,
+                        "Remote license refresh encountered clock skew relative to prior token issuance.");
+                }
 
                 return await GetCurrentStatusAsync(cancellationToken).ConfigureAwait(false);
             }
@@ -266,7 +284,7 @@ public sealed class LicenseEntitlementService : ILicenseEntitlementUseCase
 
             lock (_stateLock)
             {
-                _sessionAnchor = new SessionAnchor(persisted.SignedToken, wallNow, monotonicTicks);
+                _sessionAnchor = new SessionAnchor(persisted.SignedToken, wallNow, authoritativeNow, monotonicTicks);
                 _lastTamperAuditFingerprint = null;
             }
 
@@ -386,15 +404,17 @@ public sealed class LicenseEntitlementService : ILicenseEntitlementUseCase
         }
 
         var effectiveNow = wallNow;
+        var hasActiveAnchor = false;
 
         if (anchor is not null
             && string.Equals(anchor.SignedToken, lease.SignedToken, StringComparison.Ordinal)
             && currentMonotonicTicks >= anchor.MonotonicTicks)
         {
-            var projectedUtc = anchor.WallClockUtc
-                + TimeSpan.FromTicks(currentMonotonicTicks - anchor.MonotonicTicks);
+            hasActiveAnchor = true;
+            var elapsed = TimeSpan.FromTicks(currentMonotonicTicks - anchor.MonotonicTicks);
+            var projectedWallUtc = anchor.WallClockUtc + elapsed;
 
-            if (wallNow + ClockRollbackTolerance < projectedUtc)
+            if (wallNow + ClockRollbackTolerance < projectedWallUtc)
             {
                 return await RejectForTamperAsync(
                         lease,
@@ -405,8 +425,9 @@ public sealed class LicenseEntitlementService : ILicenseEntitlementUseCase
                     .ConfigureAwait(false);
             }
 
-            if (projectedUtc > effectiveNow)
-                effectiveNow = projectedUtc;
+            var projectedServerUtc = anchor.ServerClockUtc + elapsed;
+            if (projectedServerUtc > effectiveNow)
+                effectiveNow = projectedServerUtc;
         }
 
         var persistedFloor = new DateTimeOffset(DateTime.SpecifyKind(lease.VerifiedWallClockUtc, DateTimeKind.Utc));
@@ -421,12 +442,20 @@ public sealed class LicenseEntitlementService : ILicenseEntitlementUseCase
                 .ConfigureAwait(false);
         }
 
+        var issuedFloor = new DateTimeOffset(DateTime.SpecifyKind(lease.IssuedAtUtc, DateTimeKind.Utc));
+        if (!hasActiveAnchor && persistedFloor < issuedFloor)
+        {
+            var compensatedNow = wallNow + (issuedFloor - persistedFloor);
+            if (compensatedNow > effectiveNow)
+                effectiveNow = compensatedNow;
+        }
+
         var verification = _verifier.VerifyAndParse(
             lease.SignedToken,
             expectedFamilyId,
             expectedDesktopDeviceId,
             effectiveNow,
-            persistedFloor.ToUnixTimeSeconds());
+            ToUnixSeconds(lease.IssuedAtUtc));
 
         if (verification.Payload is { } verifiedPayload && !AreColumnsConsistentWithPayload(lease, verifiedPayload))
         {
@@ -473,14 +502,15 @@ public sealed class LicenseEntitlementService : ILicenseEntitlementUseCase
             if (_sessionAnchor is null
                 || !string.Equals(_sessionAnchor.SignedToken, lease.SignedToken, StringComparison.Ordinal))
             {
-                _sessionAnchor = new SessionAnchor(lease.SignedToken, effectiveNow, currentMonotonicTicks);
+                _sessionAnchor = new SessionAnchor(lease.SignedToken, wallNow, effectiveNow, currentMonotonicTicks);
             }
         }
 
         var verifiedWallUtc = lease.VerifiedWallClockUtc;
-        if (effectiveNow.UtcDateTime - lease.VerifiedWallClockUtc >= HighWaterMarkPersistThreshold)
+        if (wallNow.UtcDateTime >= lease.IssuedAtUtc
+            && wallNow.UtcDateTime - lease.VerifiedWallClockUtc >= HighWaterMarkPersistThreshold)
         {
-            verifiedWallUtc = effectiveNow.UtcDateTime;
+            verifiedWallUtc = wallNow.UtcDateTime;
             try
             {
                 var advanced = lease.WithVerifiedClock(
@@ -741,6 +771,7 @@ public sealed class LicenseEntitlementService : ILicenseEntitlementUseCase
     private sealed record SessionAnchor(
         string SignedToken,
         DateTimeOffset WallClockUtc,
+        DateTimeOffset ServerClockUtc,
         long MonotonicTicks);
 
     private sealed record CachedEvaluation(
