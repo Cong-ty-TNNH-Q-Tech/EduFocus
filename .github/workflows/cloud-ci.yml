@@ -169,11 +169,23 @@ jobs:
             exit 1
           fi
 
-          curl -fsSI 'http://127.0.0.1:8081/assets/styles.css?v=2.7.0' | tr -d '\r' > "$tmp_dir/css_headers.txt"
-          grep -iq "max-age=31536000" "$tmp_dir/css_headers.txt"
+          css_path="$(grep -oE '/assets/[^"]+\.[A-Za-z0-9_-]{8,}\.css' "$tmp_dir/home.html" | head -n 1)"
+          if [ -z "$css_path" ]; then
+            echo "::error::Expected content-hashed CSS bundle link in pre-rendered home.html"
+            exit 1
+          fi
+          curl -fsSI "http://127.0.0.1:8081${css_path}" | tr -d '\r' > "$tmp_dir/css_headers.txt"
+          grep -iq "max-age=31536000, immutable" "$tmp_dir/css_headers.txt"
           grep -iq "Content-Security-Policy" "$tmp_dir/css_headers.txt"
           if grep -iq "unsafe-inline" "$tmp_dir/css_headers.txt"; then
             echo "::error::CSP still contains unsafe-inline"
+            exit 1
+          fi
+
+          curl -fsSI 'http://127.0.0.1:8081/assets/og-card.png' | tr -d '\r' > "$tmp_dir/og_headers.txt"
+          grep -iq "must-revalidate" "$tmp_dir/og_headers.txt"
+          if grep -iq "immutable" "$tmp_dir/og_headers.txt"; then
+            echo "::error::Unhashed /assets/og-card.png must not carry immutable Cache-Control"
             exit 1
           fi
 

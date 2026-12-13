@@ -68,7 +68,13 @@ public sealed class LandingSiteTests
             Assert.True(File.Exists(Path.Combine(DistRoot, "index.html")), "Expected built dist/index.html.");
             Assert.True(File.Exists(Path.Combine(DistRoot, "en", "index.html")), "Expected built dist/en/index.html.");
             Assert.True(File.Exists(Path.Combine(DistRoot, "theme-init.js")), "Expected built dist/theme-init.js.");
-            Assert.True(File.Exists(Path.Combine(DistRoot, "assets", "styles.css")), "Expected built dist/assets/styles.css.");
+            Assert.False(File.Exists(Path.Combine(DistRoot, "assets", "styles.css")), "Unhashed dist/assets/styles.css must not be emitted.");
+            Assert.Contains(
+                Directory.EnumerateFiles(Path.Combine(DistRoot, "assets"), "*.css"),
+                file => Regex.IsMatch(Path.GetFileName(file), @"^.+\.[A-Za-z0-9_-]{8,}\.css$"));
+            Assert.Contains(
+                Directory.EnumerateFiles(Path.Combine(DistRoot, "assets"), "*.js"),
+                file => Regex.IsMatch(Path.GetFileName(file), @"^.+\.[A-Za-z0-9_-]{8,}\.js$"));
         }
 
         var pngBytes = File.ReadAllBytes(Path.Combine(PublicRoot, "assets", "og-card.png"));
@@ -118,7 +124,9 @@ public sealed class LandingSiteTests
         {
             Assert.Contains("href=\"#main-content\"", html, StringComparison.Ordinal);
             Assert.Contains("id=\"main-content\"", html, StringComparison.Ordinal);
-            Assert.Contains("/assets/styles.css", html, StringComparison.Ordinal);
+            Assert.DoesNotContain("/assets/styles.css", html, StringComparison.Ordinal);
+            Assert.Matches(@"/assets/[^""]+\.[A-Za-z0-9_-]{8,}\.css", html);
+            Assert.Matches(@"/assets/[^""]+\.[A-Za-z0-9_-]{8,}\.js", html);
             Assert.Contains("rel=\"canonical\"", html, StringComparison.Ordinal);
             Assert.Contains("hreflang=\"vi\"", html, StringComparison.Ordinal);
             Assert.Contains("hreflang=\"en\"", html, StringComparison.Ordinal);
@@ -225,7 +233,10 @@ public sealed class LandingSiteTests
         Assert.Contains("port_in_redirect off;", nginxConf, StringComparison.Ordinal);
         Assert.Contains("gzip on;", nginxConf, StringComparison.Ordinal);
         Assert.Contains("application/manifest+json", nginxConf, StringComparison.Ordinal);
+        Assert.Contains("location ~* ^/assets/.+\\.[A-Za-z0-9_-]{8,}\\.(?:css|js|mjs|woff2?)$", nginxConf, StringComparison.Ordinal);
         Assert.Contains("add_header Cache-Control \"public, max-age=31536000, immutable\";", nginxConf, StringComparison.Ordinal);
+        Assert.Contains("add_header Cache-Control \"public, max-age=3600, must-revalidate\";", nginxConf, StringComparison.Ordinal);
+        Assert.DoesNotContain("location ^~ /assets/", nginxConf, StringComparison.Ordinal);
         Assert.DoesNotContain("max-age=31536000, immutable\" always", nginxConf, StringComparison.Ordinal);
 
         var locationCount = Regex.Count(nginxConf, "\\blocation\\b");
