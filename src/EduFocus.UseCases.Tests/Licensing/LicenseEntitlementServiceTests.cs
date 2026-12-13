@@ -198,6 +198,79 @@ public sealed class LicenseEntitlementServiceTests
     }
 
     [Fact]
+    public async Task RefreshFromCloud_heals_ntp_clock_step_back_and_slow_local_clock_without_false_tamper_audit()
+    {
+        // Part A: PC clock initially ran +20 minutes fast, advancing VerifiedWallClockUtc, then Windows NTP stepped it back.
+        var fastStart = BaseNow.AddMinutes(20);
+        var harness = new Harness(fastStart);
+        await harness.SeedLinkedCloudAsync();
+
+        var trueUtc = BaseNow.AddMinutes(2);
+        harness.Sync.RemoteLicenseLease = harness.SignLease(
+            FakeCloudSyncPort.FamilyId,
+            FakeCloudSyncPort.DesktopDeviceId,
+            "b2c_family_yearly",
+            null,
+            [DesktopEntitlementCodes.AdvancedAttentionAi, DesktopEntitlementCodes.LiveSnapshot],
+            BaseNow,
+            BaseNow.AddDays(365),
+            BaseNow.AddDays(7),
+            BaseNow.AddDays(10));
+
+        (await harness.Service.RefreshFromCloudAsync()).IsProActive.Should().BeTrue();
+
+        // Windows NTP corrects local wall clock back by -18 minutes to true UTC:
+        harness.Time.Advance(TimeSpan.FromMinutes(-18));
+        (await harness.Service.GetCurrentStatusAsync()).WarningCode.Should().Be("clock_rollback");
+        var tamperCountBeforeOnlineRefresh = harness.Audits.Entries.Count(x => x.EventType == AuditEventType.LicenseTamperDetected);
+
+        // Online RefreshFromCloudAsync fetches fresh lease stamped at trueUtc and heals the poisoned high-water mark!
+        harness.Sync.RemoteLicenseLease = harness.SignLease(
+            FakeCloudSyncPort.FamilyId,
+            FakeCloudSyncPort.DesktopDeviceId,
+            "b2c_family_yearly",
+            null,
+            [DesktopEntitlementCodes.AdvancedAttentionAi, DesktopEntitlementCodes.LiveSnapshot],
+            trueUtc,
+            trueUtc.AddDays(365),
+            trueUtc.AddDays(7),
+            trueUtc.AddDays(10));
+
+        var recovered = await harness.Service.RefreshFromCloudAsync();
+        recovered.State.Should().Be(LocalLicenseState.Active);
+        recovered.IsProActive.Should().BeTrue();
+        harness.Service.HasCachedEntitlement(DesktopEntitlementCodes.LiveSnapshot).Should().BeTrue();
+        (await harness.Service.GetCurrentStatusAsync()).IsProActive.Should().BeTrue();
+        harness.Audits.Entries.Count(x => x.EventType == AuditEventType.LicenseTamperDetected)
+            .Should().Be(tamperCountBeforeOnlineRefresh);
+
+        // Part B: PC clock is 15 minutes SLOW relative to Cloud UTC across both live session and offline reboot.
+        var slowHarness = new Harness(BaseNow.AddMinutes(-15));
+        await slowHarness.SeedLinkedCloudAsync();
+        slowHarness.Sync.RemoteLicenseLease = slowHarness.SignLease(
+            FakeCloudSyncPort.FamilyId,
+            FakeCloudSyncPort.DesktopDeviceId,
+            "b2c_family_monthly",
+            null,
+            [DesktopEntitlementCodes.AdvancedAttentionAi],
+            BaseNow,
+            BaseNow.AddDays(30),
+            BaseNow.AddDays(7),
+            BaseNow.AddDays(10));
+
+        var slowRefreshed = await slowHarness.Service.RefreshFromCloudAsync();
+        slowRefreshed.State.Should().Be(LocalLicenseState.Active);
+        slowHarness.Service.HasCachedEntitlement(DesktopEntitlementCodes.AdvancedAttentionAi).Should().BeTrue();
+        slowHarness.Audits.Entries.Should().NotContain(x => x.EventType == AuditEventType.LicenseTamperDetected);
+
+        // Simulate reboot (clearing in-memory _sessionAnchor) while PC clock is still slow (+1 min elapsed):
+        slowHarness.AdvanceTime(TimeSpan.FromMinutes(1));
+        slowHarness.Service.InvalidateCache();
+        var afterReboot = await slowHarness.Service.GetCurrentStatusAsync();
+        afterReboot.State.Should().Be(LocalLicenseState.Active);
+    }
+
+    [Fact]
     public async Task HasCachedEntitlement_reloads_SQLCipher_lease_written_by_another_process_after_TTL_without_restart()
     {
         var harness = new Harness(BaseNow);

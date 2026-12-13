@@ -208,6 +208,27 @@ public sealed class CloudLinkTests
         act.Should().Throw<ArgumentException>();
     }
 
+    [Fact]
+    public void Adding_additional_phone_to_existing_family_never_reenables_revoked_activity_sharing_consent()
+    {
+        var link = Linked();
+        link.RevokeActivitySharingConsent(Now.AddMinutes(1));
+        link.SetSnapshotConsent(screenEnabled: true, webcamEnabled: false, Now.AddMinutes(2));
+
+        link.HasActivitySharingConsent.Should().BeFalse();
+        link.HasScreenSnapshotConsent.Should().BeTrue();
+
+        var secondSessionId = Guid.NewGuid();
+        link.BeginAdditionalPhonePairing(secondSessionId, "WXYZ6789", Now.AddMinutes(12), Now.AddMinutes(3));
+        link.CompletePairing(FamilyId, DeviceId, Now.AddMinutes(4), Now.AddMinutes(4));
+
+        link.IsLinked.Should().BeTrue();
+        link.HasActivitySharingConsent.Should().BeFalse("pairing a 2nd phone must not silently re-enable opted-out activity sharing");
+        link.ActivitySharingConsentAtUtc.Should().BeNull();
+        link.HasScreenSnapshotConsent.Should().BeTrue();
+        link.HasWebcamSnapshotConsent.Should().BeFalse();
+    }
+
     private static CloudLink Consented()
     {
         var link = CloudLink.CreateDefault(Now);

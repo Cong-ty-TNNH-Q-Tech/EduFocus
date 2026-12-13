@@ -191,4 +191,35 @@ public sealed class CloudLinkRepositoryTests
         Convert.ToInt64(TempDatabase.Scalar(connection, "SELECT COUNT(*) FROM CloudLink;"))
             .Should().Be(1);
     }
+
+    [Fact]
+    public async Task Stale_cross_process_snapshot_update_cannot_overwrite_newer_committed_CloudLink_mutation()
+    {
+        await using var db = new TempDatabase();
+        await db.CreateInitializer().InitializeAsync();
+
+        var repository = new SqliteCloudLinkRepository(db.ContextFactory);
+        var link = CloudLink.CreateDefault(Now);
+        link.RecordConsent(Now);
+        link.BeginPairing(CloudBaseUrl, SessionId, "ABCD2345", Token, Now.AddMinutes(10), Now);
+        link.CompletePairing(FamilyId, DeviceId, Now.AddSeconds(10), Now.AddSeconds(10));
+        await repository.AddAsync(link);
+
+        // Process A reads stale snapshot at T+10s:
+        var staleSnapshot = (await repository.GetAsync())!;
+
+        // Process B updates SnapshotConsent at T+30s:
+        var latest = (await repository.GetAsync())!;
+        latest.SetSnapshotConsent(screenEnabled: true, webcamEnabled: true, Now.AddSeconds(30));
+        await repository.UpdateAsync(latest);
+
+        // Process A tries to flush its stale snapshot stamped at T+20s (< T+30s):
+        staleSnapshot.RecordSync(Now.AddSeconds(20), Now.AddSeconds(20));
+        await repository.UpdateAsync(staleSnapshot);
+
+        var stored = (await repository.GetAsync())!;
+        stored.HasScreenSnapshotConsent.Should().BeTrue();
+        stored.HasWebcamSnapshotConsent.Should().BeTrue();
+        stored.UpdatedAtUtc.Should().Be(Now.AddSeconds(30));
+    }
 }
