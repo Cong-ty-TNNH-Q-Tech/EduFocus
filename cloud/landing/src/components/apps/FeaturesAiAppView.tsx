@@ -27,20 +27,20 @@ export function FeaturesAiAppView({ content }: FeaturesAiAppViewProps) {
   return (
     <div className="space-y-5">
       {/* Header & Category Filter Toolbar */}
-      <div className="rounded-2xl border border-white/12 bg-slate-950/50 p-5">
-        <p className="inline-flex items-center gap-1.5 font-mono text-xs font-bold tracking-widest text-teal-300">
-          <Sparkles className="h-4 w-4" />
+      <div className="mac-card rounded-3xl p-5 sm:p-6">
+        <span className="mac-pill-teal inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-mono text-[11px] font-bold tracking-wider">
+          <Sparkles className="h-3.5 w-3.5 shrink-0" />
           <span>{content.headerKicker}</span>
-        </p>
-        <h1 className="mt-2 text-balance text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+        </span>
+        <h1 className="mac-text-primary mt-3 text-balance text-2xl font-extrabold tracking-tight sm:text-3xl">
           {content.headerTitle}
         </h1>
-        <p className="mt-2 max-w-4xl text-sm leading-relaxed text-slate-300">
+        <p className="mac-text-secondary mt-2 max-w-4xl text-sm leading-relaxed">
           {content.headerDesc}
         </p>
 
         {/* macOS Segmented Filter Pills */}
-        <div className="mt-4 flex flex-wrap gap-2">
+        <div className="mac-segmented mt-4 inline-flex flex-wrap gap-1 rounded-2xl p-1.5">
           {content.filterTabs.map((tab) => {
             const active = filter === tab.id;
             return (
@@ -49,10 +49,8 @@ export function FeaturesAiAppView({ content }: FeaturesAiAppViewProps) {
                 type="button"
                 onClick={() => setFilter(tab.id)}
                 aria-pressed={active}
-                className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
-                  active
-                    ? 'bg-teal-500/30 text-teal-100 ring-1 ring-teal-400/50'
-                    : 'border border-white/10 bg-white/6 text-slate-300 hover:bg-white/12 hover:text-white'
+                className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold ${
+                  active ? 'mac-segmented-item-active' : 'mac-segmented-item'
                 }`}
               >
                 {tab.label}
@@ -67,20 +65,20 @@ export function FeaturesAiAppView({ content }: FeaturesAiAppViewProps) {
         {visibleItems.map((item) => (
           <article
             key={item.id}
-            className="flex flex-col justify-between rounded-2xl border border-white/12 bg-slate-950/60 p-5 transition hover:border-cyan-400/35"
+            className="mac-card flex flex-col justify-between rounded-3xl p-5 transition hover:-translate-y-0.5 hover:border-blue-500/35"
           >
             <div>
               <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-400/30 bg-cyan-500/15 px-2.5 py-0.5 font-mono text-[10px] font-bold text-cyan-200">
+                <span className="mac-pill-cyan inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold">
                   {renderCategoryIcon(item.id)}
                   <span>{item.badge}</span>
                 </span>
               </div>
 
-              <h2 className="mt-3 text-lg font-extrabold tracking-tight text-white">
+              <h2 className="mac-text-primary mt-3 text-lg font-extrabold tracking-tight">
                 {item.title}
               </h2>
-              <p className="mt-2 text-xs leading-relaxed text-slate-300 sm:text-sm">
+              <p className="mac-text-secondary mt-2 text-xs leading-relaxed sm:text-sm">
                 {item.summary}
               </p>
 
@@ -88,17 +86,17 @@ export function FeaturesAiAppView({ content }: FeaturesAiAppViewProps) {
                 {item.highlights.map((hl) => (
                   <li
                     key={hl}
-                    className="flex items-start gap-2 text-xs leading-relaxed text-slate-200"
+                    className="mac-text-secondary flex items-start gap-2 text-xs leading-relaxed"
                   >
-                    <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal-300" />
+                    <CheckCircle2 className="mac-accent-teal mt-0.5 h-3.5 w-3.5 shrink-0" />
                     <span>{hl}</span>
                   </li>
                 ))}
               </ul>
             </div>
 
-            <div className="mt-4 border-t border-white/10 pt-3">
-              <span className="inline-block rounded-lg bg-slate-900/90 px-2.5 py-1 font-mono text-[11px] font-semibold text-indigo-200">
+            <div className="mac-divider mt-4 border-t pt-3">
+              <span className="mac-pill-indigo inline-block rounded-lg px-2.5 py-1 font-mono text-[11px] font-semibold">
                 {item.metricTag}
               </span>
             </div>
@@ -112,14 +110,14 @@ export function FeaturesAiAppView({ content }: FeaturesAiAppViewProps) {
 function renderCategoryIcon(id: string) {
   switch (id) {
     case 'gaze-yawn-ai':
-      return <ScanEye className="h-3.5 w-3.5 text-teal-300" />;
+      return <ScanEye className="h-3.5 w-3.5 shrink-0" />;
     case 'live-snapshot-e2ee':
-      return <MonitorSmartphone className="h-3.5 w-3.5 text-cyan-300" />;
+      return <MonitorSmartphone className="h-3.5 w-3.5 shrink-0" />;
     case 'chatbot-shield':
-      return <ShieldAlert className="h-3.5 w-3.5 text-indigo-300" />;
+      return <ShieldAlert className="h-3.5 w-3.5 shrink-0" />;
     case 'service-pin':
-      return <Lock className="h-3.5 w-3.5 text-amber-300" />;
+      return <Lock className="h-3.5 w-3.5 shrink-0" />;
     default:
-      return <BarChart3 className="h-3.5 w-3.5 text-emerald-300" />;
+      return <BarChart3 className="h-3.5 w-3.5 shrink-0" />;
   }
 }

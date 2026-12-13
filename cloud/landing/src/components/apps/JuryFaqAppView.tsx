@@ -14,21 +14,21 @@ export function JuryFaqAppView({ content }: JuryFaqAppViewProps) {
   return (
     <div className="space-y-5">
       {/* Header */}
-      <div className="rounded-2xl border border-white/12 bg-slate-950/50 p-5">
-        <p className="inline-flex items-center gap-1.5 font-mono text-xs font-bold tracking-widest text-amber-300">
-          <BookOpenCheck className="h-4 w-4" />
+      <div className="mac-card rounded-3xl p-5 sm:p-6">
+        <span className="mac-pill-amber inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-mono text-[11px] font-bold tracking-wider">
+          <BookOpenCheck className="h-3.5 w-3.5 shrink-0" />
           <span>{content.headerKicker}</span>
-        </p>
-        <h1 className="mt-2 text-balance text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+        </span>
+        <h1 className="mac-text-primary mt-3 text-balance text-2xl font-extrabold tracking-tight sm:text-3xl">
           {content.headerTitle}
         </h1>
       </div>
 
       {/* macOS Notes Two-Pane Layout */}
-      <div className="grid grid-cols-1 overflow-hidden rounded-2xl border border-white/14 bg-slate-950/65 lg:grid-cols-[290px_minmax(0,1fr)]">
+      <div className="mac-card grid grid-cols-1 overflow-hidden rounded-3xl lg:grid-cols-[296px_minmax(0,1fr)]">
         {/* Left Notes List Pane */}
-        <div className="border-b border-white/10 bg-slate-950/75 p-3 lg:border-b-0 lg:border-r">
-          <p className="px-2 pb-2 font-mono text-[10px] font-bold tracking-widest text-slate-400">
+        <div className="mac-card-soft mac-divider border-b p-3 lg:border-b-0 lg:border-r">
+          <p className="mac-text-muted px-2 pb-2 font-mono text-[10px] font-bold tracking-widest uppercase">
             {content.notesListLabel}
           </p>
           <div className="space-y-1.5">
@@ -40,19 +40,19 @@ export function JuryFaqAppView({ content }: JuryFaqAppViewProps) {
                   type="button"
                   onClick={() => setSelectedId(note.id)}
                   aria-pressed={selected}
-                  className={`w-full rounded-xl p-3 text-left transition ${
+                  className={`w-full rounded-2xl p-3 text-left transition ${
                     selected
-                      ? 'bg-amber-400/20 text-white ring-1 ring-amber-300/45'
-                      : 'text-slate-300 hover:bg-white/8 hover:text-white'
+                      ? 'bg-amber-500/18 ring-1 ring-amber-500/45'
+                      : 'hover:bg-slate-500/10'
                   }`}
                 >
-                  <span className="font-mono text-[10px] font-bold text-amber-300">
+                  <span className="mac-accent-amber font-mono text-[10px] font-bold">
                     {note.category}
                   </span>
-                  <p className="mt-1 line-clamp-2 text-xs font-bold leading-snug text-white">
+                  <p className="mac-text-primary mt-1 line-clamp-2 text-xs font-bold leading-snug">
                     {note.question}
                   </p>
-                  <p className="mt-1 line-clamp-1 text-[11px] text-slate-400">{note.summary}</p>
+                  <p className="mac-text-muted mt-1 line-clamp-1 text-[11px]">{note.summary}</p>
                 </button>
               );
             })}
@@ -62,25 +62,23 @@ export function JuryFaqAppView({ content }: JuryFaqAppViewProps) {
         {/* Right Active Note Document Pane */}
         {activeNote ? (
           <article className="p-5 sm:p-7">
-            <div className="flex items-center gap-2">
-              <FileText className="h-4 w-4 text-amber-300" />
-              <span className="font-mono text-xs font-bold text-amber-300">
-                {activeNote.category}
-              </span>
-            </div>
+            <span className="mac-pill-amber inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-mono text-[11px] font-bold">
+              <FileText className="h-3.5 w-3.5 shrink-0" />
+              <span>{activeNote.category}</span>
+            </span>
 
-            <h2 className="mt-2.5 text-lg font-extrabold leading-snug text-white sm:text-xl">
+            <h2 className="mac-text-primary mt-3 text-lg font-extrabold leading-snug sm:text-xl">
               {activeNote.question}
             </h2>
 
-            <div className="mt-4 rounded-xl border border-amber-300/30 bg-amber-400/10 p-3.5">
-              <p className="inline-flex items-start gap-2 text-xs font-semibold text-amber-100 sm:text-sm">
-                <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+            <div className="mt-4 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4">
+              <p className="mac-text-primary inline-flex items-start gap-2 text-xs font-semibold sm:text-sm">
+                <Sparkles className="mac-accent-amber mt-0.5 h-4 w-4 shrink-0" />
                 <span>{activeNote.summary}</span>
               </p>
             </div>
 
-            <p className="mt-4 text-sm leading-relaxed text-slate-200 sm:text-base">
+            <p className="mac-text-secondary mt-4 text-sm leading-relaxed sm:text-base">
               {activeNote.detailedAnswer}
             </p>
           </article>

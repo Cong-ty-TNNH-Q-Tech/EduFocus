@@ -337,4 +337,27 @@ describe('EduFocus Authentic MacBook Pro / macOS Sequoia Desktop Experience', ()
       window.matchMedia = originalMatchMedia;
     }
   });
+
+  it('eliminates desktop widget overlap when a window opens and supports 1-click Sequoia Bento Hub launchers & modals', () => {
+    const { container } = render(<App initialLocale="vi" />);
+
+    // Desktop Home shows Sequoia Bento Hub & Desktop Icons when no window is open
+    expect(screen.getByLabelText('macOS Desktop Icons')).toBeInTheDocument();
+    const heroLaunchBtn = screen.getByRole('button', { name: /Mở Tổng quan & Mô phỏng/i });
+    expect(heroLaunchBtn).toBeInTheDocument();
+
+    // Clicking 1-click CTA opens Overview window and hides background Desktop Icons/Widgets cleanly
+    fireEvent.click(heroLaunchBtn);
+    expect(screen.getByRole('group', { name: /Window controls/i })).toBeInTheDocument();
+    expect(screen.queryByLabelText('macOS Desktop Icons')).not.toBeInTheDocument();
+    expect(container.querySelectorAll('h1').length).toBe(1);
+
+    // Open Launchpad from window toolbar and switch to Jury Q&A
+    fireEvent.click(within(screen.getByLabelText(/EduFocus Studio/i)).getByRole('button', { name: /Launchpad/i }));
+    const launchpad = screen.getByRole('dialog', { name: 'Launchpad' });
+    fireEvent.click(within(launchpad).getByRole('button', { name: /Hỏi đáp HĐ/i }));
+    expect(screen.queryByRole('dialog', { name: 'Launchpad' })).not.toBeInTheDocument();
+    expect(container.querySelectorAll('h1').length).toBe(1);
+    expect(container.querySelectorAll('[style]').length).toBe(0);
+  });
 });

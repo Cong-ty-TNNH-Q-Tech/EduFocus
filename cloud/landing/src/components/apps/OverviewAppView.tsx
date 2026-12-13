@@ -44,26 +44,26 @@ export function OverviewAppView({ locale, content, onOpenApp }: OverviewAppViewP
   return (
     <div className="space-y-6">
       {/* Hero Banner inside EduFocus Studio Window */}
-      <div className="rounded-2xl border border-white/12 bg-gradient-to-br from-indigo-950/75 via-slate-900/80 to-teal-950/60 p-5 sm:p-6">
+      <div className="mac-hero-card rounded-3xl p-5 sm:p-6">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-cyan-400/35 bg-cyan-500/15 px-3 py-1 font-mono text-[11px] font-bold tracking-wide text-cyan-200">
-            <Sparkles className="h-3.5 w-3.5 shrink-0 text-cyan-300" />
+          <span className="mac-pill-cyan inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1 font-mono text-[11px] font-bold tracking-wide">
+            <Sparkles className="h-3.5 w-3.5 shrink-0" />
             <span>{content.competitionPill}</span>
           </span>
-          <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-emerald-400/30 bg-emerald-500/15 px-2.5 py-1 font-mono text-[11px] font-medium text-emerald-200">
-            <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
+          <span className="mac-pill-emerald inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 font-mono text-[11px] font-semibold">
+            <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
             <span>Local-first · SQLCipher · WSS · E2EE</span>
           </span>
         </div>
 
-        <h1 className="mt-3.5 text-2xl font-extrabold tracking-tight text-white sm:text-3xl lg:text-[2.2rem] lg:leading-[1.2]">
+        <h1 className="mac-text-primary mt-3.5 text-2xl font-extrabold tracking-tight sm:text-3xl lg:text-[2.15rem] lg:leading-[1.2]">
           <span className="block max-w-4xl text-balance">{content.headline}</span>
-          <span className="macos-hero-accent mt-1.5 block max-w-4xl bg-gradient-to-r from-cyan-300 via-indigo-300 to-teal-200 bg-clip-text text-lg font-bold text-transparent sm:text-xl">
+          <span className="macos-hero-accent mt-1.5 block max-w-4xl bg-clip-text text-lg font-bold text-transparent sm:text-xl">
             {content.headlineAccent}
           </span>
         </h1>
 
-        <p className="mt-3 max-w-4xl text-sm leading-relaxed text-slate-200 sm:text-base">
+        <p className="mac-text-secondary mt-3 max-w-4xl text-sm leading-relaxed sm:text-base">
           {content.lead}
         </p>
 
@@ -72,7 +72,7 @@ export function OverviewAppView({ locale, content, onOpenApp }: OverviewAppViewP
           <button
             type="button"
             onClick={() => onOpenApp('authors')}
-            className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl bg-gradient-to-r from-indigo-500 to-blue-600 px-4 py-2.5 text-xs font-bold text-white shadow-lg shadow-indigo-950/50 transition hover:brightness-110 sm:text-sm"
+            className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-2.5 text-xs font-bold text-white shadow-md transition hover:brightness-110 sm:text-sm"
           >
             <Users className="h-4 w-4 shrink-0" />
             <span>{content.openAuthorsBtn}</span>
@@ -80,29 +80,29 @@ export function OverviewAppView({ locale, content, onOpenApp }: OverviewAppViewP
           <button
             type="button"
             onClick={() => onOpenApp('features')}
-            className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border border-cyan-400/40 bg-cyan-500/15 px-4 py-2.5 text-xs font-semibold text-cyan-100 transition hover:bg-cyan-500/25 sm:text-sm"
+            className="mac-chip inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-4 py-2.5 text-xs font-semibold sm:text-sm"
           >
-            <ScanEye className="h-4 w-4 shrink-0 text-cyan-300" />
+            <ScanEye className="mac-accent-teal h-4 w-4 shrink-0" />
             <span>{content.openFeaturesBtn}</span>
           </button>
           <button
             type="button"
             onClick={() => onOpenApp('architecture')}
-            className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border border-white/16 bg-white/8 px-4 py-2.5 text-xs font-semibold text-slate-100 transition hover:bg-white/15 sm:text-sm"
+            className="mac-chip inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-4 py-2.5 text-xs font-semibold sm:text-sm"
           >
-            <Layers className="h-4 w-4 shrink-0 text-violet-300" />
+            <Layers className="mac-accent-violet h-4 w-4 shrink-0" />
             <span>{content.openArchitectureBtn}</span>
           </button>
         </div>
       </div>
 
       {/* Interactive 3-Mode Live Product Simulator */}
-      <div className="rounded-2xl border border-white/14 bg-slate-950/55 p-4 sm:p-5">
+      <div className="mac-card rounded-3xl p-4 sm:p-5">
         {/* Segmented macOS Control Bar */}
         <div
           role="tablist"
           aria-label={locale === 'vi' ? 'Chế độ mô phỏng sản phẩm' : 'Product simulator mode'}
-          className="grid grid-cols-1 gap-2 rounded-xl border border-white/10 bg-slate-900/80 p-1.5 sm:grid-cols-3"
+          className="mac-segmented grid grid-cols-1 gap-1.5 rounded-2xl p-1.5 sm:grid-cols-3"
         >
           {content.simulatorTabs.map((tab) => {
             const selected = activeTab === tab.id;
@@ -113,14 +113,12 @@ export function OverviewAppView({ locale, content, onOpenApp }: OverviewAppViewP
                 role="tab"
                 aria-selected={selected}
                 onClick={() => setActiveTab(tab.id)}
-                className={`flex items-center justify-between rounded-lg px-3 py-2 text-left transition ${
-                  selected
-                    ? 'bg-indigo-500/35 text-white ring-1 ring-indigo-400/50'
-                    : 'text-slate-300 hover:bg-white/8 hover:text-white'
+                className={`flex items-center justify-between gap-2 rounded-xl px-3.5 py-2 text-left ${
+                  selected ? 'mac-segmented-item-active' : 'mac-segmented-item'
                 }`}
               >
                 <span className="text-xs font-bold sm:text-sm">{tab.label}</span>
-                <span className="rounded bg-slate-950/70 px-1.5 py-0.5 font-mono text-[10px] text-cyan-300">
+                <span className="mac-pill-cyan shrink-0 rounded-md px-1.5 py-0.5 font-mono text-[10px] font-bold">
                   {tab.tag}
                 </span>
               </button>
@@ -131,35 +129,35 @@ export function OverviewAppView({ locale, content, onOpenApp }: OverviewAppViewP
         {/* Tab 1: Student Workspace Simulator */}
         {activeTab === 'student' ? (
           <div className="mt-4 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-400/25 bg-emerald-500/10 px-3.5 py-2.5">
+            <div className="mac-teal-card flex flex-wrap items-center justify-between gap-2 rounded-2xl px-4 py-2.5">
               <div className="flex items-center gap-2">
-                <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
-                <span className="font-mono text-xs font-bold text-emerald-200">
+                <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 shadow-[0_0_8px_#10b981]" />
+                <span className="mac-accent-emerald font-mono text-xs font-bold">
                   {content.studentSim.status}
                 </span>
               </div>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-cyan-400/30 bg-cyan-500/15 px-2.5 py-0.5 text-[11px] font-medium text-cyan-200">
-                <Camera className="h-3.5 w-3.5" />
+              <span className="mac-pill-cyan inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold">
+                <Camera className="h-3.5 w-3.5 shrink-0" />
                 <span>{content.studentSim.classTag}</span>
               </span>
             </div>
 
-            <p className="text-xs leading-relaxed text-slate-300 sm:text-sm">
+            <p className="mac-text-secondary text-xs leading-relaxed sm:text-sm">
               {content.studentSim.notice}
             </p>
 
-            <div className="grid grid-cols-1 items-center gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
+            <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
               {/* Live Session Timer + Radial SVG Iris Gaze Gauge */}
-              <div className="flex items-center justify-between gap-4 rounded-2xl border border-white/10 bg-slate-900/75 p-4">
+              <div className="mac-card-soft flex items-center justify-between gap-4 rounded-2xl p-4">
                 <div>
-                  <p className="inline-flex items-center gap-1.5 font-mono text-[10px] font-bold tracking-wider text-slate-400">
-                    <Clock className="h-3.5 w-3.5 text-indigo-300" />
+                  <p className="mac-text-muted inline-flex items-center gap-1.5 font-mono text-[10px] font-bold tracking-wider uppercase">
+                    <Clock className="mac-accent-indigo h-3.5 w-3.5 shrink-0" />
                     <span>{content.studentSim.timerCaption}</span>
                   </p>
-                  <p className="mt-1.5 font-mono text-3xl font-extrabold tracking-tight text-white sm:text-4xl">
+                  <p className="mac-text-primary mt-1.5 font-mono text-3xl font-extrabold tracking-tight sm:text-4xl">
                     {hours}:{mins}:{secs}
                   </p>
-                  <p className="mt-1 font-mono text-[11px] text-emerald-300">
+                  <p className="mac-accent-emerald mt-1 font-mono text-[11px] font-semibold">
                     ONNX 478-pt Iris + MAR · RAM-only
                   </p>
                 </div>
@@ -181,7 +179,7 @@ export function OverviewAppView({ locale, content, onOpenApp }: OverviewAppViewP
                       cy="44"
                       r="36"
                       fill="none"
-                      stroke="#2dd4bf"
+                      stroke="#14b8a6"
                       strokeWidth="7"
                       strokeLinecap="round"
                       strokeDasharray="226"
@@ -189,8 +187,10 @@ export function OverviewAppView({ locale, content, onOpenApp }: OverviewAppViewP
                     />
                   </svg>
                   <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                    <Eye className="h-4 w-4 text-teal-300" />
-                    <span className="font-mono text-xs font-extrabold text-white">86.4%</span>
+                    <Eye className="mac-accent-teal h-4 w-4" />
+                    <span className="mac-text-primary font-mono text-xs font-extrabold">
+                      86.4%
+                    </span>
                   </div>
                 </div>
               </div>
@@ -200,11 +200,15 @@ export function OverviewAppView({ locale, content, onOpenApp }: OverviewAppViewP
                 {content.studentSim.metrics.map((m) => (
                   <div
                     key={m.label}
-                    className="rounded-xl border border-white/10 bg-slate-900/70 p-3.5"
+                    className="mac-card-soft flex flex-col justify-between rounded-2xl p-3.5"
                   >
-                    <p className="text-[11px] font-medium text-slate-300">{m.label}</p>
-                    <p className="mt-1.5 font-mono text-xl font-extrabold text-white">{m.value}</p>
-                    <p className="mt-1 text-[11px] leading-snug text-cyan-300">{m.sub}</p>
+                    <p className="mac-text-muted text-[11px] font-semibold">{m.label}</p>
+                    <p className="mac-text-primary mt-1.5 font-mono text-xl font-extrabold">
+                      {m.value}
+                    </p>
+                    <p className="mac-accent-teal mt-1 text-[11px] font-medium leading-snug">
+                      {m.sub}
+                    </p>
                   </div>
                 ))}
               </div>
@@ -217,32 +221,32 @@ export function OverviewAppView({ locale, content, onOpenApp }: OverviewAppViewP
           <div className="mt-4 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-bold text-white sm:text-base">
+                <h2 className="mac-text-primary text-sm font-bold sm:text-base">
                   {content.parentSim.chartTitle}
                 </h2>
-                <p className="mt-0.5 text-xs text-slate-300">{content.parentSim.chartNote}</p>
+                <p className="mac-text-secondary mt-0.5 text-xs">{content.parentSim.chartNote}</p>
               </div>
-              <span className="inline-flex items-center gap-1 rounded-full border border-indigo-400/30 bg-indigo-500/15 px-2.5 py-1 font-mono text-[11px] text-indigo-200">
-                <Activity className="h-3.5 w-3.5" />
+              <span className="mac-pill-indigo inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-mono text-[11px] font-bold">
+                <Activity className="h-3.5 w-3.5 shrink-0" />
                 <span>SQLCipher AES-256</span>
               </span>
             </div>
 
             {/* 7-Day Bar Chart using static Tailwind v4 height tokens */}
-            <div className="grid grid-cols-7 items-end gap-2 rounded-xl border border-white/10 bg-slate-900/75 px-3 pb-3 pt-6 sm:gap-3 sm:px-5">
+            <div className="mac-card-soft grid grid-cols-7 items-end gap-2 rounded-2xl px-3 pb-3.5 pt-6 sm:gap-3 sm:px-5">
               {content.parentSim.days.map((d) => (
                 <div key={d.day} className="flex flex-col items-center gap-1.5">
-                  <span className="font-mono text-[10px] font-semibold text-slate-300">
+                  <span className="mac-text-muted font-mono text-[10px] font-semibold">
                     {d.mins}
                   </span>
                   <div
                     className={`w-full max-w-10 rounded-t-lg transition ${d.heightClass} ${
                       d.peak
-                        ? 'bg-gradient-to-t from-indigo-500 to-cyan-300 shadow-[0_0_16px_rgba(45,212,191,0.35)]'
-                        : 'bg-gradient-to-t from-indigo-600/60 to-indigo-400/80'
+                        ? 'bg-gradient-to-t from-blue-600 to-teal-400 shadow-md'
+                        : 'bg-gradient-to-t from-indigo-500/75 to-blue-400/85'
                     }`}
                   />
-                  <span className="font-mono text-[11px] font-bold text-slate-200">{d.day}</span>
+                  <span className="mac-text-primary font-mono text-[11px] font-bold">{d.day}</span>
                 </div>
               ))}
             </div>
@@ -250,23 +254,18 @@ export function OverviewAppView({ locale, content, onOpenApp }: OverviewAppViewP
             {/* Session Logs with Camera Coverage Context */}
             <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
               {content.parentSim.logs.map((log) => (
-                <div
-                  key={log.title}
-                  className="rounded-xl border border-white/10 bg-slate-900/70 p-3.5"
-                >
+                <div key={log.title} className="mac-card-soft rounded-2xl p-3.5">
                   <div className="flex items-start justify-between gap-2">
-                    <p className="text-xs font-bold text-white">{log.title}</p>
+                    <p className="mac-text-primary text-xs font-bold">{log.title}</p>
                     <span
-                      className={`shrink-0 rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold ${
-                        log.tone === 'emerald'
-                          ? 'border border-emerald-400/30 bg-emerald-500/15 text-emerald-200'
-                          : 'border border-amber-400/30 bg-amber-500/15 text-amber-200'
+                      className={`shrink-0 rounded-full px-2 py-0.5 font-mono text-[10px] font-bold ${
+                        log.tone === 'emerald' ? 'mac-pill-emerald' : 'mac-pill-amber'
                       }`}
                     >
                       {log.pill}
                     </span>
                   </div>
-                  <p className="mt-1.5 text-xs leading-relaxed text-slate-300">{log.detail}</p>
+                  <p className="mac-text-secondary mt-1.5 text-xs leading-relaxed">{log.detail}</p>
                 </div>
               ))}
             </div>
@@ -276,15 +275,17 @@ export function OverviewAppView({ locale, content, onOpenApp }: OverviewAppViewP
         {/* Tab 3: Android Parent Companion App Simulator (WSS + E2EE Live Snapshot) */}
         {activeTab === 'mobile' ? (
           <div className="mt-4 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-400/25 bg-indigo-500/10 px-3.5 py-2.5">
-              <div className="flex items-center gap-2">
-                <Smartphone className="h-4 w-4 text-cyan-300" />
+            <div className="mac-indigo-card flex flex-wrap items-center justify-between gap-2 rounded-2xl px-4 py-3">
+              <div className="flex items-center gap-2.5">
+                <Smartphone className="mac-accent-blue h-4 w-4 shrink-0" />
                 <div>
-                  <p className="text-xs font-bold text-white">{content.mobileSim.deviceTitle}</p>
-                  <p className="text-[11px] text-slate-300">{content.mobileSim.deviceSub}</p>
+                  <p className="mac-text-primary text-xs font-bold">
+                    {content.mobileSim.deviceTitle}
+                  </p>
+                  <p className="mac-text-secondary text-[11px]">{content.mobileSim.deviceSub}</p>
                 </div>
               </div>
-              <span className="rounded-full border border-cyan-400/30 bg-cyan-500/15 px-2.5 py-0.5 font-mono text-[10px] font-semibold text-cyan-200">
+              <span className="mac-pill-cyan rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold">
                 {content.mobileSim.badge}
               </span>
             </div>
@@ -293,37 +294,37 @@ export function OverviewAppView({ locale, content, onOpenApp }: OverviewAppViewP
               <button
                 type="button"
                 onClick={() => setSnapshotUnlocked((v) => !v)}
-                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-teal-500 to-cyan-600 px-3.5 py-2 text-xs font-bold text-white shadow transition hover:brightness-110"
+                className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-teal-600 to-cyan-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm transition hover:brightness-110"
               >
-                <MonitorSmartphone className="h-4 w-4" />
+                <MonitorSmartphone className="h-4 w-4 shrink-0" />
                 <span>{content.mobileSim.snapshotAction}</span>
               </button>
               <button
                 type="button"
                 onClick={() => onOpenApp('privacy')}
-                className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/8 px-3.5 py-2 text-xs font-semibold text-slate-100 transition hover:bg-white/15"
+                className="mac-chip inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold"
               >
-                <Fingerprint className="h-4 w-4 text-indigo-300" />
+                <Fingerprint className="mac-accent-indigo h-4 w-4 shrink-0" />
                 <span>{content.mobileSim.toggleAction}</span>
               </button>
             </div>
 
             {snapshotUnlocked ? (
-              <div className="rounded-xl border border-teal-400/35 bg-teal-950/45 p-3.5">
+              <div className="mac-teal-card rounded-2xl p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 font-mono text-xs font-bold text-teal-200">
-                    <CheckCircle2 className="h-4 w-4 text-teal-300" />
+                  <span className="mac-accent-teal inline-flex items-center gap-1.5 font-mono text-xs font-bold">
+                    <CheckCircle2 className="h-4 w-4 shrink-0" />
                     <span>
                       {locale === 'vi'
                         ? 'Mô phỏng Xem nhanh E2EE (X25519 + AES-256-GCM · FLAG_SECURE · Tự xóa 120s)'
                         : 'Simulated E2EE Live Check (X25519 + AES-256-GCM · FLAG_SECURE · 120s Purge)'}
                     </span>
                   </span>
-                  <span className="rounded bg-slate-950/80 px-2 py-0.5 font-mono text-[10px] text-amber-300">
+                  <span className="mac-pill-amber rounded-md px-2 py-0.5 font-mono text-[10px] font-bold">
                     Burn-on-Read HTTP 200 → Deleted
                   </span>
                 </div>
-                <p className="mt-1.5 text-xs text-slate-200">
+                <p className="mac-text-secondary mt-1.5 text-xs leading-relaxed">
                   {locale === 'vi'
                     ? 'Màn hình hiện tại: Visual Studio Code + Google Meet · Webcam: Học sinh đang ngồi học bình thường (Ánh mắt hướng tâm màn hình) · Đã hiện Toast minh bạch trên máy tính con.'
                     : 'Active Screen: Visual Studio Code + Google Meet · Webcam: Student seated attentively at desk (Centered gaze) · Transparent toast displayed on student PC.'}
@@ -335,14 +336,14 @@ export function OverviewAppView({ locale, content, onOpenApp }: OverviewAppViewP
               {content.mobileSim.feed.map((item) => (
                 <div
                   key={`${item.time}-${item.text}`}
-                  className="flex items-start gap-3 rounded-xl border border-white/10 bg-slate-900/70 p-3"
+                  className="mac-card-soft flex items-start gap-3 rounded-2xl p-3"
                 >
-                  <span className="rounded-md bg-indigo-500/20 px-2 py-0.5 font-mono text-[11px] font-bold text-indigo-200">
+                  <span className="mac-pill-indigo shrink-0 rounded-md px-2 py-0.5 font-mono text-[11px] font-bold">
                     {item.time}
                   </span>
                   <div className="min-w-0 flex-1">
-                    <p className="text-xs font-semibold text-white">{item.text}</p>
-                    <p className="mt-0.5 text-[11px] text-slate-300">{item.sub}</p>
+                    <p className="mac-text-primary text-xs font-semibold">{item.text}</p>
+                    <p className="mac-text-secondary mt-0.5 text-[11px]">{item.sub}</p>
                   </div>
                 </div>
               ))}
@@ -351,9 +352,9 @@ export function OverviewAppView({ locale, content, onOpenApp }: OverviewAppViewP
         ) : null}
 
         {/* Candid Synthetic Telemetry Disclosure */}
-        <div className="mt-4 flex items-start gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-[11px] text-slate-300">
-          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-cyan-300" />
-          <p>{content.syntheticNote}</p>
+        <div className="mac-card-soft mt-4 flex items-start gap-2 rounded-xl px-3.5 py-2.5 text-[11px]">
+          <Info className="mac-accent-blue mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <p className="mac-text-secondary">{content.syntheticNote}</p>
         </div>
       </div>
     </div>

@@ -32,12 +32,12 @@ export function MacFinderView({
     <div className="flex h-full flex-col justify-between space-y-4">
       <div>
         {/* Finder Path & View Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-slate-950/60 px-3.5 py-2.5">
-          <div className="flex items-center gap-2 text-xs text-slate-300">
-            <HardDrive className="h-4 w-4 text-cyan-300" />
-            <span className="font-semibold text-white">Macintosh HD</span>
+        <div className="mac-card flex flex-wrap items-center justify-between gap-2 rounded-2xl px-4 py-2.5">
+          <div className="mac-text-secondary flex items-center gap-2 text-xs">
+            <HardDrive className="mac-accent-blue h-4 w-4 shrink-0" />
+            <span className="mac-text-primary font-semibold">Macintosh HD</span>
             <span>▸</span>
-            <h1 className="text-xs font-bold text-cyan-200 sm:text-sm">
+            <h1 className="mac-accent-blue text-xs font-bold sm:text-sm">
               {folder === 'applications'
                 ? isVi
                   ? 'Ứng dụng Đề tài (Applications)'
@@ -52,35 +52,35 @@ export function MacFinderView({
             <button
               type="button"
               onClick={() => setFolder('applications')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+              className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition ${
                 folder === 'applications'
-                  ? 'bg-blue-500 text-white'
-                  : 'bg-white/8 text-slate-300 hover:bg-white/15'
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'mac-chip'
               }`}
             >
-              <Folder className="h-3.5 w-3.5" />
+              <Folder className="h-3.5 w-3.5 shrink-0" />
               <span>{isVi ? 'Ứng dụng (7)' : 'Applications (7)'}</span>
             </button>
             <button
               type="button"
               onClick={() => setFolder('authors')}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+              className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition ${
                 folder === 'authors'
-                  ? 'bg-blue-500 text-white'
-                  : 'bg-white/8 text-slate-300 hover:bg-white/15'
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'mac-chip'
               }`}
             >
-              <Users className="h-3.5 w-3.5" />
+              <Users className="h-3.5 w-3.5 shrink-0" />
               <span>{isVi ? 'Tác giả (2)' : 'Authors (2)'}</span>
             </button>
 
-            <div className="ml-1 inline-flex rounded-lg border border-white/12 bg-slate-900 p-0.5">
+            <div className="mac-segmented ml-1 inline-flex rounded-xl p-0.5">
               <button
                 type="button"
                 onClick={() => setViewMode('grid')}
                 aria-label="Grid view"
-                className={`rounded p-1 ${
-                  viewMode === 'grid' ? 'bg-white/20 text-white' : 'text-slate-400'
+                className={`rounded-lg p-1.5 ${
+                  viewMode === 'grid' ? 'mac-segmented-item-active' : 'mac-segmented-item'
                 }`}
               >
                 <LayoutGrid className="h-3.5 w-3.5" />
@@ -89,8 +89,8 @@ export function MacFinderView({
                 type="button"
                 onClick={() => setViewMode('list')}
                 aria-label="List view"
-                className={`rounded p-1 ${
-                  viewMode === 'list' ? 'bg-white/20 text-white' : 'text-slate-400'
+                className={`rounded-lg p-1.5 ${
+                  viewMode === 'list' ? 'mac-segmented-item-active' : 'mac-segmented-item'
                 }`}
               >
                 <List className="h-3.5 w-3.5" />
@@ -108,7 +108,7 @@ export function MacFinderView({
                   key={app.id}
                   type="button"
                   onClick={() => onOpenApp(app.id)}
-                  className="group flex flex-col items-center rounded-2xl border border-white/10 bg-slate-950/45 p-4 text-center transition hover:-translate-y-1 hover:border-blue-400/45 hover:bg-blue-500/15"
+                  className="mac-card group flex flex-col items-center rounded-2xl p-4 text-center transition hover:-translate-y-1 hover:border-blue-500/40"
                 >
                   <MacAppIcon
                     appId={app.id}
@@ -116,31 +116,33 @@ export function MacFinderView({
                     size="lg"
                     badge={app.badge}
                   />
-                  <span className="mt-2.5 text-xs font-bold text-white group-hover:text-cyan-200 sm:text-sm">
+                  <span className="mac-text-primary mt-2.5 text-xs font-bold group-hover:text-blue-600 sm:text-sm">
                     {app.shortName}.app
                   </span>
-                  <span className="mt-1 line-clamp-2 text-[11px] text-slate-300">
+                  <span className="mac-text-secondary mt-1 line-clamp-2 text-[11px]">
                     {app.subtitle}
                   </span>
                 </button>
               ))}
             </div>
           ) : (
-            <div className="mt-4 overflow-hidden rounded-xl border border-white/10 bg-slate-950/50">
-              <div className="divide-y divide-white/8">
+            <div className="mac-card mt-4 overflow-hidden rounded-2xl">
+              <div>
                 {apps.map((app) => (
                   <button
                     key={app.id}
                     type="button"
                     onClick={() => onOpenApp(app.id)}
-                    className="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition hover:bg-blue-500/25"
+                    className="mac-divider flex w-full items-center justify-between gap-3 border-b px-4 py-2.5 text-left transition last:border-b-0 hover:bg-blue-600/10"
                   >
                     <span className="flex items-center gap-3">
                       <MacAppIcon appId={app.id} gradientClass={app.gradientClass} size="xs" />
-                      <span className="text-xs font-bold text-white">{app.shortName}.app</span>
+                      <span className="mac-text-primary text-xs font-bold">
+                        {app.shortName}.app
+                      </span>
                     </span>
-                    <span className="truncate text-xs text-slate-300">{app.subtitle}</span>
-                    <span className="font-mono text-[11px] text-cyan-300">
+                    <span className="mac-text-secondary truncate text-xs">{app.subtitle}</span>
+                    <span className="mac-accent-blue font-mono text-[11px] font-semibold">
                       {isVi ? 'Ứng dụng macOS' : 'Application'}
                     </span>
                   </button>
@@ -155,19 +157,19 @@ export function MacFinderView({
                 key={member.id}
                 type="button"
                 onClick={() => onOpenApp('authors')}
-                className="flex items-start gap-3.5 rounded-2xl border border-white/12 bg-slate-950/55 p-4 text-left transition hover:border-cyan-400/45 hover:bg-white/10"
+                className="mac-card flex items-start gap-3.5 rounded-2xl p-4 text-left transition hover:-translate-y-0.5 hover:border-blue-500/40"
               >
                 <span className="macos-squircle flex h-12 w-12 shrink-0 items-center justify-center bg-gradient-to-br from-indigo-500 to-teal-500 text-sm font-extrabold text-white">
                   {member.initials}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-extrabold text-white">
+                  <span className="mac-text-primary block text-sm font-extrabold">
                     {member.fullName}.vcf
                   </span>
-                  <span className="mt-0.5 block font-mono text-xs text-cyan-300">
+                  <span className="mac-accent-teal mt-0.5 block font-mono text-xs font-semibold">
                     {member.classLabel}: {member.className} · {member.birthDate}
                   </span>
-                  <span className="mt-1 block text-xs text-slate-300">{member.roleTitle}</span>
+                  <span className="mac-text-secondary mt-1 block text-xs">{member.roleTitle}</span>
                 </span>
               </button>
             ))}
@@ -176,7 +178,7 @@ export function MacFinderView({
       </div>
 
       {/* macOS Finder Status Footer Bar */}
-      <div className="flex items-center justify-between rounded-xl border border-white/10 bg-slate-950/60 px-3.5 py-2 text-[11px] text-slate-300">
+      <div className="mac-card-soft mac-text-secondary flex flex-wrap items-center justify-between gap-2 rounded-2xl px-4 py-2.5 text-[11px]">
         <span>
           {folder === 'applications'
             ? isVi
@@ -186,8 +188,8 @@ export function MacFinderView({
               ? '2 học sinh đồng tác giả đề tài'
               : '2 student co-authors'}
         </span>
-        <span className="inline-flex items-center gap-1 font-mono text-emerald-300">
-          <ShieldCheck className="h-3.5 w-3.5" />
+        <span className="mac-accent-emerald inline-flex items-center gap-1 font-mono font-semibold">
+          <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
           <span>Macintosh HD · Local-first SQLCipher</span>
         </span>
       </div>
