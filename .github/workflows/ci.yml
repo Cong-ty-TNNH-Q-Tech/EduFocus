@@ -32,6 +32,27 @@ jobs:
             **/*.csproj
             .config/dotnet-tools.json
 
+      - name: Resolve CI build version
+        id: ci_version
+        shell: pwsh
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          $tags = @(git ls-remote --tags --refs --sort=-v:refname origin "v[0-9]*")
+          if ($LASTEXITCODE -ne 0) {
+              throw "Failed to list release tags from origin (exit $LASTEXITCODE)."
+          }
+          $tag = $tags | Select-Object -First 1
+          if ([string]::IsNullOrWhiteSpace($tag) -or
+              $tag -notmatch "refs/tags/v?([0-9]+\.[0-9]+\.[0-9]+)") {
+              throw "Could not derive a base SemVer from release tags."
+          }
+          $numeric = $Matches[1]
+          $version = "$numeric-ci.$($env:RUN_NUMBER)"
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "numeric=$numeric" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "CI build version: $version (base $numeric)"
+
       - name: Restore local tools
         run: dotnet tool restore
 
@@ -168,25 +189,30 @@ jobs:
               throw ("Coverage {0:N2}% is below the minimum CI threshold (55%)." -f $rate)
           }
 
-      - name: Publish WPF app with prerelease SemVer (framework-dependent)
+      - name: Publish WPF app with CI prerelease SemVer (framework-dependent)
         run: >
           dotnet publish src/EduFocus.WPF/EduFocus.WPF.csproj
           --configuration Release
-          -p:Version=2.7.0-rc.1
+          -p:Version=${{ steps.ci_version.outputs.version }}
           -p:IncludeSourceRevisionInInformationalVersion=false
           --output "${{ github.workspace }}/artifacts/publish/wpf"
 
-      - name: Publish Windows service with prerelease SemVer (framework-dependent)
+      - name: Publish Windows service with CI prerelease SemVer (framework-dependent)
         run: >
           dotnet publish src/EduFocus.Service/EduFocus.Service.csproj
           --configuration Release
-          -p:Version=2.7.0-rc.1
+          -p:Version=${{ steps.ci_version.outputs.version }}
           -p:IncludeSourceRevisionInInformationalVersion=false
           --output "${{ github.workspace }}/artifacts/publish/service"
 
-      - name: Verify prerelease executable and CLR assembly version metadata
+      - name: Verify CI prerelease executable and CLR assembly version metadata
         shell: pwsh
+        env:
+          VERSION: ${{ steps.ci_version.outputs.version }}
+          NUMERIC: ${{ steps.ci_version.outputs.numeric }}
         run: |
+          $parts = $env:NUMERIC.Split(".")
+          $expectedAssembly = "$($env:NUMERIC).0"
           $targets = @(
               @{ Exe = "artifacts/publish/wpf/EduFocus.exe"; Dll = "artifacts/publish/wpf/EduFocus.dll" },
               @{ Exe = "artifacts/publish/service/EduFocus.Service.exe"; Dll = "artifacts/publish/service/EduFocus.Service.dll" }
@@ -199,15 +225,17 @@ jobs:
                   throw "Missing published assembly '$($t.Dll)'."
               }
               $fvi = (Get-Item -LiteralPath $t.Exe).VersionInfo
-              if ($fvi.ProductVersion -ne "2.7.0-rc.1") {
-                  throw "$($t.Exe) ProductVersion '$($fvi.ProductVersion)' did not match '2.7.0-rc.1'."
+              if ($fvi.ProductVersion -ne $env:VERSION) {
+                  throw "$($t.Exe) ProductVersion '$($fvi.ProductVersion)' did not match '$($env:VERSION)'."
               }
-              if ($fvi.FileMajorPart -ne 2 -or $fvi.FileMinorPart -ne 7 -or $fvi.FileBuildPart -ne 0) {
-                  throw "$($t.Exe) FileVersion '$($fvi.FileVersion)' did not match numeric '2.7.0'."
+              if ($fvi.FileMajorPart -ne [int]$parts[0] -or
+                  $fvi.FileMinorPart -ne [int]$parts[1] -or
+                  $fvi.FileBuildPart -ne [int]$parts[2]) {
+                  throw "$($t.Exe) FileVersion '$($fvi.FileVersion)' did not match numeric '$($env:NUMERIC)'."
               }
               $asmVer = [System.Reflection.AssemblyName]::GetAssemblyName((Resolve-Path -LiteralPath $t.Dll).Path).Version
-              if ($asmVer.ToString() -ne "2.7.0.0") {
-                  throw "$($t.Dll) CLR AssemblyVersion '$asmVer' did not match '2.7.0.0'."
+              if ($asmVer.ToString() -ne $expectedAssembly) {
+                  throw "$($t.Dll) CLR AssemblyVersion '$asmVer' did not match '$expectedAssembly'."
               }
               Write-Host "$($t.Exe) verified: Product=$($fvi.ProductVersion), File=$($fvi.FileVersion), Assembly=$asmVer"
           }

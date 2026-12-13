@@ -141,6 +141,12 @@ Khi phát hành chính thức (push tag `v*` hoặc chạy `workflow_dispatch` v
 `CODESIGN_PFX_PASSWORD`). Riêng chế độ `dry_run = true` trên nhánh thử nghiệm cho phép chạy không chứng
 chỉ trừ khi đặt repository variable `REQUIRE_CODE_SIGNING = true`.
 
+Để phát hành **prerelease demo** khi chưa có chứng chỉ, đặt repository variable
+`ALLOW_UNSIGNED_PRERELEASE = true`. Workflow chỉ bỏ yêu cầu ký khi version có hậu tố prerelease
+(ví dụ `2.7.0-rc.2`) và tự chèn cảnh báo unsigned vào release notes; bản final không có hậu tố vẫn
+**fail-closed**. `REQUIRE_CODE_SIGNING = true` luôn được ưu tiên và ghi đè ngoại lệ này. Gỡ variable
+ngay khi đã cấu hình chứng chỉ.
+
 ### 4.2. Cách workflow ký
 
 `installer/Sign-Artifacts.ps1`:
@@ -154,10 +160,11 @@ chỉ trừ khi đặt repository variable `REQUIRE_CODE_SIGNING = true`.
    có sẵn trên runner).
 
 Timestamp server mặc định là `http://timestamp.digicert.com` để chữ ký còn hiệu lực sau
-khi certificate hết hạn. Với mọi bản phát hành chính thức (push tag `v*.*.*` hoặc `dry_run = false`),
-thiếu chứng chỉ ký số làm job dừng ngay lập tức (`fail-closed`); chỉ khi chạy thử nghiệm `dry_run = true`
-(và không bật `REQUIRE_CODE_SIGNING = true`) script mới cảnh báo, trả `false` và ghi summary
-`Code signed: false`. Bước publish cũng tự trích xuất SHA-256 thumbprint và SPKI SHA-256 từ chứng chỉ ký
+khi certificate hết hạn. Với bản final (tag `v*.*.*` không có hậu tố hoặc `dry_run = false`),
+thiếu chứng chỉ ký số làm job dừng ngay lập tức (`fail-closed`). Chỉ khi chạy thử nghiệm `dry_run = true`
+hoặc tag prerelease có `ALLOW_UNSIGNED_PRERELEASE = true` (và không bật `REQUIRE_CODE_SIGNING = true`)
+script mới cảnh báo, trả `false`, ghi summary `Code signed: false` và chèn cảnh báo vào release notes.
+Bước publish cũng tự trích xuất SHA-256 thumbprint và SPKI SHA-256 từ chứng chỉ ký
 (kết hợp với `vars.UPDATER_PINNED_THUMBPRINTS` / `vars.UPDATER_PINNED_SPKI_SHA256`) để nhúng vào
 `AssemblyMetadata` phục vụ trình cập nhật tự động (§4.4).
 

@@ -7,7 +7,11 @@ và dự án tuân theo [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
-## [Unreleased] — EduFocus 2.7.0 (2026-12-12)
+## [2.7.0-rc.2] — 2026-12-13
+
+> **Bản demo dự thi (release candidate 2):** phát hành dưới dạng GitHub **pre-release** để demo/dự thi,
+> **không phải bản thương mại**. Bản desktop prerelease có thể chưa được ký số; luôn đối chiếu SHA-256
+> với `SHA256SUMS.txt` và chỉ cài từ kênh phát hành chính thức.
 
 ### Added (Xem nhanh E2EE trên Desktop & Android, DPIA v3.0 — Epic #180, #192, #193, #194)
 
@@ -20,6 +24,19 @@ và dự án tuân theo [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - **Bảo mật Thanh toán & Bản quyền (`#195`, `#196`, `#199`, `#201`):** kiểm tra chặt trường `Status` của webhook PayOS và khóa endpoint sandbox ở môi trường Production; gỡ bỏ hoàn toàn khóa Ed25519 phát triển khỏi bản Release Desktop (ghim khóa công khai tại thời điểm build và giới hạn cửa sổ lease offline 7 ngày + 72 giờ); thu hồi ghế bản quyền B2B Nhà trường khi xóa dữ liệu gia đình / chuyển gói và bảo vệ gói B2C trả phí dài hạn; chống vét cạn `X-School-Admin-Key` / `X-Platform-Admin-Key` ở tầng pre-auth.
 - **Thị giác AI, Camera & Hoạt động Desktop (`#197`, `#204`, `#205`, `#206`):** tích hợp mô hình Apache-2.0 MediaPipe FaceMesh+Iris 478 điểm (`face_landmark_with_iris_int8.onnx`) kiểm định SHA-256 và sửa dấu hiệu chuẩn ánh mắt; chặn toàn bộ điểm bậc thấp Curve25519 theo RFC 7748; chống bão cảnh báo `attention_alert` 1 Hz với thời gian hồi 15 phút và tách khóa `OpenCvCameraPort` bằng lease đếm tham chiếu chống deadlock; trích xuất URL trình duyệt tiếng Việt qua duyệt cây UIA giới hạn độ sâu (cắt tỉa `ControlType.Document`) và bảo toàn `ProtectionEnabled` khi nâng cấp MSI `ServiceManaged`.
 - **Mobile & CI/CD (`#198`, `#202`, `#203`, `#207`):** điều phối luồng UI an toàn trên Paywall Android, hủy yêu cầu chụp trước khi đốt blob khi đóng trang, bỏ qua khử trùng lặp/Toast cho tín hiệu WSS điều khiển, tách workflow `cloud-release.yml` cho tag `v*` và bổ sung kiểm tra biên dịch Release Android trên CI.
+
+### Added (Landing showcase, Light/Dark & Mobile Parent UX — #212, #213, #214)
+
+- **Landing MacBook showcase & Light/Dark theme:** dựng lại trang giới thiệu với khung MacBook, menu bar, dock và cửa sổ ứng dụng nội bộ; thêm chuyển đổi Sáng/Tối ở menu bar và Control Center, lưu lựa chọn qua `localStorage`, khởi tạo theme trước lần paint đầu bằng script same-origin tương thích CSP và cân bằng lại hero/menu bar để không wrap ở các breakpoint desktop.
+- **Mobile Parent UX (`#212`):** thêm tab điều khiển từ xa, luồng onboarding đặt giờ yên tĩnh sau khi ghép thiết bị và trung tâm cài đặt thông báo với đầy đủ lựa chọn phân loại; bổ sung kiểm thử điều hướng và lưu preference.
+- **Updater & installer:** hỗ trợ feed cập nhật HTTPS cấu hình được, ẩn toàn bộ chuỗi GitHub khỏi UI, bỏ URL repository khỏi hộp thoại privacy của MSI, release notes và tài liệu đi kèm.
+
+### Fixed & Hardening (CI/CD & Release)
+
+- **Ổn định kiểm thử camera & watchdog:** nới thời hạn chờ của test chống deadlock camera lên 10 giây để tránh false positive khi thread-pool CI bị nghẽn; giữ handle mutex của watchdog owner giả lập còn sống đến khi recovery để trạng thái abandoned không bị finalizer xóa mất. Hành vi production không đổi.
+- **CI không còn hardcode version:** workflow tự lấy numeric version từ tag SemVer mới nhất và publish với `-ci.<run_number>`, sau đó xác minh `ProductVersion`, `FileVersion` và `AssemblyVersion` theo giá trị động thay vì `2.7.0-rc.1`.
+- **Prerelease unsigned có kiểm soát:** thêm repository variable `ALLOW_UNSIGNED_PRERELEASE`; chỉ tag prerelease mới được phép bỏ ký số, cảnh báo được chèn vào release notes, còn bản final vẫn fail-closed và `REQUIRE_CODE_SIGNING=true` luôn được ưu tiên.
+- **Đóng gói release Android:** tải artifact theo pattern với `merge-multiple` để APK/AAB/checksum nằm cùng thư mục và kiểm tra lại checksum trước khi upload, tránh lỗi thiếu `SHA256SUMS-Android.txt` khi attach vào GitHub Release.
 
 ### Breaking changes
 

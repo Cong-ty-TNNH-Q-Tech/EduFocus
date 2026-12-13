@@ -42,11 +42,9 @@ public sealed class WatchdogAndSupervisionTests
         var logger = new StubLogger();
 
         // Simulate a crashed previous watchdog thread that acquired the mutex and terminated without releasing it.
-        var crashedOwner = new Thread(() =>
-        {
-            var abandoned = new Mutex(initiallyOwned: true, mutexName, out _);
-            GC.KeepAlive(abandoned);
-        })
+        // The test thread keeps the handle alive so the OS mutex stays abandoned until recovery.
+        using var crashedOwnerMutex = new Mutex(initiallyOwned: false, mutexName);
+        var crashedOwner = new Thread(() => crashedOwnerMutex.WaitOne())
         {
             IsBackground = true
         };

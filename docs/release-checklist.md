@@ -22,7 +22,7 @@ Tham chiếu: [release-process.md](./release-process.md),
 | Ngày phát hành | `...` |
 | Người thực hiện | `...` |
 | Release workflow run | `...` (URL) |
-| Môi trường ký | có / không (ghi rõ `REQUIRE_CODE_SIGNING`) |
+| Môi trường ký | có / không (ghi rõ `REQUIRE_CODE_SIGNING`; prerelease unsigned cần `ALLOW_UNSIGNED_PRERELEASE=true`) |
 
 ---
 

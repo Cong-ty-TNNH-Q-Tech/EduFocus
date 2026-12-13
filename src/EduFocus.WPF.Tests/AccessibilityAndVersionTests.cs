@@ -168,7 +168,11 @@ public sealed class AccessibilityAndVersionTests
         releaseWorkflow.Should().Contain("-p:FileVersion=\"${{ steps.ver.outputs.numeric }}\"");
 
         var ciWorkflow = File.ReadAllText(Path.Combine(repoRoot, ".github", "workflows", "ci.yml"));
-        ciWorkflow.Should().Contain("-p:Version=2.7.0-rc.1");
+        ciWorkflow.Should().Contain("id: ci_version");
+        ciWorkflow.Should().Contain("git ls-remote --tags");
+        ciWorkflow.Should().Contain("-p:Version=${{ steps.ci_version.outputs.version }}");
+        ciWorkflow.Should().Contain("$numeric-ci.$($env:RUN_NUMBER)");
+        ciWorkflow.Should().NotContain("-p:Version=2.7.0-rc.1");
     }
 
     [Fact]
@@ -185,6 +189,8 @@ public sealed class AccessibilityAndVersionTests
         releaseWorkflow.Should().Contain("already exists on commit");
         releaseWorkflow.Should().Contain("-p:UpdaterPinnedThumbprints=\"${{ steps.pins.outputs.pinned_thumbprints }}\"");
         releaseWorkflow.Should().Contain("-p:UpdaterPinnedSpkiSha256=\"${{ steps.pins.outputs.pinned_spki_sha256 }}\"");
+        releaseWorkflow.Should().Contain("ALLOW_UNSIGNED_PRERELEASE");
+        releaseWorkflow.Should().Contain("$requireSigning -or ($isOfficialRelease");
 
         var codeqlWorkflow = File.ReadAllText(Path.Combine(repoRoot, ".github", "workflows", "codeql.yml"));
         codeqlWorkflow.Should().Contain("maui-android");
@@ -194,6 +200,8 @@ public sealed class AccessibilityAndVersionTests
         mobileReleaseWorkflow.Should().Contain("actions/upload-artifact@");
         mobileReleaseWorkflow.Should().Contain("edufocus-parent-android-${{ steps.ver.outputs.version }}");
         mobileReleaseWorkflow.Should().Contain("actions/download-artifact@");
+        mobileReleaseWorkflow.Should().Contain("merge-multiple: true");
+        mobileReleaseWorkflow.Should().Contain("sha256sum -c SHA256SUMS-Android.txt");
 
         var privacyNotice = File.ReadAllText(Path.Combine(repoRoot, "docs", "privacy-notice.md"));
         var noticeMatch = Regex.Match(privacyNotice, @"^Phiên bản\s+(?<ver>[0-9]+\.[0-9]+)", RegexOptions.Multiline);

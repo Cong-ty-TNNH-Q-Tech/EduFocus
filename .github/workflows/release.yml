@@ -318,8 +318,9 @@ jobs:
             ForEach-Object { "{0}  {1:N0}" -f $_.Name, $_.Length }
 
       # CODE SIGNING
-      # Official releases (tag pushes or non-dry-run dispatches) enforce code signing
-      # unconditionally (#161). Dry-run dispatches may run unsigned unless REQUIRE_CODE_SIGNING=true.
+      # Final releases enforce code signing. Prerelease tags may opt into unsigned
+      # builds with ALLOW_UNSIGNED_PRERELEASE=true; REQUIRE_CODE_SIGNING=true always wins.
+      # Dry-run dispatches may run unsigned unless REQUIRE_CODE_SIGNING=true.
       - name: Sign executables
         id: sign_exe
         shell: pwsh
@@ -327,11 +328,19 @@ jobs:
           CODESIGN_PFX_BASE64: ${{ secrets.CODESIGN_PFX_BASE64 }}
           CODESIGN_PFX_PASSWORD: ${{ secrets.CODESIGN_PFX_PASSWORD }}
           REQUIRE_CODE_SIGNING: ${{ vars.REQUIRE_CODE_SIGNING }}
+          ALLOW_UNSIGNED_PRERELEASE: ${{ vars.ALLOW_UNSIGNED_PRERELEASE }}
           REF_TYPE: ${{ github.ref_type }}
           DRY_RUN: ${{ steps.ver.outputs.dry_run }}
+          VERSION: ${{ steps.ver.outputs.version }}
         run: |
+          $requireSigning = $env:REQUIRE_CODE_SIGNING -match "^(?i:true|1|yes)$"
+          $allowUnsignedPrerelease = $env:ALLOW_UNSIGNED_PRERELEASE -match "^(?i:true|1|yes)$"
+          $isPrerelease = $env:VERSION -match "-"
           $isOfficialRelease = ($env:REF_TYPE -eq "tag") -or ($env:DRY_RUN -ne "true")
-          $required = $isOfficialRelease -or ($env:REQUIRE_CODE_SIGNING -match "^(?i:true|1|yes)$")
+          $required = $requireSigning -or ($isOfficialRelease -and -not ($isPrerelease -and $allowUnsignedPrerelease))
+          if (-not $required) {
+              Write-Warning "Code signing is not required for prerelease '$env:VERSION'."
+          }
           $signed = ./installer/Sign-Artifacts.ps1 `
             -Files publish/EduFocus.exe, publish/EduFocus.Service.exe `
             -PfxBase64 $env:CODESIGN_PFX_BASE64 `
@@ -341,6 +350,13 @@ jobs:
           $isSigned = ($signed -is [bool] -and $signed)
           if ($required -and -not $isSigned) {
               throw "Executable signing did not return boolean true."
+          }
+          if (-not $isSigned -and $isPrerelease -and $allowUnsignedPrerelease -and -not $requireSigning) {
+              $warning = @"
+          > **Cảnh báo:** Bản prerelease $env:VERSION chưa được ký số. Chỉ cài khi SHA-256 khớp với SHA256SUMS.txt và tải từ kênh phát hành chính thức.
+          "@
+              Add-Content -LiteralPath "release_notes.md" -Value $warning -Encoding utf8
+              Write-Warning "Prerelease '$env:VERSION' will be published unsigned (ALLOW_UNSIGNED_PRERELEASE=true)."
           }
           "signed=$($isSigned.ToString().ToLowerInvariant())" |
             Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8

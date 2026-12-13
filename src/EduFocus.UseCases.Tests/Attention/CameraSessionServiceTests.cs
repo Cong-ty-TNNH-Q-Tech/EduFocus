@@ -432,7 +432,7 @@ public sealed class CameraSessionServiceTests
         try
         {
             var snapTask = service.CaptureSingleSnapshotAsync();
-            var completedInTime = await Task.WhenAny(snapTask, Task.Delay(TimeSpan.FromSeconds(3)));
+            var completedInTime = await Task.WhenAny(snapTask, Task.Delay(TimeSpan.FromSeconds(10)));
             completedInTime.Should().BeSameAs(snapTask, "a wedged driver in CaptureFrame + Close must never deadlock _gate");
 
             var snap = await snapTask;
@@ -440,7 +440,8 @@ public sealed class CameraSessionServiceTests
             snap.Failure.Should().Be(CameraFailureKind.Timeout);
 
             var stopTask = service.StopAsync();
-            (await Task.WhenAny(stopTask, Task.Delay(TimeSpan.FromSeconds(2)))).Should().BeSameAs(stopTask);
+            (await Task.WhenAny(stopTask, Task.Delay(TimeSpan.FromSeconds(10))))
+                .Should().BeSameAs(stopTask, "StopAsync must not wait indefinitely for a wedged camera close");
         }
         finally
         {

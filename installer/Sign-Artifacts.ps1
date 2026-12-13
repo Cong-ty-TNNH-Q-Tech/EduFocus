@@ -95,7 +95,7 @@ if ($resolvedFiles.Count -eq 0) {
 
 if ([string]::IsNullOrWhiteSpace($PfxBase64)) {
     if ($RequireSigning) {
-        throw "Code signing is required (REQUIRE_CODE_SIGNING=true) but CODESIGN_PFX_BASE64 is not configured."
+        throw "Code signing is required for this release but CODESIGN_PFX_BASE64 is not configured (REQUIRE_CODE_SIGNING or a final release)."
     }
     Write-Warning "Code signing certificate is not configured; artifacts will remain unsigned."
     return $false
