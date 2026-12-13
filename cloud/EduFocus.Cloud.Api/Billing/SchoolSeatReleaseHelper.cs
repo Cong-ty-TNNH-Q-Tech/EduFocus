@@ -5,6 +5,8 @@ namespace EduFocus.Cloud.Api.Billing;
 
 internal static class SchoolSeatReleaseHelper
 {
+    internal static readonly SemaphoreSlim SeatMutationGate = new(1, 1);
+
     public static Task<int> ReleaseForFamilyAsync(
         CloudDbContext db,
         Guid familyId,
@@ -25,32 +27,48 @@ internal static class SchoolSeatReleaseHelper
             return 0;
         }
 
-        var allocations = await db.SchoolSeatAllocations
+        var candidates = await db.SchoolSeatAllocations
             .AsNoTracking()
             .Where(a => familyIds.Contains(a.FamilyId)
                 && (excludeSchoolOrganizationId == null || a.SchoolOrganizationId != excludeSchoolOrganizationId.Value))
-            .Select(a => new
-            {
+            .Select(a => new ReleasedAllocationRow(
                 a.Id,
                 a.SchoolOrganizationId,
-                a.SchoolVoucherId,
-            })
+                a.SchoolVoucherId))
             .ToListAsync(cancellationToken);
 
-        if (allocations.Count == 0)
+        if (candidates.Count == 0)
         {
             return 0;
         }
 
-        var allocationIds = allocations.Select(a => a.Id).ToList();
+        // Delete each allocation row atomically first and ONLY decrement counters for rows
+        // actually deleted by this caller, preventing double-decrements under concurrent callers.
+        var actuallyReleased = new List<ReleasedAllocationRow>(candidates.Count);
+        foreach (var candidate in candidates)
+        {
+            var deleted = await db.SchoolSeatAllocations
+                .Where(a => a.Id == candidate.Id)
+                .ExecuteDeleteAsync(cancellationToken);
+            if (deleted > 0)
+            {
+                actuallyReleased.Add(candidate);
+            }
+        }
 
+        if (actuallyReleased.Count == 0)
+        {
+            return 0;
+        }
+
+        var releasedIds = actuallyReleased.Select(a => a.Id).ToList();
         await db.FamilySubscriptions
-            .Where(s => s.SchoolSeatAllocationId != null && allocationIds.Contains(s.SchoolSeatAllocationId.Value))
+            .Where(s => s.SchoolSeatAllocationId != null && releasedIds.Contains(s.SchoolSeatAllocationId.Value))
             .ExecuteUpdateAsync(
                 setters => setters.SetProperty(s => s.SchoolSeatAllocationId, (Guid?)null),
                 cancellationToken);
 
-        foreach (var orgGroup in allocations.GroupBy(a => a.SchoolOrganizationId))
+        foreach (var orgGroup in actuallyReleased.GroupBy(a => a.SchoolOrganizationId))
         {
             var releaseCount = orgGroup.Count();
             var orgId = orgGroup.Key;
@@ -65,7 +83,7 @@ internal static class SchoolSeatReleaseHelper
                     cancellationToken);
         }
 
-        foreach (var voucherGroup in allocations
+        foreach (var voucherGroup in actuallyReleased
                      .Where(a => a.SchoolVoucherId != Guid.Empty)
                      .GroupBy(a => a.SchoolVoucherId))
         {
@@ -80,10 +98,11 @@ internal static class SchoolSeatReleaseHelper
                     cancellationToken);
         }
 
-        await db.SchoolSeatAllocations
-            .Where(a => allocationIds.Contains(a.Id))
-            .ExecuteDeleteAsync(cancellationToken);
-
-        return allocations.Count;
+        return actuallyReleased.Count;
     }
+
+    private sealed record ReleasedAllocationRow(
+        Guid Id,
+        Guid SchoolOrganizationId,
+        Guid SchoolVoucherId);
 }

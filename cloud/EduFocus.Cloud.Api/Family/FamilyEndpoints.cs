@@ -72,42 +72,50 @@ public static class FamilyEndpoints
         var familyId = httpContext.User.FamilyId();
         var now = DateTimeOffset.UtcNow;
 
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        var familyDevices = await db.Devices
-            .AsNoTracking()
-            .Where(d => d.FamilyId == familyId)
-            .Select(d => new { d.Id, d.Kind })
-            .ToListAsync(cancellationToken);
-        var desktopDeviceIds = familyDevices.Where(d => d.Kind == DeviceKind.Desktop).Select(d => d.Id).ToList();
-        var mobileDeviceIds = familyDevices.Where(d => d.Kind == DeviceKind.Mobile).Select(d => d.Id).ToList();
-
-        await SchoolSeatReleaseHelper.ReleaseForFamilyAsync(
-            db,
-            familyId,
-            now,
-            cancellationToken: cancellationToken);
-
-        var deleted = await db.Families
-            .Where(f => f.Id == familyId)
-            .ExecuteDeleteAsync(cancellationToken);
-        if (deleted == 0)
+        await SchoolSeatReleaseHelper.SeatMutationGate.WaitAsync(cancellationToken);
+        try
         {
-            await transaction.RollbackAsync(cancellationToken);
-            return ApiResults.NotFound();
-        }
+            await using var transaction = await db.BeginImmediateTransactionAsync(cancellationToken);
+            var familyDevices = await db.Devices
+                .AsNoTracking()
+                .Where(d => d.FamilyId == familyId)
+                .Select(d => new { d.Id, d.Kind })
+                .ToListAsync(cancellationToken);
+            var desktopDeviceIds = familyDevices.Where(d => d.Kind == DeviceKind.Desktop).Select(d => d.Id).ToList();
+            var mobileDeviceIds = familyDevices.Where(d => d.Kind == DeviceKind.Mobile).Select(d => d.Id).ToList();
 
-        // The family is gone; keep an anonymous audit trail without family or device identifiers.
-        db.CloudAuditLogs.Add(CloudAudit.Create(null, null, "FamilyDeleted", now));
-        await db.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        streams.DisconnectFamily(familyId);
-        snapshotRateLimiter.RemoveFamily(familyId);
-        voucherAttemptLimiter.RemoveDevices(mobileDeviceIds);
-        foreach (var desktopId in desktopDeviceIds)
+            await SchoolSeatReleaseHelper.ReleaseForFamilyAsync(
+                db,
+                familyId,
+                now,
+                cancellationToken: cancellationToken);
+
+            var deleted = await db.Families
+                .Where(f => f.Id == familyId)
+                .ExecuteDeleteAsync(cancellationToken);
+            if (deleted == 0)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return ApiResults.NotFound();
+            }
+
+            // The family is gone; keep an anonymous audit trail without family or device identifiers.
+            db.CloudAuditLogs.Add(CloudAudit.Create(null, null, "FamilyDeleted", now));
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            streams.DisconnectFamily(familyId);
+            snapshotRateLimiter.RemoveFamily(familyId);
+            voucherAttemptLimiter.RemoveDevices(mobileDeviceIds);
+            foreach (var desktopId in desktopDeviceIds)
+            {
+                commandWaits.RemoveDevice(desktopId);
+            }
+
+            return Results.Ok(new OperationResponse(true));
+        }
+        finally
         {
-            commandWaits.RemoveDevice(desktopId);
+            SchoolSeatReleaseHelper.SeatMutationGate.Release();
         }
-
-        return Results.Ok(new OperationResponse(true));
     }
 }

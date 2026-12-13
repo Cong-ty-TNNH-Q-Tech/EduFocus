@@ -21,7 +21,7 @@ public static class BillingCheckoutEndpoints
 {
     public const int MaxWebhookBodyBytes = 64 * 1024;
     public static readonly TimeSpan CheckoutExpiry = TimeSpan.FromMinutes(15);
-    private static readonly SemaphoreSlim ActivationWriteGate = new(1, 1);
+    private static SemaphoreSlim ActivationWriteGate => SchoolSeatReleaseHelper.SeatMutationGate;
 
     public static IEndpointRouteBuilder MapBillingCheckoutEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -393,7 +393,16 @@ public static class BillingCheckoutEndpoints
                 return Results.Ok(new BillingActivationResultDto(false, true, currentStatus));
             }
 
-            await using var txScope = await db.Database.BeginTransactionAsync(cancellationToken);
+            await using var txScope = await db.BeginImmediateTransactionAsync(cancellationToken);
+            var activeFamilyExists = await db.Families
+                .AsNoTracking()
+                .AnyAsync(f => f.Id == familyId && f.DeletedAtUtc == null, cancellationToken);
+            if (!activeFamilyExists)
+            {
+                await txScope.RollbackAsync(cancellationToken);
+                return ApiResults.NotFound("Gia đình của đơn hàng này đã bị xóa.");
+            }
+
             var payment = new PaymentTransaction
             {
                 Id = Guid.NewGuid(),
@@ -501,6 +510,14 @@ public static class BillingCheckoutEndpoints
         if (pending is null)
         {
             return ApiResults.NotFound("Không tìm thấy đơn thanh toán.");
+        }
+
+        if (pending.Status == PaymentTransactionStatus.Pending && pending.ExpiresAtUtc <= now)
+        {
+            return ApiResults.Error(
+                StatusCodes.Status410Gone,
+                "checkout_expired",
+                "Đơn thanh toán mô phỏng đã hết hạn. Vui lòng tạo đơn mới.");
         }
 
         return await CompleteOrderAtomicallyAsync(
@@ -618,9 +635,18 @@ public static class BillingCheckoutEndpoints
                     "Gói thuê bao của đơn hàng không còn tồn tại.");
             }
 
-            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            await using var transaction = await db.BeginImmediateTransactionAsync(cancellationToken);
             try
             {
+                var activeFamilyExists = await db.Families
+                    .AsNoTracking()
+                    .AnyAsync(f => f.Id == familyId && f.DeletedAtUtc == null, cancellationToken);
+                if (!activeFamilyExists)
+                {
+                    await transaction.RollbackAsync(cancellationToken);
+                    return ApiResults.NotFound("Gia đình của đơn hàng này đã bị xóa.");
+                }
+
                 var updatedRows = await db.PaymentTransactions
                     .Where(t => t.Id == payment.Id
                         && t.Provider == providerKind
@@ -640,11 +666,15 @@ public static class BillingCheckoutEndpoints
                     return Results.Ok(new BillingActivationResultDto(false, true, currentStatus));
                 }
 
+                var subscriptionSource = providerKind == PaymentProviderKind.Sandbox
+                    ? FamilySubscriptionSource.ManualGrant
+                    : FamilySubscriptionSource.VietQrPayOs;
+
                 await ApplyOrExtendSubscriptionAsync(
                     db,
                     familyId,
                     plan,
-                    FamilySubscriptionSource.VietQrPayOs,
+                    subscriptionSource,
                     providerTransactionId,
                     paidAtUtc,
                     options.GracePeriodHours,
@@ -710,8 +740,13 @@ public static class BillingCheckoutEndpoints
         var existing = await db.FamilySubscriptions
             .FirstOrDefaultAsync(s => s.FamilyId == familyId, cancellationToken);
 
-        var anchor = existing is not null
-            && existing.Status != FamilySubscriptionStatus.Expired
+        var isExtendablePaidSource = existing is not null
+            && existing.Source is FamilySubscriptionSource.VietQrPayOs
+                or FamilySubscriptionSource.GooglePlay
+                or FamilySubscriptionSource.ManualGrant;
+
+        var anchor = isExtendablePaidSource
+            && existing!.Status != FamilySubscriptionStatus.Expired
             && existing.CurrentPeriodEndUtc > paidAtUtc
             ? existing.CurrentPeriodEndUtc
             : paidAtUtc;

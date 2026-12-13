@@ -239,9 +239,12 @@ public sealed class CloudMaintenanceService(
         var pairingCutoff = now.AddHours(-settings.PairingSessionHours);
         var notificationCutoff = now.AddDays(-settings.NotificationDays);
 
-        await using var transaction = db.Database.CurrentTransaction is null
-            ? await db.Database.BeginTransactionAsync(cancellationToken)
-            : null;
+        await EduFocus.Cloud.Api.Billing.SchoolSeatReleaseHelper.SeatMutationGate.WaitAsync(cancellationToken);
+        try
+        {
+            await using var transaction = db.Database.CurrentTransaction is null
+                ? await db.BeginImmediateTransactionAsync(cancellationToken)
+                : null;
 
         var orphanFamilies = await db.Families
             .Where(f => f.DeletedAtUtc == null
@@ -311,37 +314,42 @@ public sealed class CloudMaintenanceService(
             .Where(t => t.Status == PaymentTransactionStatus.Pending && t.ExpiresAtUtc < pendingPaymentCutoff)
             .ExecuteDeleteAsync(cancellationToken);
 
-        if (transaction is not null)
-        {
-            await transaction.CommitAsync(cancellationToken);
-        }
-
-        if (snapshotRateLimiter is not null)
-        {
-            foreach (var deletedFamilyId in softDeletedFamilyIds)
+            if (transaction is not null)
             {
-                snapshotRateLimiter.RemoveFamily(deletedFamilyId);
+                await transaction.CommitAsync(cancellationToken);
             }
 
-            snapshotRateLimiter.SweepExpired(now);
+            if (snapshotRateLimiter is not null)
+            {
+                foreach (var deletedFamilyId in softDeletedFamilyIds)
+                {
+                    snapshotRateLimiter.RemoveFamily(deletedFamilyId);
+                }
+
+                snapshotRateLimiter.SweepExpired(now);
+            }
+
+            voucherAttemptLimiter?.SweepExpired(now);
+
+            return new RetentionCounts(
+                pairingSessions,
+                syncEvents,
+                notifications,
+                dailySummaries,
+                auditLogs,
+                families,
+                revokedTokens,
+                invalidatedPushRegistrations,
+                orphanFamilies,
+                sessionReports,
+                commands,
+                expiredSnapshots,
+                expiredPendingPayments);
         }
-
-        voucherAttemptLimiter?.SweepExpired(now);
-
-        return new RetentionCounts(
-            pairingSessions,
-            syncEvents,
-            notifications,
-            dailySummaries,
-            auditLogs,
-            families,
-            revokedTokens,
-            invalidatedPushRegistrations,
-            orphanFamilies,
-            sessionReports,
-            commands,
-            expiredSnapshots,
-            expiredPendingPayments);
+        finally
+        {
+            EduFocus.Cloud.Api.Billing.SchoolSeatReleaseHelper.SeatMutationGate.Release();
+        }
     }
 
     private async Task ExpireOverdueCommandsAsync(

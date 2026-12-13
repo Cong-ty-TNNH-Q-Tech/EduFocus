@@ -180,7 +180,7 @@ public sealed class SchoolVoucherRedemptionService(
     IOptions<BillingOptions> billingOptions,
     TimeProvider timeProvider)
 {
-    private static readonly SemaphoreSlim RedeemWriteGate = new(1, 1);
+    private static SemaphoreSlim RedeemWriteGate => SchoolSeatReleaseHelper.SeatMutationGate;
     private readonly BillingOptions _options = billingOptions.Value;
 
     public async Task<IResult> RedeemAsync(
@@ -276,12 +276,24 @@ public sealed class SchoolVoucherRedemptionService(
                     currentStatus!));
             }
 
+            var activeFamilyExists = await db.Families
+                .AsNoTracking()
+                .AnyAsync(f => f.Id == familyId && f.DeletedAtUtc == null, cancellationToken);
+            if (!activeFamilyExists)
+            {
+                return ApiResults.NotFound("Gia đình không tồn tại hoặc đã bị xóa.");
+            }
+
             var existingPaidSub = await db.FamilySubscriptions
                 .AsNoTracking()
                 .FirstOrDefaultAsync(s => s.FamilyId == familyId, cancellationToken);
             if (existingPaidSub is not null
-                && existingPaidSub.Status == FamilySubscriptionStatus.Active
-                && existingPaidSub.Source is FamilySubscriptionSource.VietQrPayOs or FamilySubscriptionSource.GooglePlay
+                && existingPaidSub.Status is FamilySubscriptionStatus.Active
+                    or FamilySubscriptionStatus.Cancelled
+                    or FamilySubscriptionStatus.PastDue
+                && existingPaidSub.Source is FamilySubscriptionSource.VietQrPayOs
+                    or FamilySubscriptionSource.GooglePlay
+                    or FamilySubscriptionSource.ManualGrant
                 && existingPaidSub.CurrentPeriodEndUtc > now
                 && existingPaidSub.CurrentPeriodEndUtc > school.ContractExpiresAtUtc)
             {
@@ -291,7 +303,7 @@ public sealed class SchoolVoucherRedemptionService(
                     "Gia đình đang có gói cá nhân trả phí còn thời hạn dài hơn hợp đồng mã trường học này.");
             }
 
-            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            await using var transaction = await db.BeginImmediateTransactionAsync(cancellationToken);
 
             // 1. Atomic conditional voucher counter increment
             var voucherRows = await db.SchoolVouchers

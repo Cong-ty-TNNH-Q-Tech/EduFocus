@@ -427,7 +427,7 @@ public static class SchoolAdminEndpoints
         // INV-B2B-01: Query ONLY SchoolVouchers and SchoolSeatAllocations aggregates — NEVER family activity/reports!
         var voucherGroups = await db.SchoolVouchers
             .AsNoTracking()
-            .Where(v => v.SchoolOrganizationId == schoolId)
+            .Where(v => v.SchoolOrganizationId == schoolId && v.RevokedAtUtc == null)
             .GroupBy(v => v.ClassLabel ?? "Chưa phân lớp")
             .Select(g => new { ClassLabel = g.Key, IssuedCount = g.Count() })
             .ToListAsync(cancellationToken);
