@@ -99,6 +99,41 @@ jobs:
             exit 1
           fi
 
+      - name: Validate production Cloud Relay URL
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          DRY_RUN: ${{ steps.ver.outputs.dry_run }}
+          CLOUD_RELAY_BASE_URL: ${{ vars.CLOUD_RELAY_BASE_URL }}
+        run: |
+          set -euo pipefail
+          is_official=false
+          if [ "$REF_TYPE" = "tag" ] || [ "$DRY_RUN" != "true" ]; then
+            is_official=true
+          fi
+
+          relay_url="$(printf '%s' "${CLOUD_RELAY_BASE_URL:-}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+          if [ -z "$relay_url" ]; then
+            if [ "$is_official" = "true" ]; then
+              echo "::error::Repository variable CLOUD_RELAY_BASE_URL is required for official mobile releases."
+              exit 1
+            fi
+            echo "::warning::CLOUD_RELAY_BASE_URL is not configured for this dry-run mobile build."
+            exit 0
+          fi
+
+          if ! printf '%s' "$relay_url" | grep -Eq '^https://[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?$'; then
+            echo "::error::CLOUD_RELAY_BASE_URL must be a valid https:// URL without query or fragment."
+            exit 1
+          fi
+
+          host="$(printf '%s' "$relay_url" | sed -E 's|^https://([^/:]+).*|\1|' | tr '[:upper:]' '[:lower:]')"
+          case "$host" in
+            localhost|127.*|0.0.0.0|*.local|*.test|*.invalid|example.com|*.example.com|example.org|*.example.org|example.net|*.example.net)
+              echo "::error::CLOUD_RELAY_BASE_URL host '$host' is a loopback or placeholder domain."
+              exit 1
+              ;;
+          esac
+
       - name: Setup .NET 10
         uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
@@ -280,7 +315,7 @@ jobs:
     if: needs.build.outputs.dry_run != 'true'
     runs-on: ubuntu-latest
     concurrency:
-      group: github-release-publish-${{ github.ref }}
+      group: github-release-publish-${{ needs.build.outputs.tag }}
       cancel-in-progress: false
     permissions:
       contents: write
@@ -336,9 +371,10 @@ jobs:
             prerelease_flag=()
             if [ "$PRERELEASE" = "true" ]; then prerelease_flag=(--prerelease); fi
             if ! gh release create "$TAG" "${files[@]}" \
+              --draft \
               --target "$TARGET_COMMIT" \
               --title "EduFocus $TAG" \
-              --notes "EduFocus Phụ huynh cho Android. Cài đặt và kiểm tra SHA-256 theo hướng dẫn trong mobile/README.md." \
+              --notes "Bản nháp phát hành EduFocus $TAG (đã đính kèm gói cài đặt Android đã ký số; đang chờ quy trình đóng gói và ký số bộ cài Windows Desktop hoàn tất để công khai)." \
               "${prerelease_flag[@]}"
             then
               gh release upload "$TAG" "${files[@]}" --clobber

@@ -89,6 +89,61 @@ jobs:
           "dry_run=$($dryRun.ToString().ToLowerInvariant())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           Write-Host "Release version: $version (MSI $numeric), tag $tag, dry run: $dryRun"
 
+      - name: Validate production Cloud Relay URL and Ed25519 license public key
+        shell: pwsh
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          DRY_RUN: ${{ steps.ver.outputs.dry_run }}
+          CLOUD_RELAY_BASE_URL: ${{ vars.CLOUD_RELAY_BASE_URL }}
+          LICENSE_PINNED_PUBLIC_KEY_BASE64: ${{ vars.LICENSE_PINNED_PUBLIC_KEY_BASE64 }}
+        run: |
+          $isOfficialRelease = ($env:REF_TYPE -eq "tag") -or ($env:DRY_RUN -ne "true")
+          $devPublicKeyBase64 = "PUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw="
+
+          $relayRaw = if ($null -eq $env:CLOUD_RELAY_BASE_URL) { "" } else { $env:CLOUD_RELAY_BASE_URL.Trim() }
+          if ([string]::IsNullOrWhiteSpace($relayRaw)) {
+              if ($isOfficialRelease) {
+                  throw "Repository variable CLOUD_RELAY_BASE_URL is required for official releases."
+              }
+              Write-Warning "CLOUD_RELAY_BASE_URL is not configured for this dry-run build."
+          } else {
+              $relayUri = $null
+              if (-not [System.Uri]::TryCreate($relayRaw, [System.UriKind]::Absolute, [ref]$relayUri) -or
+                  $relayUri.Scheme -ne [System.Uri]::UriSchemeHttps -or
+                  -not [string]::IsNullOrEmpty($relayUri.Query) -or
+                  -not [string]::IsNullOrEmpty($relayUri.Fragment) -or
+                  -not [string]::IsNullOrEmpty($relayUri.UserInfo) -or
+                  $relayUri.IsLoopback -or
+                  $relayUri.Host -match "^(?i:localhost|127\.0\.0\.1|0\.0\.0\.0|(.+\.)?(?:local|test|invalid|example|example\.com|example\.org|example\.net))$") {
+                  throw "CLOUD_RELAY_BASE_URL '$relayRaw' must be a valid public https:// origin without query/fragment or placeholder/localhost host."
+              }
+          }
+
+          $keyRaw = if ($null -eq $env:LICENSE_PINNED_PUBLIC_KEY_BASE64) { "" } else { $env:LICENSE_PINNED_PUBLIC_KEY_BASE64.Trim() }
+          if ([string]::IsNullOrWhiteSpace($keyRaw)) {
+              if ($isOfficialRelease) {
+                  throw "Repository variable LICENSE_PINNED_PUBLIC_KEY_BASE64 is required for official releases (Release builds fail closed without a pinned 32-byte Ed25519 public key)."
+              }
+              Write-Warning "LICENSE_PINNED_PUBLIC_KEY_BASE64 is not configured for this dry-run build."
+          } else {
+              try {
+                  $keyBytes = [System.Convert]::FromBase64String($keyRaw)
+              } catch {
+                  throw "LICENSE_PINNED_PUBLIC_KEY_BASE64 is not valid Base64."
+              }
+              if ($keyBytes.Length -ne 32) {
+                  throw "LICENSE_PINNED_PUBLIC_KEY_BASE64 decoded to $($keyBytes.Length) bytes (expected 32-byte Ed25519 public key)."
+              }
+              $allZero = ($keyBytes | Where-Object { $_ -ne 0 } | Measure-Object).Count -eq 0
+              if ($allZero) {
+                  throw "LICENSE_PINNED_PUBLIC_KEY_BASE64 must not be an all-zero 32-byte key."
+              }
+              $devBytes = [System.Convert]::FromBase64String($devPublicKeyBase64)
+              if ([System.Linq.Enumerable]::SequenceEqual($keyBytes, $devBytes)) {
+                  throw "LICENSE_PINNED_PUBLIC_KEY_BASE64 matches DefaultDevelopmentPublicKeyBase64, which is rejected in Release builds."
+              }
+          }
+
       - name: Verify tag does not point to another commit
         if: steps.ver.outputs.dry_run != 'true'
         shell: pwsh
@@ -536,7 +591,7 @@ jobs:
     if: needs.build.outputs.dry_run != 'true'
     runs-on: ubuntu-latest
     concurrency:
-      group: github-release-publish-${{ github.ref }}
+      group: github-release-publish-${{ needs.build.outputs.tag }}
       cancel-in-progress: false
     permissions:
       contents: write
@@ -569,18 +624,43 @@ jobs:
             exit 1
           fi
 
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
-        with:
-          tag_name: ${{ needs.build.outputs.tag }}
-          target_commitish: ${{ needs.build.outputs.commit }}
-          name: "EduFocus ${{ needs.build.outputs.tag }}"
-          body_path: release-assets/release_notes.md
-          draft: false
-          prerelease: ${{ contains(needs.build.outputs.version, '-') }}
-          fail_on_unmatched_files: true
-          files: |
-            release-assets/EduFocus-${{ needs.build.outputs.version }}-win-x64.msi
-            release-assets/EduFocus-${{ needs.build.outputs.version }}-win-x64-portable.zip
-            release-assets/EduFocus-${{ needs.build.outputs.version }}-install-guide.md
-            release-assets/SHA256SUMS.txt
+      - name: Publish or finalize GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.build.outputs.tag }}
+          VERSION: ${{ needs.build.outputs.version }}
+          TARGET_COMMIT: ${{ needs.build.outputs.commit }}
+          IS_PRERELEASE: ${{ contains(needs.build.outputs.version, '-') }}
+        run: |
+          set -euo pipefail
+          files=(
+            "release-assets/EduFocus-${VERSION}-win-x64.msi"
+            "release-assets/EduFocus-${VERSION}-win-x64-portable.zip"
+            "release-assets/EduFocus-${VERSION}-install-guide.md"
+            "release-assets/SHA256SUMS.txt"
+          )
+          for f in "${files[@]}" "release-assets/release_notes.md"; do
+            if [ ! -f "$f" ]; then
+              echo "::error::Missing required Windows release artifact '$f'."
+              exit 1
+            fi
+          done
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${files[@]}" --clobber
+            gh release edit "$TAG" \
+              --target "$TARGET_COMMIT" \
+              --title "EduFocus $TAG" \
+              --notes-file release-assets/release_notes.md \
+              --prerelease="$IS_PRERELEASE" \
+              --draft=false
+          else
+            prerelease_flag=()
+            if [ "$IS_PRERELEASE" = "true" ]; then prerelease_flag=(--prerelease); fi
+            gh release create "$TAG" "${files[@]}" \
+              --target "$TARGET_COMMIT" \
+              --title "EduFocus $TAG" \
+              --notes-file release-assets/release_notes.md \
+              "${prerelease_flag[@]}"
+          fi
