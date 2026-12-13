@@ -29,6 +29,8 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly ISnapshotKeyStore? _snapshotKeyStore;
     private readonly PushNotificationDedupe? _pushDedupe;
     private readonly NotificationBadgeService? _badgeService;
+    private readonly RemoteControlViewModel? _remoteControlViewModel;
+    private IReadOnlyList<EduFocus.Cloud.Contracts.Devices.DeviceDto> _lastLoadedDeviceDtos = [];
 
     public SettingsViewModel(
         IPairingService pairing,
@@ -44,7 +46,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         LiveSnapshotViewModel? liveSnapshotViewModel = null,
         ISnapshotKeyStore? snapshotKeyStore = null,
         PushNotificationDedupe? pushDedupe = null,
-        NotificationBadgeService? badgeService = null)
+        NotificationBadgeService? badgeService = null,
+        RemoteControlViewModel? remoteControlViewModel = null)
     {
         _pairing = pairing;
         _appState = appState;
@@ -60,10 +63,16 @@ public sealed partial class SettingsViewModel : ObservableObject
         _snapshotKeyStore = snapshotKeyStore;
         _pushDedupe = pushDedupe;
         _badgeService = badgeService;
+        _remoteControlViewModel = remoteControlViewModel;
 
         if (_badgeService is not null)
         {
             _badgeService.PropertyChanged += OnBadgeServicePropertyChanged;
+        }
+
+        if (_subscriptionStore is not null)
+        {
+            _subscriptionStore.Changed += OnSubscriptionStoreChanged;
         }
     }
 
@@ -97,6 +106,15 @@ public sealed partial class SettingsViewModel : ObservableObject
         OnPropertyChanged(nameof(UnreadNotificationsBadgeText));
         OnPropertyChanged(nameof(NotificationCenterAccessibilityDescription));
     }
+
+    private void OnSubscriptionStoreChanged(FamilySubscriptionStatusDto? status) =>
+        MainThread.BeginInvokeOnMainThread(() =>
+        {
+            if (_appState.IsLinked)
+            {
+                ApplySubscriptionStatus(status);
+            }
+        });
 
     private void EnsureWssStateSubscription()
     {
@@ -312,6 +330,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             var zone = FamilyCalendar.Resolve(_appState.TimeZone);
             var devices = await _admin.GetDevicesAsync();
+            _lastLoadedDeviceDtos = devices;
             Devices = devices
                 .Select(device => new SettingsDeviceItem(device, _appState.DeviceId, zone))
                 .ToList();
@@ -341,7 +360,19 @@ public sealed partial class SettingsViewModel : ObservableObject
         try
         {
             await _admin.RevokeDeviceAsync(deviceId);
+            _cache.RemoveProtectionState(deviceId);
             await LoadDevicesAsync();
+
+            var nextDesktopName = _lastLoadedDeviceDtos
+                .Where(d => d.RevokedAtUtc is null
+                    && string.Equals(d.Kind, "Desktop", StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(d => d.LastSeenAtUtc ?? d.CreatedAtUtc)
+                .Select(d => d.Name)
+                .FirstOrDefault();
+            _appState.DesktopName = nextDesktopName;
+            _settings.DesktopName = nextDesktopName;
+            DesktopName = nextDesktopName ?? string.Empty;
+            _remoteControlViewModel?.HandleDeviceRevoked(deviceId, _lastLoadedDeviceDtos);
             return true;
         }
         catch (Exception exception)
@@ -455,6 +486,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         }
 
         _pushDedupe?.Clear();
+        PushNotificationPresenter.ClearAlertNotifications();
         _subscriptionStore?.Clear();
         _coordinator.OnUnlinked();
         _cache.Clear();

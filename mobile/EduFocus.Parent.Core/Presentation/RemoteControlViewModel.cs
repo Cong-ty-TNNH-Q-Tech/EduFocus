@@ -1,11 +1,18 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using EduFocus.Cloud.Contracts.Commands;
+using EduFocus.Cloud.Contracts.Devices;
 using EduFocus.Cloud.Contracts.Protection;
 using EduFocus.Cloud.Contracts.Sync;
 using EduFocus.Parent.Core.Services;
+using EduFocus.Parent.Core.Settings;
 
 namespace EduFocus.Parent.Core.Presentation;
+
+public sealed record DesktopTargetOption(
+    Guid Id,
+    string Name,
+    bool IsSelected);
 
 public sealed partial class RemoteControlViewModel(
     IParentDataService data,
@@ -14,7 +21,9 @@ public sealed partial class RemoteControlViewModel(
     SessionExpiryService session,
     Func<DateTimeOffset>? clock = null,
     IRemoteProtectionAuthService? protectionAuth = null,
-    Func<TimeSpan, CancellationToken, Task>? delay = null) : ObservableObject
+    Func<TimeSpan, CancellationToken, Task>? delay = null,
+    IFamilyAdminService? familyAdmin = null,
+    ParentSettingsStore? settings = null) : ObservableObject
 {
     public static readonly TimeSpan DesktopOnlineThreshold = TimeSpan.FromMinutes(2);
     public static readonly TimeSpan CommandPollInterval = TimeSpan.FromSeconds(2);
@@ -23,9 +32,14 @@ public sealed partial class RemoteControlViewModel(
 
     private readonly Func<TimeSpan, CancellationToken, Task> _delay = delay ?? Task.Delay;
     private CancellationTokenSource? _rateLimitCts;
+    private CancellationTokenSource? _activeLoadCts;
+    private long _loadGeneration;
     private RemoteCommandKind? _lastFailedCommandKind;
     private Guid? _displayedFamilyId;
+    private Guid? _selectedDesktopDeviceId;
     private bool _isAuthorizingCommand;
+
+    [ObservableProperty] private IReadOnlyList<DesktopTargetOption> _availableDesktops = [];
 
     [ObservableProperty] private bool _isLoading;
     [ObservableProperty] private bool _isRefreshing;
@@ -47,6 +61,8 @@ public sealed partial class RemoteControlViewModel(
     [ObservableProperty] private string _commandErrorMessage = string.Empty;
     [ObservableProperty] private bool _canRetryCommand;
     [ObservableProperty] private int _rateLimitRemainingSeconds;
+
+    public bool HasMultipleDesktops => AvailableDesktops.Count > 1;
 
     public bool HasError => ErrorMessage.Length > 0;
 
@@ -97,6 +113,9 @@ public sealed partial class RemoteControlViewModel(
                 ? $"Tắt bảo vệ từ xa trên {DesktopDisplayName}. Tạm ngưng chặn web giải trí và chatbot AI; yêu cầu xác thực sinh trắc học hoặc khóa thiết bị"
                 : $"Bật bảo vệ từ xa trên {DesktopDisplayName}";
 
+    partial void OnAvailableDesktopsChanged(IReadOnlyList<DesktopTargetOption> value) =>
+        OnPropertyChanged(nameof(HasMultipleDesktops));
+
     partial void OnErrorMessageChanged(string value) => OnPropertyChanged(nameof(HasError));
 
     partial void OnIsProtectionEnabledChanged(bool? value) => NotifyProtectionComputedProperties();
@@ -132,7 +151,7 @@ public sealed partial class RemoteControlViewModel(
 
     public async Task LoadAsync()
     {
-        if (IsLoading || IsRefreshing)
+        if ((IsLoading || IsRefreshing) && IsDisplayedFamilyCurrent())
             return;
 
         await LoadCoreAsync(refresh: false);
@@ -141,13 +160,77 @@ public sealed partial class RemoteControlViewModel(
     [RelayCommand]
     private async Task RefreshAsync()
     {
-        if (IsLoading)
+        if (IsLoading && IsDisplayedFamilyCurrent())
         {
             IsRefreshing = false;
             return;
         }
 
         await LoadCoreAsync(refresh: true);
+    }
+
+    [RelayCommand]
+    private async Task SelectDesktopAsync(Guid deviceId)
+    {
+        if (deviceId == Guid.Empty || IsCommandInFlight || _isAuthorizingCommand)
+            return;
+
+        if (_selectedDesktopDeviceId == deviceId && TargetDesktopDeviceId == deviceId)
+            return;
+
+        _selectedDesktopDeviceId = deviceId;
+        UpdateDesktopPickerSelection(deviceId);
+        await LoadCoreAsync(refresh: true);
+    }
+
+    public void HandleDeviceRevoked(Guid revokedDeviceId, IReadOnlyList<DeviceDto>? allDevices = null)
+    {
+        cache.RemoveProtectionState(revokedDeviceId);
+
+        if (allDevices is not null)
+        {
+            var activeDesktops = ExtractActiveDesktops(allDevices);
+            if (activeDesktops.Count == 0)
+            {
+                _selectedDesktopDeviceId = null;
+                AvailableDesktops = [];
+                appState.DesktopName = null;
+                if (settings is not null)
+                    settings.DesktopName = null;
+                ResetProtectionCard();
+                return;
+            }
+
+            var nextSelected = _selectedDesktopDeviceId is { } current
+                && current != revokedDeviceId
+                && activeDesktops.Any(d => d.Id == current)
+                    ? current
+                    : activeDesktops[0].Id;
+            _selectedDesktopDeviceId = nextSelected;
+            AvailableDesktops = activeDesktops
+                .Select(d => new DesktopTargetOption(d.Id, d.Name, d.Id == nextSelected))
+                .ToList();
+
+            var chosen = activeDesktops.First(d => d.Id == nextSelected);
+            appState.DesktopName = chosen.Name;
+            if (settings is not null)
+                settings.DesktopName = chosen.Name;
+
+            if (TargetDesktopDeviceId == revokedDeviceId)
+            {
+                ResetProtectionCard();
+                _ = LoadCoreAsync(refresh: true);
+            }
+
+            return;
+        }
+
+        if (_selectedDesktopDeviceId == revokedDeviceId || TargetDesktopDeviceId == revokedDeviceId)
+        {
+            _selectedDesktopDeviceId = null;
+            ResetProtectionCard();
+            _ = LoadCoreAsync(refresh: true);
+        }
     }
 
     [RelayCommand]
@@ -182,20 +265,35 @@ public sealed partial class RemoteControlViewModel(
 
     private async Task LoadCoreAsync(bool refresh)
     {
+        var generation = ++_loadGeneration;
+        CancelSafely(_activeLoadCts);
+        using var loadCts = new CancellationTokenSource();
+        _activeLoadCts = loadCts;
+        var effectiveToken = loadCts.Token;
+
         if (refresh)
+        {
+            IsLoading = false;
             IsRefreshing = true;
+        }
         else
+        {
+            IsRefreshing = false;
             IsLoading = true;
+        }
 
         var zone = FamilyCalendar.Resolve(appState.TimeZone);
         var now = Now();
         ErrorMessage = string.Empty;
+        Guid? familyId = null;
 
         try
         {
             if (!appState.IsLinked)
             {
                 _displayedFamilyId = null;
+                _selectedDesktopDeviceId = null;
+                AvailableDesktops = [];
                 IsShowingCachedData = false;
                 CachedBannerText = string.Empty;
                 CancelRateLimitCountdown();
@@ -203,21 +301,41 @@ public sealed partial class RemoteControlViewModel(
                 return;
             }
 
-            var familyId = appState.FamilyId;
+            familyId = appState.FamilyId;
             if (_displayedFamilyId != familyId)
             {
                 _displayedFamilyId = familyId;
+                _selectedDesktopDeviceId = null;
+                AvailableDesktops = [];
                 IsShowingCachedData = false;
                 CachedBannerText = string.Empty;
                 CancelRateLimitCountdown();
                 ResetProtectionCard();
             }
 
-            var protectionOutcome = await TryLoadProtectionStateAsync();
+            var noActiveDesktopOnServer = await RefreshAvailableDesktopsBestEffortAsync(effectiveToken);
+            if (generation != _loadGeneration)
+                return;
+
+            if (noActiveDesktopOnServer)
+            {
+                cache.RemoveProtectionState();
+                IsShowingCachedData = false;
+                CachedBannerText = string.Empty;
+                ResetProtectionCard();
+                return;
+            }
+
+            var requestedDeviceId = _selectedDesktopDeviceId;
+            var protectionOutcome = await TryLoadProtectionStateAsync(requestedDeviceId, effectiveToken);
+            if (generation != _loadGeneration)
+                return;
 
             if (!appState.IsLinked || appState.FamilyId != familyId)
             {
                 _displayedFamilyId = appState.IsLinked ? appState.FamilyId : null;
+                _selectedDesktopDeviceId = null;
+                AvailableDesktops = [];
                 IsShowingCachedData = false;
                 CachedBannerText = string.Empty;
                 ResetProtectionCard();
@@ -229,6 +347,8 @@ public sealed partial class RemoteControlViewModel(
 
             if (protectionOutcome.State is { } liveProtection)
             {
+                _selectedDesktopDeviceId ??= liveProtection.DeviceId != Guid.Empty ? liveProtection.DeviceId : null;
+                UpdateDesktopPickerSelection(_selectedDesktopDeviceId);
                 cache.SaveProtectionState(liveProtection);
                 ApplyProtectionState(liveProtection, zone, now, isFromCache: false);
                 IsShowingCachedData = false;
@@ -237,7 +357,7 @@ public sealed partial class RemoteControlViewModel(
             else if (protectionOutcome.Error is not null)
             {
                 ErrorMessage = CloudErrors.Describe(protectionOutcome.Error);
-                if (cache.TryGetProtectionState(out var cachedProtection, out var protectionSavedAt)
+                if (cache.TryGetProtectionState(requestedDeviceId, out var cachedProtection, out var protectionSavedAt)
                     && cachedProtection is not null)
                 {
                     IsShowingCachedData = true;
@@ -254,18 +374,29 @@ public sealed partial class RemoteControlViewModel(
             }
             else
             {
+                if (requestedDeviceId is { } missingId)
+                    cache.RemoveProtectionState(missingId);
+
                 IsShowingCachedData = false;
                 CachedBannerText = string.Empty;
                 ApplyUnavailableProtectionCard();
             }
         }
+        catch (OperationCanceledException) when (effectiveToken.IsCancellationRequested)
+        {
+        }
         catch (Exception exception)
         {
+            if (generation != _loadGeneration || (appState.IsLinked && appState.FamilyId != familyId))
+                return;
+
             if (CloudErrors.IsUnauthorized(exception))
             {
                 await session.HandleUnauthorizedAsync(exception);
                 if (!appState.IsLinked)
                 {
+                    AvailableDesktops = [];
+                    _selectedDesktopDeviceId = null;
                     CancelRateLimitCountdown();
                     ResetProtectionCard();
                 }
@@ -278,7 +409,8 @@ public sealed partial class RemoteControlViewModel(
             ErrorMessage = CloudErrors.Describe(exception);
 
             if (appState.IsLinked
-                && cache.TryGetProtectionState(out var cachedProtection, out var protectionSavedAt)
+                && appState.FamilyId == familyId
+                && cache.TryGetProtectionState(_selectedDesktopDeviceId, out var cachedProtection, out var protectionSavedAt)
                 && cachedProtection is not null)
             {
                 ApplyProtectionState(cachedProtection, zone, now, isFromCache: true);
@@ -297,17 +429,100 @@ public sealed partial class RemoteControlViewModel(
         }
         finally
         {
-            IsLoading = false;
-            IsRefreshing = false;
+            if (ReferenceEquals(_activeLoadCts, loadCts))
+                _activeLoadCts = null;
+
+            if (generation == _loadGeneration)
+            {
+                IsLoading = false;
+                IsRefreshing = false;
+            }
         }
     }
 
-    private async Task<(ProtectionStateDto? State, Exception? Error, Exception? UnauthorizedException)> TryLoadProtectionStateAsync()
+    private async Task<bool> RefreshAvailableDesktopsBestEffortAsync(CancellationToken cancellationToken)
+    {
+        if (familyAdmin is null)
+            return false;
+
+        try
+        {
+            var devices = await familyAdmin.GetDevicesAsync(cancellationToken);
+            var activeDesktops = ExtractActiveDesktops(devices);
+            if (activeDesktops.Count == 0)
+            {
+                AvailableDesktops = [];
+                _selectedDesktopDeviceId = null;
+                appState.DesktopName = null;
+                if (settings is not null)
+                    settings.DesktopName = null;
+                return true;
+            }
+
+            var selectedId = _selectedDesktopDeviceId is { } existing
+                && activeDesktops.Any(d => d.Id == existing)
+                    ? existing
+                    : activeDesktops[0].Id;
+            _selectedDesktopDeviceId = selectedId;
+            AvailableDesktops = activeDesktops
+                .Select(d => new DesktopTargetOption(d.Id, d.Name, d.Id == selectedId))
+                .ToList();
+
+            var chosen = activeDesktops.First(d => d.Id == selectedId);
+            appState.DesktopName = chosen.Name;
+            if (settings is not null)
+                settings.DesktopName = chosen.Name;
+
+            return false;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            // Device list fetch is best-effort; offline fallback relies on cached protection state.
+            return false;
+        }
+    }
+
+    private static List<DeviceDto> ExtractActiveDesktops(IReadOnlyList<DeviceDto> devices) =>
+        devices
+            .Where(d => d.RevokedAtUtc is null
+                && string.Equals(d.Kind, "Desktop", StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(d => d.LastSeenAtUtc ?? d.CreatedAtUtc)
+            .ToList();
+
+    private void UpdateDesktopPickerSelection(Guid? selectedId)
+    {
+        if (AvailableDesktops.Count == 0)
+            return;
+
+        AvailableDesktops = AvailableDesktops
+            .Select(d => d with { IsSelected = selectedId is { } id && d.Id == id })
+            .ToList();
+
+        if (AvailableDesktops.FirstOrDefault(d => d.IsSelected) is { } chosen)
+        {
+            DesktopDisplayName = chosen.Name;
+            appState.DesktopName = chosen.Name;
+            if (settings is not null)
+                settings.DesktopName = chosen.Name;
+        }
+    }
+
+    private async Task<(ProtectionStateDto? State, Exception? Error, Exception? UnauthorizedException)> TryLoadProtectionStateAsync(
+        Guid? deviceId,
+        CancellationToken cancellationToken)
     {
         try
         {
-            var state = await data.GetProtectionStateAsync();
+            var state = await data.GetProtectionStateAsync(deviceId, cancellationToken);
             return (state, null, null);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex) when (CloudErrors.IsUnauthorized(ex))
         {
@@ -775,6 +990,25 @@ public sealed partial class RemoteControlViewModel(
         OnPropertyChanged(nameof(ProtectionAccessibilityDescription));
         OnPropertyChanged(nameof(ToggleButtonAccessibilityDescription));
         OnPropertyChanged(nameof(CanRetryCommand));
+    }
+
+    private bool IsDisplayedFamilyCurrent() =>
+        appState.IsLinked
+            ? _displayedFamilyId == appState.FamilyId
+            : _displayedFamilyId is null;
+
+    private static void CancelSafely(CancellationTokenSource? cts)
+    {
+        if (cts is null)
+            return;
+
+        try
+        {
+            cts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
     }
 
     private DateTimeOffset Now() => clock?.Invoke() ?? DateTimeOffset.UtcNow;

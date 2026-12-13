@@ -19,6 +19,8 @@ public sealed class PushNotificationPresenter
 {
     public const string ChannelId = "edufocus_alerts";
     private const string ChannelName = "Cảnh báo EduFocus";
+    private static readonly object PostedIdsGate = new();
+    private static readonly HashSet<int> PostedAlertNotificationIds = [];
 
     public void EnsureChannel()
     {
@@ -103,6 +105,37 @@ public sealed class PushNotificationPresenter
             .SetCategory(Notification.CategoryStatus)
             .SetVisibility(NotificationVisibility.Private);
 
+        lock (PostedIdsGate)
+        {
+            PostedAlertNotificationIds.Add(notificationId);
+        }
+
         manager.Notify(notificationId, builder.Build());
+    }
+
+    public static void ClearAlertNotifications()
+    {
+        try
+        {
+            var manager = (NotificationManager?)Application.Context.GetSystemService(Context.NotificationService);
+            if (manager is null)
+                return;
+
+            int[] idsToCancel;
+            lock (PostedIdsGate)
+            {
+                idsToCancel = [.. PostedAlertNotificationIds];
+                PostedAlertNotificationIds.Clear();
+            }
+
+            foreach (var id in idsToCancel)
+            {
+                manager.Cancel(id);
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Clearing alert notifications failed: {ex.GetType().Name}");
+        }
     }
 }

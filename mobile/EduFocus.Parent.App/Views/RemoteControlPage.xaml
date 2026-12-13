@@ -79,6 +79,42 @@
                                    HorizontalOptions="Center"
                                    Margin="0,8" />
 
+                <Border IsVisible="{Binding HasMultipleDesktops}"
+                        Style="{StaticResource CardBorder}"
+                        Padding="14,12"
+                        AutomationId="RemoteControlDesktopPickerCard">
+                    <VerticalStackLayout Spacing="10">
+                        <Label Text="CHỌN MÁY TÍNH HỌC SINH"
+                               Style="{StaticResource EyebrowLabel}" />
+                        <FlexLayout BindableLayout.ItemsSource="{Binding AvailableDesktops}"
+                                    Wrap="Wrap"
+                                    JustifyContent="Start"
+                                    AlignItems="Center">
+                            <BindableLayout.ItemTemplate>
+                                <DataTemplate x:DataType="vm:DesktopTargetOption">
+                                    <Button Text="{Binding Name}"
+                                            Command="{Binding Source={RelativeSource AncestorType={x:Type vm:RemoteControlViewModel}}, Path=SelectDesktopCommand}"
+                                            CommandParameter="{Binding Id}"
+                                            HeightRequest="38"
+                                            Padding="14,0"
+                                            Margin="0,0,8,8"
+                                            FontSize="13"
+                                            CornerRadius="19"
+                                            BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceAltLight}, Dark={StaticResource SurfaceAltDark}}"
+                                            TextColor="{AppThemeBinding Light=#1E293B, Dark=#E2E8F0}">
+                                        <Button.Triggers>
+                                            <DataTrigger TargetType="Button" Binding="{Binding IsSelected}" Value="True">
+                                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                                <Setter Property="TextColor" Value="White" />
+                                            </DataTrigger>
+                                        </Button.Triggers>
+                                    </Button>
+                                </DataTemplate>
+                            </BindableLayout.ItemTemplate>
+                        </FlexLayout>
+                    </VerticalStackLayout>
+                </Border>
+
                 <Border IsVisible="{Binding HasProtectionCard}"
                         Style="{StaticResource CardBorder}"
                         AutomationId="RemoteProtectionControlCard"

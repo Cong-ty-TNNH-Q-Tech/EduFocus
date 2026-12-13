@@ -113,7 +113,13 @@ public partial class AppShell : Shell
                     Debug.WriteLine($"Initial subscription check failed: {ex.GetType().Name}");
                 }
 
-                if (subscriptionStore.IsPaywallRequired)
+                var settings = ServiceHelper.GetService<EduFocus.Parent.Core.Settings.ParentSettingsStore>();
+                if (!settings.QuietHoursOnboardingDone)
+                {
+                    PushTapRouter.ConsumePending();
+                    await GoToAsync("quiet-hours-onboarding", animate: false);
+                }
+                else if (subscriptionStore.IsPaywallRequired)
                 {
                     PushTapRouter.ConsumePending();
                     await GoToAsync("paywall", animate: false);
@@ -259,6 +265,7 @@ public partial class AppShell : Shell
                 ServiceHelper.GetService<NotificationBadgeService>().Reset();
                 _ = ServiceHelper.GetService<ISnapshotKeyStore>().ClearAsync();
                 ServiceHelper.GetService<PushNotificationDedupe>().Clear();
+                PushNotificationPresenter.ClearAlertNotifications();
                 ServiceHelper.GetService<SubscriptionStateStore>().Clear();
                 ServiceHelper.GetService<PushCoordinator>().OnUnlinked();
                 await GoToAsync("//welcome", animate: false);

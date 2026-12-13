@@ -1,6 +1,7 @@
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using EduFocus.Cloud.Contracts.Notifications;
+using EduFocus.Parent.Core.Push;
 using EduFocus.Parent.Core.Settings;
 
 namespace EduFocus.Parent.Core.Presentation;
@@ -10,12 +11,34 @@ namespace EduFocus.Parent.Core.Presentation;
 /// using the server's <see cref="NotificationDto.CreatedAtUtc"/> high-water mark so phone/server clock skew
 /// never causes permanently unread or missed badges.
 /// </summary>
-public sealed partial class NotificationBadgeService(
-    IParentDataService data,
-    ParentDataCache cache,
-    AppState appState,
-    ParentSettingsStore settings) : ObservableObject
+public sealed partial class NotificationBadgeService : ObservableObject, IDisposable
 {
+    private readonly IParentDataService data;
+    private readonly ParentDataCache cache;
+    private readonly AppState appState;
+    private readonly ParentSettingsStore settings;
+    private readonly PushEventHub? _pushEvents;
+    private bool _disposed;
+
+    public NotificationBadgeService(
+        IParentDataService data,
+        ParentDataCache cache,
+        AppState appState,
+        ParentSettingsStore settings,
+        PushEventHub? pushEvents = null)
+    {
+        this.data = data;
+        this.cache = cache;
+        this.appState = appState;
+        this.settings = settings;
+        _pushEvents = pushEvents;
+
+        if (_pushEvents is not null)
+        {
+            _pushEvents.Received += OnPushReceived;
+        }
+    }
+
     [ObservableProperty] private int _unreadCount;
     [ObservableProperty] private bool _hasMoreThanFirstPage;
 
@@ -113,5 +136,35 @@ public sealed partial class NotificationBadgeService(
     {
         HasMoreThanFirstPage = false;
         UnreadCount = 0;
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+
+        _disposed = true;
+        if (_pushEvents is not null)
+        {
+            _pushEvents.Received -= OnPushReceived;
+        }
+    }
+
+    private void OnPushReceived(PushNotificationPayload payload)
+    {
+        if (!appState.IsLinked
+            || payload.Type is PushNotificationType.CommandCompleted or PushNotificationType.SubscriptionUpdated)
+        {
+            return;
+        }
+
+        // Optimistically show an unread indicator immediately even if OverviewPage is within
+        // its 15-second AutoReloadCooldown, then reconcile exact count from server.
+        if (UnreadCount <= 0)
+        {
+            UnreadCount = 1;
+        }
+
+        _ = RefreshAsync();
     }
 }

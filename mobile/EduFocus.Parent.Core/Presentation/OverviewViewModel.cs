@@ -15,6 +15,8 @@ public sealed partial class OverviewViewModel : ObservableObject
     private readonly Func<DateTimeOffset>? _clock;
     private readonly NotificationBadgeService? _badgeService;
     private Guid? _displayedFamilyId;
+    private long _loadGeneration;
+    private CancellationTokenSource? _activeLoadCts;
 
     public OverviewViewModel(
         IParentDataService data,
@@ -83,7 +85,7 @@ public sealed partial class OverviewViewModel : ObservableObject
 
     public async Task LoadAsync()
     {
-        if (IsLoading || IsRefreshing)
+        if ((IsLoading || IsRefreshing) && IsDisplayedFamilyCurrent())
             return;
 
         await LoadCoreAsync(refresh: false);
@@ -94,8 +96,8 @@ public sealed partial class OverviewViewModel : ObservableObject
     {
         // RefreshView sets IsRefreshing before it invokes this command, so a
         // guard on IsRefreshing would swallow every pull-to-refresh and leave
-        // the spinner stuck. Only an in-flight full load blocks a refresh.
-        if (IsLoading)
+        // the spinner stuck. Only an in-flight full load for the SAME family blocks a refresh.
+        if (IsLoading && IsDisplayedFamilyCurrent())
         {
             IsRefreshing = false;
             return;
@@ -106,10 +108,22 @@ public sealed partial class OverviewViewModel : ObservableObject
 
     private async Task LoadCoreAsync(bool refresh)
     {
+        var generation = ++_loadGeneration;
+        CancelSafely(_activeLoadCts);
+        using var loadCts = new CancellationTokenSource();
+        _activeLoadCts = loadCts;
+        var effectiveToken = loadCts.Token;
+
         if (refresh)
+        {
+            IsLoading = false;
             IsRefreshing = true;
+        }
         else
+        {
+            IsRefreshing = false;
             IsLoading = true;
+        }
 
         var zone = FamilyCalendar.Resolve(_appState.TimeZone);
         var now = Now();
@@ -117,6 +131,7 @@ public sealed partial class OverviewViewModel : ObservableObject
         GreetingText = Greeting(TimeZoneInfo.ConvertTime(now, zone));
         TodayText = $"Hôm nay, {VietnameseFormat.DateLong(today)}";
         ErrorMessage = string.Empty;
+        Guid? familyId = null;
 
         try
         {
@@ -130,7 +145,7 @@ public sealed partial class OverviewViewModel : ObservableObject
                 return;
             }
 
-            var familyId = _appState.FamilyId;
+            familyId = _appState.FamilyId;
             if (_displayedFamilyId != familyId)
             {
                 _displayedFamilyId = familyId;
@@ -140,9 +155,9 @@ public sealed partial class OverviewViewModel : ObservableObject
                 Apply(null, zone);
             }
 
-            var daysTask = _data.GetDailyAsync(today, today);
+            var daysTask = _data.GetDailyAsync(today, today, effectiveToken);
             var badgeTask = _badgeService is not null
-                ? _badgeService.RefreshAsync()
+                ? _badgeService.RefreshAsync(effectiveToken)
                 : Task.CompletedTask;
 
             IReadOnlyList<DailySummaryDto> days;
@@ -154,6 +169,9 @@ public sealed partial class OverviewViewModel : ObservableObject
             {
                 await badgeTask;
             }
+
+            if (generation != _loadGeneration)
+                return;
 
             if (!_appState.IsLinked || _appState.FamilyId != familyId)
             {
@@ -171,8 +189,14 @@ public sealed partial class OverviewViewModel : ObservableObject
             IsShowingCachedData = false;
             CachedBannerText = string.Empty;
         }
+        catch (OperationCanceledException) when (effectiveToken.IsCancellationRequested)
+        {
+        }
         catch (Exception exception)
         {
+            if (generation != _loadGeneration || (_appState.IsLinked && _appState.FamilyId != familyId))
+                return;
+
             if (CloudErrors.IsUnauthorized(exception))
             {
                 await _session.HandleUnauthorizedAsync(exception);
@@ -189,6 +213,7 @@ public sealed partial class OverviewViewModel : ObservableObject
             ErrorMessage = CloudErrors.Describe(exception);
 
             if (_appState.IsLinked
+                && _appState.FamilyId == familyId
                 && _cache.TryGetDaily(out var cached, out var savedAt)
                 && cached.FirstOrDefault(d => d.LocalDate == today) is { } cachedToday)
             {
@@ -206,8 +231,14 @@ public sealed partial class OverviewViewModel : ObservableObject
         }
         finally
         {
-            IsLoading = false;
-            IsRefreshing = false;
+            if (ReferenceEquals(_activeLoadCts, loadCts))
+                _activeLoadCts = null;
+
+            if (generation == _loadGeneration)
+            {
+                IsLoading = false;
+                IsRefreshing = false;
+            }
         }
     }
 
@@ -244,6 +275,25 @@ public sealed partial class OverviewViewModel : ObservableObject
         ShowCoverageWarning = summary.CoveragePercent is { } coverage && coverage < 50;
         LastUpdatedText =
             $"Cập nhật lúc {VietnameseFormat.DateTimeLocal(summary.GeneratedAtUtc, zone)}";
+    }
+
+    private bool IsDisplayedFamilyCurrent() =>
+        _appState.IsLinked
+            ? _displayedFamilyId == _appState.FamilyId
+            : _displayedFamilyId is null;
+
+    private static void CancelSafely(CancellationTokenSource? cts)
+    {
+        if (cts is null)
+            return;
+
+        try
+        {
+            cts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
     }
 
     private DateTimeOffset Now() => _clock?.Invoke() ?? DateTimeOffset.UtcNow;

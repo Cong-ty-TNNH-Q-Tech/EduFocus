@@ -30,6 +30,7 @@ public sealed class ParentDataCache(
     public const string DailyKey = "edufocus.parent.cache.daily";
     public const string NotificationsKey = "edufocus.parent.cache.notifications";
     public const string ProtectionKey = "edufocus.parent.cache.protection";
+    public const string ProtectionDevicesIndexKey = "edufocus.parent.cache.protection.devices";
 
     /// <summary>
     /// Retains at least 35 calendar days so 31-day report history survives
@@ -100,13 +101,54 @@ public sealed class ParentDataCache(
     public void SaveProtectionState(ProtectionStateDto state)
     {
         ArgumentNullException.ThrowIfNull(state);
-        Save(ProtectionKey, new ProtectionCacheEntry(Now(), state));
+        var entry = new ProtectionCacheEntry(Now(), state);
+        Save(ProtectionKey, entry);
+        if (state.DeviceId != Guid.Empty)
+        {
+            Save(DeviceProtectionKey(state.DeviceId), entry);
+            var indexedIds = Read<List<Guid>>(ProtectionDevicesIndexKey) ?? [];
+            if (!indexedIds.Contains(state.DeviceId))
+            {
+                indexedIds.Add(state.DeviceId);
+                Save(ProtectionDevicesIndexKey, indexedIds);
+            }
+        }
     }
 
-    public bool TryGetProtectionState(out ProtectionStateDto? state, out DateTimeOffset savedAt)
+    public bool TryGetProtectionState(out ProtectionStateDto? state, out DateTimeOffset savedAt) =>
+        TryGetProtectionState(deviceId: null, out state, out savedAt);
+
+    public bool TryGetProtectionState(
+        Guid? deviceId,
+        out ProtectionStateDto? state,
+        out DateTimeOffset savedAt)
     {
         state = null;
         savedAt = default;
+
+        if (deviceId is { } id && id != Guid.Empty)
+        {
+            var deviceEntry = Read<ProtectionCacheEntry>(DeviceProtectionKey(id));
+            if (deviceEntry?.State is not null && Now() - deviceEntry.SavedAtUtc <= _protectionMaxAge)
+            {
+                state = deviceEntry.State;
+                savedAt = deviceEntry.SavedAtUtc;
+                return true;
+            }
+
+            var fallbackEntry = Read<ProtectionCacheEntry>(ProtectionKey);
+            if (fallbackEntry?.State is not null
+                && fallbackEntry.State.DeviceId == id
+                && Now() - fallbackEntry.SavedAtUtc <= _protectionMaxAge)
+            {
+                state = fallbackEntry.State;
+                savedAt = fallbackEntry.SavedAtUtc;
+                return true;
+            }
+
+            return false;
+        }
+
         var entry = Read<ProtectionCacheEntry>(ProtectionKey);
         if (entry?.State is null || Now() - entry.SavedAtUtc > _protectionMaxAge)
             return false;
@@ -116,12 +158,53 @@ public sealed class ParentDataCache(
         return true;
     }
 
+    public void RemoveProtectionState(Guid? deviceId = null)
+    {
+        if (deviceId is { } id && id != Guid.Empty)
+        {
+            store.Remove(DeviceProtectionKey(id));
+            var defaultEntry = Read<ProtectionCacheEntry>(ProtectionKey);
+            if (defaultEntry?.State?.DeviceId == id)
+            {
+                store.Remove(ProtectionKey);
+            }
+
+            var indexedIds = Read<List<Guid>>(ProtectionDevicesIndexKey);
+            if (indexedIds is not null && indexedIds.Remove(id))
+            {
+                Save(ProtectionDevicesIndexKey, indexedIds);
+            }
+
+            return;
+        }
+
+        ClearAllProtectionStates();
+    }
+
     public void Clear()
     {
         store.Remove(DailyKey);
         store.Remove(NotificationsKey);
-        store.Remove(ProtectionKey);
+        ClearAllProtectionStates();
     }
+
+    private void ClearAllProtectionStates()
+    {
+        store.Remove(ProtectionKey);
+        var indexedIds = Read<List<Guid>>(ProtectionDevicesIndexKey);
+        if (indexedIds is not null)
+        {
+            foreach (var id in indexedIds)
+            {
+                store.Remove(DeviceProtectionKey(id));
+            }
+        }
+
+        store.Remove(ProtectionDevicesIndexKey);
+    }
+
+    private static string DeviceProtectionKey(Guid deviceId) =>
+        $"{ProtectionKey}.{deviceId:D}";
 
     private DateTimeOffset Now() => clock?.Invoke() ?? DateTimeOffset.UtcNow;
 

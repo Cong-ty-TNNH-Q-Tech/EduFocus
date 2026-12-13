@@ -263,6 +263,8 @@ public partial class PairingPage : ContentPage, IQueryAttributable
             WssPushService.Stop();
             ServiceHelper.GetService<SessionExpiryService>().Reset();
             ServiceHelper.GetService<PushNotificationDedupe>().Clear();
+            PushNotificationPresenter.ClearAlertNotifications();
+            ServiceHelper.GetService<NotificationBadgeService>().Reset();
             ServiceHelper.GetService<LiveSnapshotViewModel>().ResetAllState();
 
             var subscriptionStore = ServiceHelper.GetService<SubscriptionStateStore>();
