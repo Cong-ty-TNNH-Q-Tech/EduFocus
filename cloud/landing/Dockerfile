@@ -19,7 +19,9 @@ RUN npm run typecheck \
     && test -f en/index.html \
     && test -f site.webmanifest \
     && test -f en/site.webmanifest \
-    && test -f assets/styles.css \
+    && ls assets/*.*.css >/dev/null 2>&1 \
+    && ls assets/*.*.js >/dev/null 2>&1 \
+    && test ! -f assets/styles.css \
     && test -f assets/og-card.png \
     && test -f robots.txt \
     && test -f sitemap.xml \

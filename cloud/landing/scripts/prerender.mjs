@@ -51,13 +51,33 @@ for (const def of routeDefinitions) {
   });
 }
 
+const rawPublicUrl = (process.env.EDUFOCUS_CLOUD_PUBLIC_URL ?? '').trim().replace(/\/+$/, '');
+const publicUrl = /^https?:\/\/[A-Za-z0-9._:-]+(\/[A-Za-z0-9._~/-]*)?$/.test(rawPublicUrl)
+  ? rawPublicUrl
+  : '';
+
+function qualifyUrl(path) {
+  return publicUrl ? `${publicUrl}${path}` : path;
+}
+
 function applyRouteSeoLinks(html, { canonicalPath, viPath, enPath }) {
-  return html
-    .replace(/<link rel="canonical" href="[^"]*"\s*\/?>/, `<link rel="canonical" href="${canonicalPath}" />`)
-    .replace(/<link rel="alternate" hreflang="vi" href="[^"]*"\s*\/?>/, `<link rel="alternate" hreflang="vi" href="${viPath}" />`)
-    .replace(/<link rel="alternate" hreflang="en" href="[^"]*"\s*\/?>/, `<link rel="alternate" hreflang="en" href="${enPath}" />`)
-    .replace(/<link rel="alternate" hreflang="x-default" href="[^"]*"\s*\/?>/, `<link rel="alternate" hreflang="x-default" href="${viPath}" />`)
-    .replace(/<meta property="og:url" content="[^"]*"\s*\/?>/, `<meta property="og:url" content="${canonicalPath}" />`);
+  const canonicalUrl = qualifyUrl(canonicalPath);
+  const viUrl = qualifyUrl(viPath);
+  const enUrl = qualifyUrl(enPath);
+  let next = html
+    .replace(/<link rel="canonical" href="[^"]*"\s*\/?>/, `<link rel="canonical" href="${canonicalUrl}" />`)
+    .replace(/<link rel="alternate" hreflang="vi" href="[^"]*"\s*\/?>/, `<link rel="alternate" hreflang="vi" href="${viUrl}" />`)
+    .replace(/<link rel="alternate" hreflang="en" href="[^"]*"\s*\/?>/, `<link rel="alternate" hreflang="en" href="${enUrl}" />`)
+    .replace(/<link rel="alternate" hreflang="x-default" href="[^"]*"\s*\/?>/, `<link rel="alternate" hreflang="x-default" href="${viUrl}" />`)
+    .replace(/<meta property="og:url" content="[^"]*"\s*\/?>/, `<meta property="og:url" content="${canonicalUrl}" />`);
+
+  if (publicUrl) {
+    next = next
+      .replace('property="og:image" content="/assets/og-card.png"', `property="og:image" content="${publicUrl}/assets/og-card.png"`)
+      .replace('name="twitter:image" content="/assets/og-card.png"', `name="twitter:image" content="${publicUrl}/assets/og-card.png"`);
+  }
+
+  return next;
 }
 
 for (const route of routes) {
@@ -67,6 +87,20 @@ for (const route of routes) {
   const withAppHtml = route.template.replace('<!--app-html-->', appHtml);
   const rendered = applyRouteSeoLinks(withAppHtml, route);
   await writeFile(outPath, rendered, 'utf8');
+}
+
+if (publicUrl) {
+  const sitemapPath = resolve(rootDir, 'dist/sitemap.xml');
+  const sitemapXml = await readFile(sitemapPath, 'utf8');
+  await writeFile(sitemapPath, sitemapXml.replaceAll('https://edufocus.local', publicUrl), 'utf8');
+
+  const robotsPath = resolve(rootDir, 'dist/robots.txt');
+  const robotsTxt = await readFile(robotsPath, 'utf8');
+  await writeFile(
+    robotsPath,
+    robotsTxt.replace(/^Sitemap:\s*\/sitemap\.xml$/m, `Sitemap: ${publicUrl}/sitemap.xml`),
+    'utf8',
+  );
 }
 
 await rm(resolve(rootDir, '.ssr-temp'), { recursive: true, force: true });

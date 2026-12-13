@@ -43,14 +43,9 @@ export default defineConfig(({ isSsrBuild }) => ({
             en: resolve(rootDir, 'en/index.html'),
           },
           output: {
-            entryFileNames: 'assets/[name]-[hash].js',
-            chunkFileNames: 'assets/[name]-[hash].js',
-            assetFileNames: (assetInfo) => {
-              if (assetInfo.names?.some((name) => name.endsWith('.css'))) {
-                return 'assets/styles.css';
-              }
-              return 'assets/[name]-[hash][extname]';
-            },
+            entryFileNames: 'assets/[name].[hash].js',
+            chunkFileNames: 'assets/[name].[hash].js',
+            assetFileNames: 'assets/[name].[hash][extname]',
           },
         },
       },
