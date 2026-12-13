@@ -247,9 +247,9 @@ public partial class PairingPage : ContentPage, IQueryAttributable
 
     private async Task<bool> ConfirmReplaceAsync() =>
         await DisplayAlertAsync(
-            "Thay thế liên kết?",
-            "Điện thoại này đang ghép nối với một máy tính. Ghép nối mã mới sẽ ngắt liên kết cũ.",
-            "Thay thế",
+            "Thêm máy tính hoặc đổi liên kết?",
+            "Nếu mã ghép nối thuộc máy tính học sinh mới trên cùng máy chủ, máy tính đó sẽ được thêm vào gia đình hiện tại và giữ nguyên gói bản quyền. Nếu thuộc gia đình hoặc máy chủ khác, liên kết cũ sẽ được thay thế.",
+            "Tiếp tục",
             "Hủy");
 
     private async void OnPairingSucceeded(object? sender, EventArgs e)
@@ -260,15 +260,19 @@ public partial class PairingPage : ContentPage, IQueryAttributable
         _completingPairing = true;
         try
         {
+            var preservedFamily = _viewModel.LastClaimPreservedFamily;
             WssPushService.Stop();
             ServiceHelper.GetService<SessionExpiryService>().Reset();
-            ServiceHelper.GetService<PushNotificationDedupe>().Clear();
-            PushNotificationPresenter.ClearAlertNotifications();
-            ServiceHelper.GetService<NotificationBadgeService>().Reset();
             ServiceHelper.GetService<LiveSnapshotViewModel>().ResetAllState();
 
             var subscriptionStore = ServiceHelper.GetService<SubscriptionStateStore>();
-            subscriptionStore.Clear();
+            if (!preservedFamily)
+            {
+                ServiceHelper.GetService<PushNotificationDedupe>().Clear();
+                PushNotificationPresenter.ClearAlertNotifications();
+                ServiceHelper.GetService<NotificationBadgeService>().Reset();
+                subscriptionStore.Clear();
+            }
 
             _ = ServiceHelper.GetService<ILiveSnapshotService>().EnsureDeviceSnapshotKeyRegisteredAsync();
 

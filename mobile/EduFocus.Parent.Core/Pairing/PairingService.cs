@@ -143,28 +143,57 @@ public sealed class PairingService(
 
         var wasLinked = appState.IsLinked;
         var previousBaseUrl = appState.CloudBaseUrl ?? settings.CloudBaseUrl;
+        var previousFamilyId = appState.FamilyId ?? settings.FamilyId;
         var previousDeviceId = appState.DeviceId ?? settings.DeviceId;
         var previousToken = wasLinked && previousDeviceId is not null
             ? await TryReadTokenAsync(cancellationToken)
             : null;
 
         var normalizedUrl = cloudBaseUrl!.GetLeftPart(UriPartial.Path).TrimEnd('/');
+        var hasPreviousBaseUri = TryParseBaseUrl(previousBaseUrl, out var previousBaseUri);
+        var sameCloudOrigin = wasLinked
+            && !string.IsNullOrWhiteSpace(previousToken)
+            && hasPreviousBaseUri
+            && Uri.Compare(
+                previousBaseUri,
+                cloudBaseUrl!,
+                UriComponents.SchemeAndServer,
+                UriFormat.Unescaped,
+                StringComparison.OrdinalIgnoreCase) == 0;
+
+        var claimRequest = new ClaimPairingRequest(
+            code,
+            deviceName,
+            platform,
+            Truncate(identity.AppVersion, 32),
+            claim.SessionId?.ToString("D"),
+            Truncate(identity.TimeZoneId, 64));
 
         ClaimPairingResponse response;
+        var previousTokenAlreadyRevoked = false;
         try
         {
-            response = await api.PostAsync<ClaimPairingRequest, ClaimPairingResponse>(
-                ClaimPath,
-                new ClaimPairingRequest(
-                    code,
-                    deviceName,
-                    platform,
-                    Truncate(identity.AppVersion, 32),
-                    claim.SessionId?.ToString("D"),
-                    Truncate(identity.TimeZoneId, 64)),
-                cloudBaseUrl!,
-                authenticated: false,
-                cancellationToken);
+            try
+            {
+                response = await api.PostAsync<ClaimPairingRequest, ClaimPairingResponse>(
+                    ClaimPath,
+                    claimRequest,
+                    cloudBaseUrl!,
+                    authenticated: sameCloudOrigin,
+                    cancellationToken);
+            }
+            catch (CloudApiException ex) when (sameCloudOrigin && ex.StatusCode == 401)
+            {
+                // The phone's previous bearer token was already revoked remotely;
+                // fall back cleanly to an unauthenticated claim so re-pairing still succeeds (#234).
+                previousTokenAlreadyRevoked = true;
+                response = await api.PostAsync<ClaimPairingRequest, ClaimPairingResponse>(
+                    ClaimPath,
+                    claimRequest,
+                    cloudBaseUrl!,
+                    authenticated: false,
+                    cancellationToken);
+            }
         }
         catch (CloudApiException ex)
         {
@@ -208,21 +237,33 @@ public sealed class PairingService(
                 PairingFailure.Configuration);
         }
 
-        // Cached reports belong to the previous family; drop them before the
-        // new link becomes visible to the screens.
-        cache.Clear();
+        var preservedExistingFamily = sameCloudOrigin
+            && !previousTokenAlreadyRevoked
+            && previousFamilyId is { } existingFamilyId
+            && existingFamilyId == response.FamilyId;
+        var preservedExistingDevice = sameCloudOrigin
+            && !previousTokenAlreadyRevoked
+            && previousDeviceId is { } existingDeviceId
+            && existingDeviceId == response.DeviceId;
+
+        if (!preservedExistingFamily)
+        {
+            // Cached reports and push state belong to a different family; drop them before
+            // the new family link becomes visible to the screens.
+            cache.Clear();
+            settings.ClearPushEndpoint();
+            settings.PushVapidPublicKey = null;
+            settings.PushAppVersion = null;
+            settings.PushWebSocketEnabled = false;
+            settings.QuietHoursOnboardingDone = false;
+            settings.NotificationsLastSeenUtc = null;
+        }
 
         settings.CloudBaseUrl = normalizedUrl;
         settings.FamilyId = response.FamilyId;
         settings.DeviceId = response.DeviceId;
         settings.DesktopName = response.DesktopName;
         settings.TimeZoneId = response.TimeZoneId;
-        settings.ClearPushEndpoint();
-        settings.PushVapidPublicKey = null;
-        settings.PushAppVersion = null;
-        settings.PushWebSocketEnabled = false;
-        settings.QuietHoursOnboardingDone = false;
-        settings.NotificationsLastSeenUtc = null;
 
         appState.CommitLinkTransition(
             normalizedUrl,
@@ -231,13 +272,15 @@ public sealed class PairingService(
             response.TimeZoneId,
             response.DesktopName);
 
-        // Retire the replaced device only now that the new link is active.
-        // Uses the old token explicitly so the new link is never touched; if
-        // the server is unreachable, stage it in PendingRevoke for background retry.
+        // Retire the replaced device only when switching to a DIFFERENT mobile device registration.
+        // Never self-revoke when adopting a 2nd student PC into the same family or idempotently
+        // re-claiming on the same family (#234).
         if (wasLinked
+            && !preservedExistingDevice
+            && !previousTokenAlreadyRevoked
             && previousDeviceId is { } oldDeviceId
             && !string.IsNullOrWhiteSpace(previousToken)
-            && TryParseBaseUrl(previousBaseUrl, out var previousBaseUri))
+            && hasPreviousBaseUri)
         {
             var revoked = await TryRevokeDeviceCoreAsync(
                 previousBaseUri,

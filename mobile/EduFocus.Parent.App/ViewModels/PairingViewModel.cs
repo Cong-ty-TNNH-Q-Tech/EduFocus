@@ -51,6 +51,8 @@ public sealed partial class PairingViewModel : ObservableObject
 
     public event EventHandler? PairingSucceeded;
 
+    public bool LastClaimPreservedFamily { get; private set; }
+
     public Func<Task<bool>>? ConfirmReplaceAsync { get; set; }
 
     public bool IsNotBusy => !IsBusy;
@@ -78,7 +80,7 @@ public sealed partial class PairingViewModel : ObservableObject
 
     public string LinkedBannerText =>
         $"Điện thoại đang ghép nối với {(_appState.DesktopName ?? _settings.DesktopName ?? "một máy tính")}. "
-        + "Ghép nối mã mới sẽ thay thế liên kết hiện tại.";
+        + "Quét mã từ máy tính học sinh mới trên cùng máy chủ sẽ thêm máy tính vào gia đình hiện tại; nếu khác gia đình/máy chủ, liên kết cũ sẽ được thay thế.";
 
     private string DefaultCloudBaseUrl =>
         _settings.CloudBaseUrl ?? _appState.CloudBaseUrl ?? BuildConfig.CloudRelayBaseUrl;
@@ -255,11 +257,13 @@ public sealed partial class PairingViewModel : ObservableObject
     private async Task ClaimAsync(string code, string cloudBaseUrl, Guid? sessionId)
     {
         var replacing = _appState.IsLinked;
+        var previousFamilyId = _appState.FamilyId ?? _settings.FamilyId;
         if (replacing && ConfirmReplaceAsync is { } confirm && !await confirm())
             return;
 
         IsBusy = true;
-        SetStatus(replacing ? "Đang thay thế liên kết cũ..." : "Đang ghép nối...", false);
+        LastClaimPreservedFamily = false;
+        SetStatus(replacing ? "Đang ghép nối thiết bị..." : "Đang ghép nối...", false);
 
         try
         {
@@ -267,6 +271,10 @@ public sealed partial class PairingViewModel : ObservableObject
                 new PairingClaim(code, cloudBaseUrl, sessionId),
                 Identity(),
                 replaceExisting: replacing);
+
+            LastClaimPreservedFamily = replacing
+                && previousFamilyId is { } existingFamilyId
+                && existingFamilyId == response.FamilyId;
 
             IsScannerActive = false;
             CameraPermissionDenied = false;
