@@ -1,8 +1,15 @@
+import { StrictMode } from 'react';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { hydrateRoot } from 'react-dom/client';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { App, parseRouteOrHashAppId } from '../App';
+import {
+  App,
+  buildLocalizedRoutePath,
+  extractKnownRouteSlug,
+  parseRouteOrHashAppId,
+} from '../App';
 import { MAC_DESKTOP_CONTENT } from '../data/macDesktopData';
 import { renderPage } from '../entry-server';
 import {
@@ -359,5 +366,57 @@ describe('EduFocus Authentic MacBook Pro / macOS Sequoia Desktop Experience', ()
     expect(screen.queryByRole('dialog', { name: 'Launchpad' })).not.toBeInTheDocument();
     expect(container.querySelectorAll('h1').length).toBe(1);
     expect(container.querySelectorAll('[style]').length).toBe(0);
+  });
+
+  it('hydrates React 19 SSR sub-routes without mismatch errors and preserves sub-route slugs across VI/EN switches (#224)', async () => {
+    const hydrationErrors: unknown[] = [];
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const originalUrl = window.location.pathname;
+    window.history.replaceState(null, '', '/dpia/');
+
+    try {
+      const ssrHtml = renderPage('vi', 'privacy', 'dpia');
+      container.innerHTML = ssrHtml;
+
+      const initialAppId = parseRouteOrHashAppId(window.location.pathname, '') ?? undefined;
+      const initialRouteSlug = extractKnownRouteSlug(window.location.pathname) ?? undefined;
+      expect(initialAppId).toBe('privacy');
+      expect(initialRouteSlug).toBe('dpia');
+      expect(buildLocalizedRoutePath('en', initialRouteSlug)).toBe('/en/dpia/');
+
+      let root: ReturnType<typeof hydrateRoot> | null = null;
+      await act(async () => {
+        root = hydrateRoot(
+          container,
+          <StrictMode>
+            <App
+              initialLocale="vi"
+              initialAppId={initialAppId}
+              initialRouteSlug={initialRouteSlug}
+            />
+          </StrictMode>,
+          {
+            onRecoverableError: (err) => hydrationErrors.push(err),
+          },
+        );
+      });
+
+      expect(hydrationErrors).toHaveLength(0);
+      const enLink = within(container).getByRole('link', { name: 'EN' });
+      expect(enLink).toHaveAttribute('href', '/en/dpia/');
+
+      fireEvent.click(enLink);
+      expect(window.location.pathname).toBe('/en/dpia/');
+      const viLink = within(container).getByRole('link', { name: 'VI' });
+      expect(viLink).toHaveAttribute('href', '/dpia/');
+
+      await act(async () => {
+        root?.unmount();
+      });
+    } finally {
+      window.history.replaceState(null, '', originalUrl);
+      container.remove();
+    }
   });
 });

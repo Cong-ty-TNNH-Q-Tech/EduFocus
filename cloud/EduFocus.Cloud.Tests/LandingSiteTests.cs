@@ -242,11 +242,22 @@ public sealed class LandingSiteTests
         var entrypoint = File.ReadAllText(Path.Combine(LandingRoot, "docker-entrypoint.sh"));
         Assert.Contains("EDUFOCUS_CLOUD_PUBLIC_URL", entrypoint, StringComparison.Ordinal);
         Assert.Contains("/tmp/site", entrypoint, StringComparison.Ordinal);
+        Assert.Contains("find \"$SITE_DST\" -type f -name '*.html'", entrypoint, StringComparison.Ordinal);
 
         var envExample = File.ReadAllText(Path.Combine(CloudRoot, ".env.example"));
         Assert.Contains("LANDING_PORT=8081", envExample, StringComparison.Ordinal);
         Assert.Contains("JOBS_COMMAND_DAYS=30", envExample, StringComparison.Ordinal);
+        Assert.Contains("JOBS_PENDING_PAYMENT_DAYS=7", envExample, StringComparison.Ordinal);
         Assert.Contains("RATE_LIMIT_COMMAND_CREATE_PER_HOUR=10", envExample, StringComparison.Ordinal);
+        Assert.Contains("BILLING_VIETQR_ACCOUNT_NAME=\"CONG TY TNHH Q TECH\"", envExample, StringComparison.Ordinal);
+
+        var backupSh = File.ReadAllText(Path.Combine(CloudRoot, "scripts", "backup.sh"));
+        var restoreSh = File.ReadAllText(Path.Combine(CloudRoot, "scripts", "restore.sh"));
+        Assert.Contains("load_dotenv .env", backupSh, StringComparison.Ordinal);
+        Assert.DoesNotContain(". ./.env", backupSh, StringComparison.Ordinal);
+        Assert.Contains("--exclude=\"*.pre-restore-*\"", backupSh, StringComparison.Ordinal);
+        Assert.Contains("load_dotenv .env", restoreSh, StringComparison.Ordinal);
+        Assert.DoesNotContain(". ./.env", restoreSh, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -272,20 +283,32 @@ public sealed class LandingSiteTests
 
         if (Directory.Exists(DistRoot))
         {
-            var requiredInternalRoutes = new[]
+            var requiredSlugs = new[]
             {
-                Path.Combine(DistRoot, "privacy", "index.html"),
-                Path.Combine(DistRoot, "dpia", "index.html"),
-                Path.Combine(DistRoot, "security", "index.html"),
-                Path.Combine(DistRoot, "architecture", "index.html"),
-                Path.Combine(DistRoot, "en", "privacy", "index.html"),
-                Path.Combine(DistRoot, "en", "dpia", "index.html"),
-                Path.Combine(DistRoot, "en", "security", "index.html"),
-                Path.Combine(DistRoot, "en", "architecture", "index.html"),
+                "privacy",
+                "dpia",
+                "security",
+                "architecture",
+                "plans",
+                "features",
+                "authors",
+                "faq",
             };
-            foreach (var routeHtml in requiredInternalRoutes)
+            foreach (var slug in requiredSlugs)
             {
-                Assert.True(File.Exists(routeHtml), $"Expected pre-rendered internal landing route '{routeHtml}'.");
+                var viRouteHtmlPath = Path.Combine(DistRoot, slug, "index.html");
+                var enRouteHtmlPath = Path.Combine(DistRoot, "en", slug, "index.html");
+                Assert.True(File.Exists(viRouteHtmlPath), $"Expected pre-rendered VI landing route '{viRouteHtmlPath}'.");
+                Assert.True(File.Exists(enRouteHtmlPath), $"Expected pre-rendered EN landing route '{enRouteHtmlPath}'.");
+
+                var viRouteHtml = File.ReadAllText(viRouteHtmlPath);
+                var enRouteHtml = File.ReadAllText(enRouteHtmlPath);
+                Assert.Contains($"rel=\"canonical\" href=\"/{slug}/\"", viRouteHtml, StringComparison.Ordinal);
+                Assert.Contains($"hreflang=\"en\" href=\"/en/{slug}/\"", viRouteHtml, StringComparison.Ordinal);
+                Assert.Contains($"property=\"og:url\" content=\"/{slug}/\"", viRouteHtml, StringComparison.Ordinal);
+                Assert.Contains($"rel=\"canonical\" href=\"/en/{slug}/\"", enRouteHtml, StringComparison.Ordinal);
+                Assert.Contains($"hreflang=\"vi\" href=\"/{slug}/\"", enRouteHtml, StringComparison.Ordinal);
+                Assert.Contains($"property=\"og:url\" content=\"/en/{slug}/\"", enRouteHtml, StringComparison.Ordinal);
             }
 
             landingFilesToScan.AddRange(
