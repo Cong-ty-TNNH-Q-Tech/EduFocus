@@ -78,6 +78,16 @@ public sealed class WatchdogCommandLineTests
         command.DeleteUserData.Should().BeFalse();
     }
 
+    [Fact]
+    public void Installer_shutdown_mode_is_recognized_and_parses_wait_timeout()
+    {
+        var command = WatchdogCommandLine.Parse(["--installer-shutdown", "--wait-ms", "5000"]);
+
+        command.Mode.Should().Be(WatchdogCommandMode.InstallerShutdown);
+        command.WaitTimeout.Should().Be(TimeSpan.FromSeconds(5));
+        command.DeleteUserData.Should().BeFalse();
+    }
+
     [Theory]
     [InlineData("999999", 60000)]
     [InlineData("-50", 0)]

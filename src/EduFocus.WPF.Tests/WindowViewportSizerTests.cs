@@ -81,4 +81,90 @@ public sealed class WindowViewportSizerTests
         (layout.Top + layout.Height).Should().BeLessThanOrEqualTo(workArea.Bottom);
         layout.IsCompactHeight.Should().BeTrue();
     }
+
+    [Theory]
+    [InlineData(1920, 0, 1920, 1040)]
+    [InlineData(-1920, 0, 1920, 1040)]
+    [InlineData(0, -1080, 1920, 1040)]
+    public void Child_dialogs_center_on_secondary_monitors_including_negative_coordinates(
+        double monitorLeft,
+        double monitorTop,
+        double monitorWidth,
+        double monitorHeight)
+    {
+        var secondaryWorkArea = new Rect(monitorLeft, monitorTop, monitorWidth, monitorHeight);
+        var ownerOnSecondary = new Rect(monitorLeft + 160, monitorTop + 80, 1120, 740);
+
+        var parentLayout = WindowViewportSizer.Calculate(
+            secondaryWorkArea,
+            desiredWidth: 1080,
+            desiredHeight: 720,
+            preferredMinWidth: 860,
+            preferredMinHeight: 520,
+            ownerBounds: ownerOnSecondary);
+
+        parentLayout.Left.Should().Be(monitorLeft + 180);
+        parentLayout.Top.Should().Be(monitorTop + 90);
+        parentLayout.Left.Should().BeGreaterThanOrEqualTo(secondaryWorkArea.Left);
+        (parentLayout.Left + parentLayout.Width).Should().BeLessThanOrEqualTo(secondaryWorkArea.Right);
+    }
+
+    [Fact]
+    public void ResolveOwnerBounds_uses_monitor_work_area_when_owner_is_maximized_and_null_when_minimized()
+    {
+        var secondaryWorkArea = new Rect(1920, 0, 1920, 1040);
+
+        // WPF leaves Left/Top at the pre-maximized restore position (e.g. 2400, 320)
+        // while ActualWidth/ActualHeight report the maximized 1936x1056 frame.
+        var maximizedBounds = WindowViewportSizer.ResolveOwnerBounds(
+            secondaryWorkArea,
+            ownerIsVisible: true,
+            ownerWindowState: WindowState.Maximized,
+            ownerLeft: 2400,
+            ownerTop: 320,
+            ownerActualWidth: 1936,
+            ownerActualHeight: 1056);
+
+        maximizedBounds.Should().Be(secondaryWorkArea);
+
+        var centeredDialog = WindowViewportSizer.Calculate(
+            secondaryWorkArea,
+            desiredWidth: 860,
+            desiredHeight: 680,
+            preferredMinWidth: 640,
+            preferredMinHeight: 480,
+            ownerBounds: maximizedBounds);
+
+        centeredDialog.Left.Should().Be(1920 + (1920 - 860) / 2);
+        centeredDialog.Top.Should().Be((1040 - 680) / 2);
+
+        var minimizedBounds = WindowViewportSizer.ResolveOwnerBounds(
+            secondaryWorkArea,
+            ownerIsVisible: true,
+            ownerWindowState: WindowState.Minimized,
+            ownerLeft: -32000,
+            ownerTop: -32000,
+            ownerActualWidth: 1120,
+            ownerActualHeight: 740);
+
+        minimizedBounds.Should().BeNull();
+    }
+
+    [Fact]
+    public void ConvertPhysicalRectToDip_scales_high_dpi_secondary_monitor_work_area_accurately()
+    {
+        // Secondary 2560x1440 monitor at 125% DPI positioned at physical X=1920..4480, Y=0..1380.
+        var dipRect = WindowViewportSizer.ConvertPhysicalRectToDip(
+            leftPx: 1920,
+            topPx: 0,
+            rightPx: 4480,
+            bottomPx: 1380,
+            dpiScaleX: 1.25,
+            dpiScaleY: 1.25);
+
+        dipRect.Left.Should().BeApproximately(1536, 0.01);
+        dipRect.Top.Should().BeApproximately(0, 0.01);
+        dipRect.Width.Should().BeApproximately(2048, 0.01);
+        dipRect.Height.Should().BeApproximately(1104, 0.01);
+    }
 }
