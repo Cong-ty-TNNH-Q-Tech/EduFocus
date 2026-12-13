@@ -255,6 +255,21 @@ public sealed class ServiceMonitoringCoordinatorTests
         _activity.IsRunning.Should().BeFalse();
     }
 
+    [Fact]
+    public async Task Monitor_only_during_classes_starts_monitor_and_activity_without_opening_camera_pipeline_outside_class()
+    {
+        var session = AddSession();
+        _monitor.SamplingEligibleOverride = false;
+
+        await CreateCoordinator().SyncAsync(Enabled);
+
+        _monitor.Started.Should().Equal(session.Id);
+        _monitor.IsRunning.Should().BeTrue();
+        _pipeline.StartCalls.Should().Be(0);
+        _pipeline.IsRunning.Should().BeFalse();
+        _activity.IsRunning.Should().BeTrue();
+    }
+
     private StudySession AddSession(bool monitoringEnabled = true)
     {
         var session = StudySession.Start(

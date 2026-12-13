@@ -161,6 +161,93 @@ public sealed class TwoStageFaceAndGazeDetectorTests : IDisposable
         lazy.Capabilities.Should().Be(AttentionCapabilities.BasicHeadPoseOnly);
     }
 
+    [Fact]
+    public void ComputePaddedFaceRoi_uses_square_crop_and_RescaleLandmarksToRoiPixels_preserves_exact_EAR_and_MAR_on_rectangular_ROIs()
+    {
+        // 1. Portrait rectangular Stage-1 face (180x250) inside 640x480 frame -> square 350x350 ROI
+        var portraitFace = CreateStage1Face(x: 200, y: 100, width: 180, height: 250);
+        var portraitRoi = TwoStageFaceAndGazeDetector.ComputePaddedFaceRoi(portraitFace, 640, 480);
+        portraitRoi.Width.Should().Be(350);
+        portraitRoi.Height.Should().Be(350);
+
+        // 2. Build physical ground-truth 478 landmarks (EAR = 0.25, MAR = 0.68)
+        var physical = CreatePhysicalFaceLandmarks();
+        var groundTruth = LandmarkGeometryCalculator.Compute(physical, meshConfidence: 0.95f);
+        groundTruth.EyeAspectRatio.Should().BeApproximately(0.25, 1e-4);
+        groundTruth.MouthAspectRatio.Should().BeApproximately(0.68, 1e-4);
+
+        // 3. Simulate anisotropic squash into 192x192 tensor from BOTH a tall 180x250 ROI
+        //    and an edge-clipped wide 220x140 ROI, then rescale back via RescaleLandmarksToRoiPixels!
+        foreach (var (roiW, roiH, normalized01) in new[] { (180, 250, false), (220, 140, false), (180, 250, true), (220, 140, true) })
+        {
+            var tensorCoords = new Point3f[LandmarkGeometryCalculator.RequiredLandmarkCount];
+            var maxCoord = 0f;
+            for (var i = 0; i < tensorCoords.Length; i++)
+            {
+                var xNorm = physical[i].X / roiW;
+                var yNorm = physical[i].Y / roiH;
+                var zNorm = physical[i].Z / roiW;
+                var tx = normalized01 ? xNorm : xNorm * 192f;
+                var ty = normalized01 ? yNorm : yNorm * 192f;
+                var tz = normalized01 ? zNorm : zNorm * 192f;
+                maxCoord = MathF.Max(maxCoord, MathF.Max(MathF.Abs(tx), MathF.Abs(ty)));
+                tensorCoords[i] = new Point3f(tx, ty, tz);
+            }
+
+            OnnxFaceMeshIrisExtractor.RescaleLandmarksToRoiPixels(
+                tensorCoords,
+                maxCoord,
+                inputWidth: 192,
+                inputHeight: 192,
+                roiWidth: roiW,
+                roiHeight: roiH);
+
+            var recovered = LandmarkGeometryCalculator.Compute(tensorCoords, meshConfidence: 0.95f);
+            recovered.EyeAspectRatio.Should().BeApproximately(groundTruth.EyeAspectRatio, 1e-4);
+            recovered.MouthAspectRatio.Should().BeApproximately(groundTruth.MouthAspectRatio, 1e-4);
+        }
+    }
+
+    private static Point3f[] CreatePhysicalFaceLandmarks()
+    {
+        var pts = new Point3f[LandmarkGeometryCalculator.RequiredLandmarkCount];
+
+        // Left eye: width 40 (x=40..80, y=60), vertical height 10 -> EAR = 10 / 40 = 0.25
+        pts[33] = new Point3f(40, 60, 0);
+        pts[160] = new Point3f(52, 55, 0);
+        pts[158] = new Point3f(68, 55, 0);
+        pts[133] = new Point3f(80, 60, 0);
+        pts[153] = new Point3f(68, 65, 0);
+        pts[144] = new Point3f(52, 65, 0);
+        pts[468] = new Point3f(60, 60, 0);
+
+        // Right eye: width 40 (x=120..160, y=60), vertical height 10 -> EAR = 0.25
+        pts[362] = new Point3f(120, 60, 0);
+        pts[385] = new Point3f(132, 55, 0);
+        pts[387] = new Point3f(148, 55, 0);
+        pts[263] = new Point3f(160, 60, 0);
+        pts[373] = new Point3f(148, 65, 0);
+        pts[380] = new Point3f(132, 65, 0);
+        pts[473] = new Point3f(140, 60, 0);
+
+        // Nose & outer mouth corners for head pose
+        pts[1] = new Point3f(100, 95, 0);
+        pts[61] = new Point3f(75, 130, 0);
+        pts[291] = new Point3f(125, 130, 0);
+
+        // Inner mouth: width 50 (x=75..125, y=130), vertical opening 34 (y=113..147) -> MAR = 34 / 50 = 0.68
+        pts[78] = new Point3f(75, 130, 0);
+        pts[81] = new Point3f(90, 113, 0);
+        pts[13] = new Point3f(100, 113, 0);
+        pts[311] = new Point3f(110, 113, 0);
+        pts[308] = new Point3f(125, 130, 0);
+        pts[402] = new Point3f(110, 147, 0);
+        pts[14] = new Point3f(100, 147, 0);
+        pts[178] = new Point3f(90, 147, 0);
+
+        return pts;
+    }
+
     private static string FindRepositoryRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

@@ -514,6 +514,40 @@ public class AttentionMonitorServiceTests
         h.Session.FocusedSeconds.Should().Be(1);
     }
 
+    [Fact]
+    public async Task Disabling_yawn_detection_syncs_pipeline_thresholds_and_never_increments_YawnCount()
+    {
+        var settings = AppSettings.CreateDefault(Start.UtcDateTime);
+        settings.UpdateGazeAndYawnOptions(
+            enableEyeGazeTracking: true,
+            enableYawnDetection: false,
+            allowNoteTakingDownGaze: true,
+            Start.UtcDateTime);
+
+        await using var h = new Harness(settings: settings);
+        await h.StartAsync();
+
+        h.Monitor.IsYawnDetectionEnabled.Should().BeFalse();
+        h.Pipeline.LastThresholds.Should().NotBeNull();
+        h.Pipeline.LastThresholds!.EnableYawnDetection.Should().BeFalse();
+
+        // Even if a sample carries a pre-computed CompletedYawn event, YawnCount must stay 0 when disabled:
+        var sampleWithYawn = new AttentionSample(
+            Start.AddSeconds(1),
+            CameraFailureKind.None,
+            Frontal,
+            Luminance: 120,
+            CaptureMs: 5,
+            DetectMs: 4,
+            Error: null,
+            Temporal: new TemporalAttentionSnapshot(
+                CompletedYawn: new YawnCompletedEvent(Start, Start.AddSeconds(3), 3.0, 0.72),
+                Fatigue: FatigueIndicator.HighFatigue));
+
+        _ = await h.Monitor.ProcessAsync(sampleWithYawn);
+        h.Session.YawnCount.Should().Be(0);
+    }
+
     private static AttentionSample SampleAt(int second, FaceObservation observation) =>
         new(Start.AddSeconds(second), CameraFailureKind.None, observation, 120, 0, 0, null);
 

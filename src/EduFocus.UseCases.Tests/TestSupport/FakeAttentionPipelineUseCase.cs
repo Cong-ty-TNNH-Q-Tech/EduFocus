@@ -15,7 +15,12 @@ internal sealed class FakeAttentionPipelineUseCase : IAttentionPipelineUseCase
 
     public bool ThrowOnStop { get; set; }
 
+    public EduFocus.Domain.Attention.AttentionThresholds? LastThresholds { get; private set; }
+
     public event EventHandler<AttentionSample>? SampleProduced;
+
+    public void UpdateThresholds(EduFocus.Domain.Attention.AttentionThresholds thresholds) =>
+        LastThresholds = thresholds;
 
     public Task StartAsync(CancellationToken cancellationToken = default)
     {

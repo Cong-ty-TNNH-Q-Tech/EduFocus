@@ -17,6 +17,10 @@ internal sealed class FakeAttentionMonitorUseCase : IAttentionMonitorUseCase
 
     public bool IsRunning { get; private set; }
 
+    public bool? SamplingEligibleOverride { get; set; }
+
+    public bool IsSamplingEligible => SamplingEligibleOverride ?? IsRunning;
+
     public AttentionState? CurrentState { get; private set; }
 
     public Task StartAsync(StudySessionId sessionId, CancellationToken cancellationToken = default)

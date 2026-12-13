@@ -88,6 +88,24 @@ public sealed class GazeCalibrationAndReportViewModelTests
     }
 
     [Fact]
+    public void FatiguePrompt_is_suppressed_when_yawn_detection_is_disabled_in_Parent_Mode()
+    {
+        var settingsRepo = new InMemoryAppSettingsRepository(AppSettings.CreateDefault(FixedNow.UtcDateTime));
+        var monitor = new RecordingAttentionMonitorUseCase { IsYawnDetectionEnabled = false };
+        using var vm = new CameraStatusViewModel(
+            new StubCameraSessionUseCase(),
+            () => new StubCameraCheckUseCase(),
+            new StubCameraPlatformInfo(),
+            settingsRepo,
+            new RecordingLogger(),
+            new ManualTimeProvider(FixedNow),
+            attentionMonitor: monitor);
+
+        vm.NotifyFatigueDetected(FatigueIndicator.HighFatigue, FixedNow);
+        vm.HasFatiguePrompt.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task ReportViewModel_projects_yawn_count_gaze_distracted_time_and_drowsy_duration()
     {
         var day = new DateOnly(2026, 12, 12);
@@ -218,6 +236,7 @@ public sealed class GazeCalibrationAndReportViewModelTests
     {
         public int RefreshSettingsCount { get; private set; }
         public bool IsRunning => false;
+        public bool IsYawnDetectionEnabled { get; set; } = true;
         public AttentionState? CurrentState => null;
         public Task StartAsync(EduFocus.Domain.ValueObjects.StudySessionId sessionId, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task StopAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
