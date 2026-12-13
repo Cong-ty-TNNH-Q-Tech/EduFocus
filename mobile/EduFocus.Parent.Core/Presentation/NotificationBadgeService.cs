@@ -18,6 +18,8 @@ public sealed partial class NotificationBadgeService : ObservableObject, IDispos
     private readonly AppState appState;
     private readonly ParentSettingsStore settings;
     private readonly PushEventHub? _pushEvents;
+    private readonly Action<Action>? _uiDispatcher;
+    private SynchronizationContext? _uiSyncContext;
     private bool _disposed;
 
     public NotificationBadgeService(
@@ -25,13 +27,16 @@ public sealed partial class NotificationBadgeService : ObservableObject, IDispos
         ParentDataCache cache,
         AppState appState,
         ParentSettingsStore settings,
-        PushEventHub? pushEvents = null)
+        PushEventHub? pushEvents = null,
+        Action<Action>? uiDispatcher = null)
     {
         this.data = data;
         this.cache = cache;
         this.appState = appState;
         this.settings = settings;
         _pushEvents = pushEvents;
+        _uiDispatcher = uiDispatcher;
+        _uiSyncContext = SynchronizationContext.Current;
 
         if (_pushEvents is not null)
         {
@@ -62,6 +67,7 @@ public sealed partial class NotificationBadgeService : ObservableObject, IDispos
 
     public void MarkFirstPageSeen(IReadOnlyList<NotificationDto> firstPageItems)
     {
+        CaptureUiContextIfAvailable();
         if (firstPageItems.Count > 0)
         {
             var maxCreatedUtc = firstPageItems.Max(n => n.CreatedAtUtc).ToUniversalTime();
@@ -71,12 +77,16 @@ public sealed partial class NotificationBadgeService : ObservableObject, IDispos
                 : maxCreatedUtc;
         }
 
-        HasMoreThanFirstPage = false;
-        UnreadCount = 0;
+        InvokeOnUi(() =>
+        {
+            HasMoreThanFirstPage = false;
+            UnreadCount = 0;
+        });
     }
 
     public void UpdateFromFirstPage(IReadOnlyList<NotificationDto> firstPageItems, bool hasMorePages)
     {
+        CaptureUiContextIfAvailable();
         if (!appState.IsLinked)
         {
             Reset();
@@ -86,15 +96,20 @@ public sealed partial class NotificationBadgeService : ObservableObject, IDispos
         var lastSeen = settings.NotificationsLastSeenUtc;
         var count = firstPageItems.Count(n =>
             lastSeen is null || n.CreatedAtUtc.ToUniversalTime() > lastSeen.Value);
-
-        HasMoreThanFirstPage = hasMorePages
+        var moreThanFirstPage = hasMorePages
             && firstPageItems.Count >= NotificationsViewModel.PageSize
             && count == firstPageItems.Count;
-        UnreadCount = count;
+
+        InvokeOnUi(() =>
+        {
+            HasMoreThanFirstPage = moreThanFirstPage;
+            UnreadCount = count;
+        });
     }
 
     public async Task RefreshAsync(CancellationToken cancellationToken = default)
     {
+        CaptureUiContextIfAvailable();
         if (!appState.IsLinked || appState.FamilyId is not { } familyId)
         {
             Reset();
@@ -134,8 +149,12 @@ public sealed partial class NotificationBadgeService : ObservableObject, IDispos
 
     public void Reset()
     {
-        HasMoreThanFirstPage = false;
-        UnreadCount = 0;
+        CaptureUiContextIfAvailable();
+        InvokeOnUi(() =>
+        {
+            HasMoreThanFirstPage = false;
+            UnreadCount = 0;
+        });
     }
 
     public void Dispose()
@@ -152,19 +171,48 @@ public sealed partial class NotificationBadgeService : ObservableObject, IDispos
 
     private void OnPushReceived(PushNotificationPayload payload)
     {
-        if (!appState.IsLinked
+        if (_disposed
+            || !appState.IsLinked
             || payload.Type is PushNotificationType.CommandCompleted or PushNotificationType.SubscriptionUpdated)
         {
             return;
         }
 
-        // Optimistically show an unread indicator immediately even if OverviewPage is within
-        // its 15-second AutoReloadCooldown, then reconcile exact count from server.
-        if (UnreadCount <= 0)
+        // Optimistically show an unread indicator immediately on the UI thread even if OverviewPage
+        // is within its 15-second AutoReloadCooldown, then reconcile exact count from server (#236).
+        InvokeOnUi(() =>
         {
-            UnreadCount = 1;
-        }
+            if (!_disposed && appState.IsLinked && UnreadCount <= 0)
+            {
+                UnreadCount = 1;
+            }
+        });
 
         _ = RefreshAsync();
+    }
+
+    private void CaptureUiContextIfAvailable()
+    {
+        if (_uiSyncContext is null && SynchronizationContext.Current is { } current)
+        {
+            _uiSyncContext = current;
+        }
+    }
+
+    private void InvokeOnUi(Action action)
+    {
+        if (_uiDispatcher is not null)
+        {
+            _uiDispatcher(action);
+            return;
+        }
+
+        if (_uiSyncContext is { } ctx && !ReferenceEquals(SynchronizationContext.Current, ctx))
+        {
+            ctx.Post(static s => ((Action)s!)(), action);
+            return;
+        }
+
+        action();
     }
 }

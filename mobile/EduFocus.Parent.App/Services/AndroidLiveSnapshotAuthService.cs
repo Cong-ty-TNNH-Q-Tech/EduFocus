@@ -74,10 +74,38 @@ public sealed class AndroidLiveSnapshotAuthService : ILiveSnapshotAuthService
 
         if (outcome == SystemAuthPromptOutcome.Authorized)
         {
-            // Yield one UI message-pump turn on Android's MainThread Looper so any pending
-            // Window.Activated / Window.Resumed callback from dismissing ConfirmDeviceCredentialActivity
-            // runs before LiveSnapshotService checks isViewerForeground().
-            await MainThread.InvokeOnMainThreadAsync(() => { });
+            // When ConfirmDeviceCredentialActivity finishes on Android, the host FragmentActivity
+            // transitions back to RESUMED asynchronously across a few Looper frames. Wait briefly
+            // for RESUMED and synchronize LiveSnapshotViewModel.OnWindowForegrounded() on MainThread
+            // so isViewerForeground() never races Window.Activated; if the parent actually locked
+            // the screen or left the app, IsAtLeast(Resumed) stays false and fails closed (#236).
+            for (var attempt = 0; attempt < 10 && !cancellationToken.IsCancellationRequested; attempt++)
+            {
+                var isResumed = await MainThread.InvokeOnMainThreadAsync(() =>
+                {
+                    if (activity.IsFinishing || activity.IsDestroyed)
+                        return false;
+
+                    if (!activity.Lifecycle.CurrentState.IsAtLeast(Lifecycle.State.Resumed))
+                        return false;
+
+                    try
+                    {
+                        ServiceHelper.GetService<LiveSnapshotViewModel>().OnWindowForegrounded();
+                    }
+                    catch
+                    {
+                    }
+
+                    return true;
+                });
+
+                if (isResumed)
+                    break;
+
+                await Task.Delay(40, cancellationToken).ConfigureAwait(false);
+            }
+
             return !cancellationToken.IsCancellationRequested;
         }
 

@@ -289,7 +289,7 @@ public sealed class LiveSnapshotService : ILiveSnapshotService
         cancellationToken.ThrowIfCancellationRequested();
         if (isViewerForeground is not null && !isViewerForeground())
         {
-            throw new OperationCanceledException("Snapshot viewer left foreground during system authentication.");
+            throw new ViewerLeftForegroundException("Snapshot viewer left foreground during system authentication.");
         }
 
         using var pushListener = _pushEvents is not null
@@ -320,7 +320,7 @@ public sealed class LiveSnapshotService : ILiveSnapshotService
                 cancellationToken.ThrowIfCancellationRequested();
                 if (isViewerForeground is not null && !isViewerForeground())
                 {
-                    throw new OperationCanceledException("Snapshot viewer left foreground before burn-on-read download.");
+                    throw new ViewerLeftForegroundException("Snapshot viewer left foreground before burn-on-read download.");
                 }
 
                 return await DownloadAndDecryptAsync(
@@ -333,6 +333,10 @@ public sealed class LiveSnapshotService : ILiveSnapshotService
             }
 
             return MapNonSucceededCommand(command);
+        }
+        catch (ViewerLeftForegroundException)
+        {
+            throw;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -640,4 +644,6 @@ public sealed class LiveSnapshotService : ILiveSnapshotService
             or RemoteCommandStatus.Failed
             or RemoteCommandStatus.Expired
             or RemoteCommandStatus.Cancelled;
+
+    private sealed class ViewerLeftForegroundException(string message) : OperationCanceledException(message);
 }

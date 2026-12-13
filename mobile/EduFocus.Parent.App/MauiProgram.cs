@@ -84,7 +84,14 @@ public static class MauiProgram
             sp.GetRequiredService<ParentDataCache>(),
             sp.GetRequiredService<AppState>(),
             sp.GetRequiredService<ParentSettingsStore>(),
-            sp.GetRequiredService<PushEventHub>()));
+            sp.GetRequiredService<PushEventHub>(),
+            uiDispatcher: static action =>
+            {
+                if (MainThread.IsMainThread)
+                    action();
+                else
+                    MainThread.BeginInvokeOnMainThread(action);
+            }));
         builder.Services.AddSingleton<IRemoteProtectionAuthService, AndroidRemoteProtectionAuthService>();
         builder.Services.AddSingleton(sp => new OverviewViewModel(
             sp.GetRequiredService<IParentDataService>(),

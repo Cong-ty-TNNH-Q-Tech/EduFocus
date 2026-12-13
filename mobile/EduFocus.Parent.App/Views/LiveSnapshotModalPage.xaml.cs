@@ -131,7 +131,7 @@ public partial class LiveSnapshotModalPage : ContentPage
 
     private void OnWindowForegrounded(object? sender, EventArgs e)
     {
-        MainThread.BeginInvokeOnMainThread(() =>
+        void Apply()
         {
             if (_isAppearingActive)
             {
@@ -139,17 +139,27 @@ public partial class LiveSnapshotModalPage : ContentPage
             }
 
             _viewModel.OnWindowForegrounded();
-        });
+        }
+
+        if (MainThread.IsMainThread)
+            Apply();
+        else
+            MainThread.BeginInvokeOnMainThread(Apply);
     }
 
     private void OnWindowBackgrounded(object? sender, EventArgs e)
     {
         // Immediately wipe decrypted JPEG bytes and cancel post-auth in-flight requests if the parent switches apps or locks the screen.
-        MainThread.BeginInvokeOnMainThread(() =>
+        void Apply()
         {
             ClearImageControls();
             _viewModel.OnWindowBackgrounded();
-        });
+        }
+
+        if (MainThread.IsMainThread)
+            Apply();
+        else
+            MainThread.BeginInvokeOnMainThread(Apply);
     }
 
     private void OnSnapshotDecoded()

@@ -79,7 +79,8 @@ public sealed partial class LiveSnapshotViewModel : ObservableObject, IDisposabl
 
     public bool ShowEmptyPlaceholder => !HasActiveSnapshot && !IsCapturing;
 
-    public bool IsViewerForeground => _isViewerAttached && !_isWindowBackgrounded;
+    public bool IsViewerForeground =>
+        Volatile.Read(ref _isViewerAttached) && !Volatile.Read(ref _isWindowBackgrounded);
 
     public bool CanCapture =>
         _appState.IsLinked
@@ -151,14 +152,14 @@ public sealed partial class LiveSnapshotViewModel : ObservableObject, IDisposabl
 
     public void OnViewerAttached()
     {
-        _isViewerAttached = true;
-        _isWindowBackgrounded = false;
+        Volatile.Write(ref _isViewerAttached, true);
+        Volatile.Write(ref _isWindowBackgrounded, false);
     }
 
     public void OnViewerDetached()
     {
-        _isViewerAttached = false;
-        _isWindowBackgrounded = false;
+        Volatile.Write(ref _isViewerAttached, false);
+        Volatile.Write(ref _isWindowBackgrounded, false);
         CancelInFlightCapture();
         PurgeNow(showPurgedNotice: false);
     }
@@ -172,17 +173,17 @@ public sealed partial class LiveSnapshotViewModel : ObservableObject, IDisposabl
         // because system credential sheets temporarily deactivate the host window.
         if (_snapshotService.IsAwaitingSystemAuth)
         {
-            _isWindowBackgrounded = true;
+            Volatile.Write(ref _isWindowBackgrounded, true);
             return;
         }
 
-        _isWindowBackgrounded = true;
+        Volatile.Write(ref _isWindowBackgrounded, true);
         CancelInFlightCapture();
     }
 
     public void OnWindowForegrounded()
     {
-        _isWindowBackgrounded = false;
+        Volatile.Write(ref _isWindowBackgrounded, false);
     }
 
     public void ResetAllState()
@@ -235,7 +236,7 @@ public sealed partial class LiveSnapshotViewModel : ObservableObject, IDisposabl
     [RelayCommand]
     private async Task CaptureNowAsync()
     {
-        if (!CanCapture || !_isViewerAttached)
+        if (!CanCapture || !Volatile.Read(ref _isViewerAttached))
             return;
 
         CancelInFlightCapture();
@@ -259,7 +260,7 @@ public sealed partial class LiveSnapshotViewModel : ObservableObject, IDisposabl
                     captureCts.Token)
                 .ConfigureAwait(true);
 
-            if (captureCts.IsCancellationRequested || !_isViewerAttached || _isWindowBackgrounded)
+            if (captureCts.IsCancellationRequested || !IsViewerForeground)
             {
                 outcome.Session?.Purge();
                 return;
@@ -299,7 +300,7 @@ public sealed partial class LiveSnapshotViewModel : ObservableObject, IDisposabl
         }
         catch (OperationCanceledException)
         {
-            if (_isViewerAttached)
+            if (Volatile.Read(ref _isViewerAttached))
             {
                 StatusMessage = "Đã hủy yêu cầu xem nhanh khi ứng dụng rời khỏi màn hình bảo mật.";
             }
