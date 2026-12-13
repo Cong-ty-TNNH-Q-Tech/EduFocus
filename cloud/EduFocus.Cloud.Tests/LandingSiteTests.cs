@@ -57,6 +57,15 @@ public sealed class LandingSiteTests
             Assert.DoesNotContain("thanhtrung", enManifest.RootElement.GetRawText(), StringComparison.OrdinalIgnoreCase);
         }
 
+        var sitemapXml = File.ReadAllText(Path.Combine(PublicRoot, "sitemap.xml"));
+        var sitemapDoc = System.Xml.Linq.XDocument.Parse(sitemapXml);
+        System.Xml.Linq.XNamespace smNs = "http://www.sitemaps.org/schemas/sitemap/0.9";
+        System.Xml.Linq.XNamespace xhtmlNs = "http://www.w3.org/1999/xhtml";
+        Assert.Equal("http://www.w3.org/1999/xhtml", sitemapDoc.Root?.GetNamespaceOfPrefix("xhtml")?.NamespaceName);
+        var urlElements = sitemapDoc.Descendants(smNs + "url").ToList();
+        Assert.Equal(18, urlElements.Count);
+        Assert.All(urlElements, urlEl => Assert.Equal(3, urlEl.Elements(xhtmlNs + "link").Count()));
+
         var cssSource = File.ReadAllText(Path.Combine(LandingRoot, "src", "styles", "index.css"));
         Assert.Contains("scroll-padding-top:", cssSource, StringComparison.Ordinal);
         Assert.Contains("@import \"tailwindcss\";", cssSource, StringComparison.Ordinal);
@@ -236,6 +245,8 @@ public sealed class LandingSiteTests
         Assert.Contains("location ~* ^/assets/.+\\.[A-Za-z0-9_-]{8,}\\.(?:css|js|mjs|woff2?)$", nginxConf, StringComparison.Ordinal);
         Assert.Contains("add_header Cache-Control \"public, max-age=31536000, immutable\";", nginxConf, StringComparison.Ordinal);
         Assert.Contains("add_header Cache-Control \"public, max-age=3600, must-revalidate\";", nginxConf, StringComparison.Ordinal);
+        Assert.Contains("add_header Cache-Control \"public, max-age=60, must-revalidate\";", nginxConf, StringComparison.Ordinal);
+        Assert.Contains("location = /theme-init.js", nginxConf, StringComparison.Ordinal);
         Assert.DoesNotContain("location ^~ /assets/", nginxConf, StringComparison.Ordinal);
         Assert.DoesNotContain("max-age=31536000, immutable\" always", nginxConf, StringComparison.Ordinal);
 

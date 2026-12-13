@@ -419,4 +419,85 @@ describe('EduFocus Authentic MacBook Pro / macOS Sequoia Desktop Experience', ()
       container.remove();
     }
   });
+
+  it('switches to a dedicated touch-friendly Mobile shell on < 768px phones with single h1, bottom nav, and inline FAQ accordion (#227)', () => {
+    const originalInnerWidth = window.innerWidth;
+    window.scrollTo = vi.fn();
+
+    try {
+      Object.defineProperty(window, 'innerWidth', {
+        configurable: true,
+        writable: true,
+        value: 390,
+      });
+
+      const { container } = render(<App initialLocale="vi" />);
+      expect(screen.getByTestId('mobile-friendly-shell')).toBeInTheDocument();
+      expect(screen.queryByRole('navigation', { name: /macOS Application Dock/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole('group', { name: /Window controls/i })).not.toBeInTheDocument();
+      expect(container.querySelectorAll('h1').length).toBe(1);
+      expect(container.querySelectorAll('[style]').length).toBe(0);
+
+      // Both student authors & birthdates visible directly on Mobile Home
+      expect(screen.getAllByText(/Đào Duy Hưng/i).length).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByText(/Nguyễn Trường Giang/i).length).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByText(/10\/03\/2010/i).length).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByText(/04\/12\/2011/i).length).toBeGreaterThanOrEqual(1);
+
+      // Navigate via Mobile Bottom Bar -> Authors, then More drawer -> Jury Q&A
+      const bottomNav = screen.getByRole('navigation', { name: /Thanh điều hướng di động/i });
+      fireEvent.click(within(bottomNav).getByRole('button', { name: /Tác giả/i }));
+      expect(container.querySelectorAll('h1').length).toBe(1);
+
+      fireEvent.click(within(bottomNav).getByRole('button', { name: /Danh mục/i }));
+      const drawer = screen.getByRole('dialog', { name: /Danh mục chuyên mục/i });
+      fireEvent.click(within(drawer).getByRole('button', { name: /Hỏi đáp HĐ/i }));
+      expect(screen.queryByRole('dialog', { name: /Danh mục chuyên mục/i })).not.toBeInTheDocument();
+      expect(container.querySelectorAll('h1').length).toBe(1);
+      expect(container.querySelectorAll('[style]').length).toBe(0);
+    } finally {
+      Object.defineProperty(window, 'innerWidth', {
+        configurable: true,
+        writable: true,
+        value: originalInnerWidth,
+      });
+    }
+  });
+
+  it('preserves multi-window & Finder focus across window fullscreen toggles, dismisses modals on Esc, and blocks shortcuts when locked (#227)', () => {
+    const originalUrl = window.location.pathname + window.location.hash;
+    try {
+      const { container } = render(<App initialLocale="vi" />);
+      const dock = screen.getByRole('navigation', { name: /macOS Application Dock/i });
+
+      // Open Overview, then Authors (2 open windows), then Finder
+      fireEvent.click(within(dock).getByRole('button', { name: /EduFocus —/i }));
+      fireEvent.click(within(dock).getByRole('button', { name: /Tác giả —/i }));
+      fireEvent.click(within(dock).getByRole('button', { name: 'Finder' }));
+      expect(screen.getByText(/7 ứng dụng thuyết trình sẵn sàng/i)).toBeInTheDocument();
+
+      // Toggling window fullscreen on Finder must NOT hijack focus back to #authors or wipe openAppIds
+      fireEvent.click(screen.getByRole('button', { name: /Phóng to cửa sổ toàn màn hình/i }));
+      expect(screen.getByText(/7 ứng dụng thuyết trình sẵn sàng/i)).toBeInTheDocument();
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(screen.queryByText(/Thu nhỏ khung/i)).not.toBeInTheDocument();
+
+      // Mission Control shows both open apps (Overview + Authors) and dismisses via Escape
+      fireEvent.keyDown(window, { key: 'F3' });
+      const missionControl = screen.getByRole('dialog', { name: 'Mission Control' });
+      expect(within(missionControl).getByLabelText('Close EduFocus')).toBeInTheDocument();
+      expect(within(missionControl).getByLabelText('Close Tác giả')).toBeInTheDocument();
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(screen.queryByRole('dialog', { name: 'Mission Control' })).not.toBeInTheDocument();
+
+      // Lock screen blocks F3/F4/Ctrl+K shortcuts until unlocked
+      fireEvent.click(screen.getByRole('button', { name: /Hồ sơ Đề tài Khoa học Kỹ thuật/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Màn hình khóa/i }));
+      fireEvent.keyDown(window, { key: 'F3' });
+      expect(screen.queryByRole('dialog', { name: 'Mission Control' })).not.toBeInTheDocument();
+      expect(container.querySelectorAll('[style]').length).toBe(0);
+    } finally {
+      window.history.replaceState(null, '', originalUrl || '/');
+    }
+  });
 });
