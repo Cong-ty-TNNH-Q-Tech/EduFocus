@@ -270,8 +270,9 @@ public sealed class ActivityTrackingService : IActivityUseCase, IAsyncDisposable
 
     private async Task StopCoreAsync()
     {
+        var wasRunning = _running;
         UnsubscribePowerEvents();
-        Interlocked.Exchange(ref _powerResetRequested, 0);
+        var hadPowerReset = Interlocked.Exchange(ref _powerResetRequested, 0) == 1;
 
         var cts = _loopCts;
         var loop = _loop;
@@ -297,6 +298,11 @@ public sealed class ActivityTrackingService : IActivityUseCase, IAsyncDisposable
 
         cts?.Dispose();
 
+        if (wasRunning && !hadPowerReset && _sessionId is not null && !_sessionEnded)
+        {
+            await FlushTrailingSecondsBestEffortAsync().ConfigureAwait(false);
+        }
+
         _sessionId = null;
         _candidateKey = null;
         _idleSampleWritten = false;
@@ -308,6 +314,106 @@ public sealed class ActivityTrackingService : IActivityUseCase, IAsyncDisposable
         _lastDomain = null;
         _attentionMonitor?.SetOnlineClassState(false);
         _running = false;
+    }
+
+    private async Task FlushTrailingSecondsBestEffortAsync()
+    {
+        await _sampleGate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            if (_sessionId is not { } id || _sessionEnded)
+                return;
+
+            if (Interlocked.Exchange(ref _powerResetRequested, 0) == 1)
+                return;
+
+            var tick = _clock.GetTickCount();
+            var elapsed = tick - _lastSampleTick;
+            var pollGap = tick - _lastPollTick;
+            if (pollGap > _options.MaxSampleGap)
+                return;
+
+            var duration = (int)Math.Min(
+                Math.Floor(Math.Max(elapsed.TotalSeconds, 0)),
+                Math.Floor(_options.MaxSampleGap.TotalSeconds));
+            if (duration <= 0)
+                return;
+
+            var now = ClampNow(UtcNow());
+            var snapshot = ReadForeground();
+            var idleSeconds = Math.Max(snapshot?.IdleSeconds ?? 0, 0);
+            var isIdle = idleSeconds >= _options.IdleThreshold.TotalSeconds;
+            var idleForSample = isIdle ? Math.Min(idleSeconds, duration) : 0;
+            var categorySeconds = isIdle ? 0 : duration - idleForSample;
+
+            var url = isIdle ? null : ReadUrl(snapshot);
+            var domain = UrlSanitizer.DeriveDomain(url);
+            var isOnlineClass = !isIdle && OnlineClassDetector.IsOnlineClass(
+                domain,
+                snapshot?.ProcessName,
+                snapshot?.WindowTitle ?? string.Empty);
+
+            var category = ActivityClassifier.Classify(
+                _ruleSnapshot,
+                domain,
+                snapshot?.ProcessName,
+                isOnlineClass,
+                now);
+            if (!isIdle && snapshot is not null && category != ActivityCategory.Distraction)
+                category = ActivityCategory.Study;
+
+            var monitoringEligibleSeconds = MonitoringEligibility.IsEligible(
+                _monitoringEnabled,
+                _monitorOnlyDuringClasses,
+                isOnlineClass)
+                ? duration
+                : 0;
+
+            var counted = await _sessions
+                .AddActivitySecondsAsync(
+                    id,
+                    category,
+                    categorySeconds,
+                    idleForSample,
+                    isOnlineClass ? categorySeconds : 0,
+                    monitoringEligibleSeconds,
+                    now,
+                    CancellationToken.None)
+                .ConfigureAwait(false);
+            if (!counted)
+                return;
+
+            if (!isIdle || !_idleSampleWritten)
+            {
+                var sample = ActivitySample.Capture(
+                    id,
+                    now,
+                    duration,
+                    category,
+                    isForeground: snapshot is not null,
+                    isOnlineClass,
+                    idleForSample,
+                    snapshot?.AppName,
+                    snapshot?.ProcessName,
+                    snapshot?.WindowTitle,
+                    url,
+                    url is null ? UrlSource.None : UrlSource.UIA);
+                await _samples.AddAsync(sample, CancellationToken.None).ConfigureAwait(false);
+            }
+
+            _lastSampleTick = tick;
+            _lastSampleUtc = now;
+        }
+        catch (Exception ex)
+        {
+            _logger.Warning(
+                LogCategories.Session,
+                $"Could not flush trailing activity seconds on session stop ({ex.GetType().Name}).");
+        }
+        finally
+        {
+            _sampleGate.Release();
+        }
     }
 
     private async Task LoopAsync(CancellationToken cancellationToken)

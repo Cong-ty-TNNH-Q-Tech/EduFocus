@@ -12,7 +12,6 @@
     <RootNamespace>EduFocus.Service</RootNamespace>
     <Product>EduFocus</Product>
     <Copyright>Copyright © 2026 ThanhTrunggDEV</Copyright>
-    <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
 
   <ItemGroup>
