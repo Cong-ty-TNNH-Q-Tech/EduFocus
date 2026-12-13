@@ -42,13 +42,13 @@ const SIZE_CLASSES: Record<
     badge: 'hidden',
   },
   sm: {
-    box: 'h-10 w-10',
+    box: 'h-11 w-11',
     icon: 'h-5 w-5',
-    badge: '-right-1 -top-1 px-1 py-0.2 text-[8px]',
+    badge: '-right-1.5 -top-1 px-1.5 py-0.5 text-[8px]',
   },
   md: {
-    box: 'h-12 w-12 sm:h-13 sm:w-13',
-    icon: 'h-6 w-6 sm:h-6.5 sm:w-6.5',
+    box: 'h-11 w-11 sm:h-12 sm:w-12',
+    icon: 'h-5 w-5 sm:h-6 sm:w-6',
     badge: '-right-1.5 -top-1 px-1.5 py-0.5 text-[9px]',
   },
   lg: {
@@ -57,9 +57,9 @@ const SIZE_CLASSES: Record<
     badge: '-right-1.5 -top-1 px-1.5 py-0.5 text-[9px]',
   },
   xl: {
-    box: 'h-18 w-18 sm:h-20 sm:w-20',
-    icon: 'h-9 w-9 sm:h-10 sm:w-10',
-    badge: '-right-1.5 -top-1 px-2 py-0.5 text-[10px]',
+    box: 'h-16 w-16 sm:h-20 sm:w-20',
+    icon: 'h-8 w-8 sm:h-10 sm:w-10',
+    badge: '-right-2 -top-1 px-2 py-0.5 text-[10px]',
   },
 };
 
@@ -71,7 +71,7 @@ export function MacAppIcon({
 }: MacAppIconProps) {
   const dims = SIZE_CLASSES[size];
 
-  // Authentic macOS Finder smiling two-tone face icon
+  // Authentic macOS Finder two-tone smiling icon
   if (appId === 'finder') {
     return (
       <span className="relative inline-flex select-none items-center justify-center">
@@ -80,11 +80,11 @@ export function MacAppIcon({
         >
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-b from-sky-400/90 to-blue-600/95"
+            className="pointer-events-none absolute inset-y-0 left-0 w-1/2 bg-gradient-to-b from-sky-400 to-blue-600"
           />
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute inset-y-0 right-0 w-1/2 bg-gradient-to-b from-sky-100/95 to-sky-300/95"
+            className="pointer-events-none absolute inset-y-0 right-0 w-1/2 bg-gradient-to-b from-sky-100 to-sky-300"
           />
           <svg
             viewBox="0 0 36 36"
@@ -118,7 +118,7 @@ export function MacAppIcon({
     return (
       <span className="relative inline-flex select-none items-center justify-center">
         <span
-          className={`macos-squircle relative inline-flex ${dims.box} items-center justify-center overflow-hidden bg-gradient-to-br from-slate-200 via-slate-300 to-slate-400 p-2`}
+          className={`macos-squircle relative inline-flex ${dims.box} items-center justify-center overflow-hidden bg-gradient-to-br from-slate-100 via-slate-200 to-slate-300 p-2`}
         >
           <span className="grid h-full w-full grid-cols-3 gap-1">
             <span className="rounded-[3px] bg-rose-500" />
@@ -140,15 +140,15 @@ export function MacAppIcon({
     appId === 'spotlight'
       ? 'from-slate-600 via-slate-700 to-slate-900'
       : appId === 'settings'
-        ? 'from-slate-400 via-slate-600 to-slate-800'
+        ? 'from-slate-500 via-slate-600 to-slate-800'
         : appId === 'trash'
-          ? 'from-slate-300 via-slate-400 to-slate-600'
+          ? 'from-slate-100 via-slate-200 to-slate-400'
           : appId === 'macintosh-hd'
-            ? 'from-slate-200 via-slate-400 to-slate-600'
+            ? 'from-slate-100 via-slate-300 to-slate-500'
             : gradientClass;
 
   const textTone =
-    appId === 'trash' || appId === 'macintosh-hd' ? 'text-slate-900' : 'text-white';
+    appId === 'trash' || appId === 'macintosh-hd' ? 'text-slate-800' : 'text-white';
 
   return (
     <span className="relative inline-flex select-none items-center justify-center">
@@ -163,7 +163,7 @@ export function MacAppIcon({
       </span>
       {badge ? (
         <span
-          className={`pointer-events-none absolute ${dims.badge} rounded-full border border-white/35 bg-rose-600 font-mono font-bold tracking-tight text-white shadow-md`}
+          className={`pointer-events-none absolute ${dims.badge} whitespace-nowrap rounded-full border border-white/50 bg-rose-600 font-mono leading-none font-bold tracking-tight text-white shadow-md`}
         >
           {badge}
         </span>
