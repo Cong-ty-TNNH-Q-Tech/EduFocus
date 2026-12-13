@@ -346,6 +346,32 @@ public sealed class LiveSnapshotViewModelTests
         Assert.False(flagSecureActive);
     }
 
+    [Fact]
+    public async Task Viewer_leaving_foreground_right_before_burn_on_read_propagates_OperationCanceledException_without_error_banner()
+    {
+        var harness = new SnapshotMobileHarness();
+        harness.ConfigureServerEncryptedPayload(
+            SnapshotPartStatuses.Ok,
+            [0xFF, 0xD8, 0x88, 0xFF, 0xD9],
+            SnapshotPartStatuses.Ok,
+            null);
+
+        // First foreground check (post-auth) returns true; second check (right before GET /blob) returns false
+        // WITHOUT cancelling CancellationToken directly — simulating the race where window deactivates just as command completes!
+        var foregroundChecks = 0;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            harness.Service.RequestAndDecryptSnapshotAsync(
+                DesktopId,
+                "PC Học tập",
+                SnapshotCaptureMode.Both,
+                isViewerForeground: () => Interlocked.Increment(ref foregroundChecks) == 1,
+                CancellationToken.None));
+
+        Assert.Equal(2, foregroundChecks);
+        Assert.Equal(1, harness.Api.CreateCommandCalls);
+        Assert.Equal(0, harness.Api.DownloadBlobCalls);
+    }
+
     private sealed class SnapshotMobileHarness
     {
         public SnapshotMobileHarness(

@@ -3,6 +3,7 @@ using EduFocus.Cloud.Contracts.Devices;
 using EduFocus.Cloud.Contracts.Notifications;
 using EduFocus.Cloud.Contracts.Preferences;
 using EduFocus.Cloud.Contracts.Protection;
+using EduFocus.Cloud.Contracts.Reports;
 using EduFocus.Cloud.Contracts.Sync;
 using EduFocus.Parent.Core;
 using EduFocus.Parent.Core.Billing;
@@ -289,6 +290,189 @@ public sealed class MobileStateAndMultiPcHardeningTests
         Assert.Equal("PC Phòng học 1", settings.DesktopName);
     }
 
+    [Fact]
+    public async Task NotificationBadgeService_dispatches_mutations_to_UI_thread_and_DeleteFamily_suppresses_spurious_401_expiry()
+    {
+        var now = new DateTimeOffset(2026, 12, 13, 12, 0, 0, TimeSpan.Zero);
+        var today = new DateOnly(2026, 12, 13);
+        var kv = new FakeKeyValueStore();
+        var settings = new ParentSettingsStore(kv);
+        var cache = new ParentDataCache(kv, () => now);
+        var state = new AppState { IsLinked = true, FamilyId = Guid.NewGuid(), TimeZone = "Asia/Ho_Chi_Minh" };
+        var session = new SessionExpiryService(new MemoryTokenStore("efm_tok"), state, settings, cache);
+        var pushHub = new PushEventHub();
+        var data = new FakeParentDataService();
+        data.NotificationPages.Add(new NotificationListResponse(
+            [TestNotifications.Notification(NotificationKind.SecurityAlert, createdAt: now.AddSeconds(5))],
+            null));
+
+        var uiDispatchCount = 0;
+        var propertyChangedOnUiDispatcher = 0;
+        var insideUiDispatcher = new AsyncLocal<bool>();
+
+        using var badge = new NotificationBadgeService(
+            data,
+            cache,
+            state,
+            settings,
+            pushHub,
+            uiDispatcher: action =>
+            {
+                Interlocked.Increment(ref uiDispatchCount);
+                insideUiDispatcher.Value = true;
+                try
+                {
+                    action();
+                }
+                finally
+                {
+                    insideUiDispatcher.Value = false;
+                }
+            });
+
+        badge.PropertyChanged += (_, _) =>
+        {
+            if (insideUiDispatcher.Value)
+                Interlocked.Increment(ref propertyChangedOnUiDispatcher);
+        };
+
+        await Task.Run(() =>
+            pushHub.Publish(new PushNotificationPayload(
+                PushNotificationType.SecurityAlert,
+                "security_alert",
+                today,
+                "dedupe-sec-1",
+                Guid.NewGuid().ToString("D"),
+                null)));
+        await Task.Delay(40);
+
+        Assert.Equal(1, badge.UnreadCount);
+        Assert.True(uiDispatchCount >= 1);
+        Assert.True(propertyChangedOnUiDispatcher >= 1);
+
+        // FamilyAdminService.DeleteFamilyAsync suppresses concurrent 401 SessionExpiryService.Expired alert:
+        var expiredAlerts = 0;
+        session.Expired += () => Interlocked.Increment(ref expiredAlerts);
+
+        var deleteApi = new Concurrent401OnDeleteApiClient(session);
+        var familyAdmin = new FamilyAdminService(deleteApi, session);
+        await familyAdmin.DeleteFamilyAsync("XÓA");
+
+        Assert.False(state.IsLinked);
+        Assert.Equal(0, expiredAlerts);
+    }
+
+    [Fact]
+    public async Task ReportsViewModel_resets_selected_date_on_family_switch_and_RemoteControlViewModel_isolates_revoked_desktop_command()
+    {
+        var familyA = Guid.NewGuid();
+        var familyB = Guid.NewGuid();
+        var now = new DateTimeOffset(2026, 12, 13, 14, 0, 0, TimeSpan.Zero);
+        var today = new DateOnly(2026, 12, 13);
+        var olderDay = today.AddDays(-2);
+
+        var kv = new FakeKeyValueStore();
+        var settings = new ParentSettingsStore(kv);
+        var cache = new ParentDataCache(kv, () => now);
+        var state = new AppState { IsLinked = true, FamilyId = familyA, TimeZone = "Asia/Ho_Chi_Minh" };
+        var session = new SessionExpiryService(new MemoryTokenStore("efm_tok"), state, settings, cache);
+        var data = new FakeParentDataService();
+        data.DailyHandler = (_, _, _) => Task.FromResult<IReadOnlyList<DailySummaryDto>>(
+            state.FamilyId == familyA
+                ? [TestSummaries.Daily(olderDay, studySeconds: 1800), TestSummaries.Daily(today, studySeconds: 600)]
+                : [TestSummaries.Daily(olderDay, studySeconds: 120), TestSummaries.Daily(today, studySeconds: 3600)]);
+
+        var reports = new ReportsViewModel(data, cache, state, session, () => now);
+        await reports.LoadAsync(focusDate: olderDay);
+        Assert.Contains(VietnameseFormat.DateShort(olderDay), reports.SelectedDateText);
+
+        // Switch to Family B and call RefreshCommand -> MUST default to Family B's today instead of retaining Family A's olderDay!
+        state.FamilyId = familyB;
+        await reports.RefreshCommand.ExecuteAsync(null);
+        Assert.Contains(VietnameseFormat.Duration(3600), reports.SelectedStudyText);
+
+        // Concurrent ParentDataCache operations remain thread-safe:
+        await Parallel.ForEachAsync(Enumerable.Range(0, 16), (i, ct) =>
+        {
+            cache.MergeDaily([TestSummaries.Daily(today.AddDays(-(i % 7)), studySeconds: 300 + i)]);
+            _ = cache.TryGetDaily(out _, out _);
+            return ValueTask.CompletedTask;
+        });
+
+        // RemoteControlViewModel: late command completion for revoked PC #2 NEVER overwrites selected PC #1!
+        var pc1Id = Guid.NewGuid();
+        var pc2Id = Guid.NewGuid();
+        var pollGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pollEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var admin = new StubFamilyAdminService(
+        [
+            new DeviceDto(pc1Id, "Desktop", "PC 1", "windows", now.AddDays(-1), now, null),
+            new DeviceDto(pc2Id, "Desktop", "PC 2", "windows", now.AddDays(-1), now, null),
+        ]);
+
+        data.ProtectionStateHandler = id => Task.FromResult<ProtectionStateDto?>(
+            id == pc2Id
+                ? new ProtectionStateDto(pc2Id, "PC 2", true, false, ProtectionStateSource.Manual, null, now, now, now, now)
+                : new ProtectionStateDto(pc1Id, "PC 1", true, true, ProtectionStateSource.Schedule, null, now, now, now, now));
+        data.CreateCommandHandler = req => Task.FromResult(new EduFocus.Cloud.Contracts.Commands.CommandDto(
+            Guid.NewGuid(),
+            req.TargetDeviceId,
+            Guid.NewGuid(),
+            req.Kind,
+            EduFocus.Cloud.Contracts.Commands.RemoteCommandStatus.Pending,
+            now,
+            now.AddMinutes(1)));
+        data.GetCommandHandler = id => Task.FromResult(new EduFocus.Cloud.Contracts.Commands.CommandDto(
+            id,
+            pc2Id,
+            Guid.NewGuid(),
+            EduFocus.Cloud.Contracts.Commands.RemoteCommandKind.EnableProtection,
+            EduFocus.Cloud.Contracts.Commands.RemoteCommandStatus.Succeeded,
+            now,
+            now.AddMinutes(1),
+            CompletedAtUtc: now));
+
+        var remoteVm = new RemoteControlViewModel(
+            data,
+            cache,
+            state,
+            session,
+            () => now,
+            delay: async (_, ct) =>
+            {
+                pollEntered.TrySetResult(true);
+                await pollGate.Task.WaitAsync(ct);
+            },
+            familyAdmin: admin,
+            settings: settings);
+
+        await remoteVm.LoadAsync();
+        await remoteVm.SelectDesktopCommand.ExecuteAsync(pc2Id);
+        Assert.Equal(pc2Id, remoteVm.TargetDesktopDeviceId);
+        Assert.False(remoteVm.IsProtectionEnabled);
+
+        var enablePc2Task = remoteVm.ToggleProtectionCommand.ExecuteAsync(null);
+        await pollEntered.Task;
+
+        // While PC #2 command is polling, PC #2 is revoked -> UI switches back to PC #1 (Protection ON, Schedule):
+        admin.Devices =
+        [
+            new DeviceDto(pc1Id, "Desktop", "PC 1", "windows", now.AddDays(-1), now, null),
+            new DeviceDto(pc2Id, "Desktop", "PC 2", "windows", now.AddDays(-1), now, now),
+        ];
+        remoteVm.HandleDeviceRevoked(pc2Id, admin.Devices);
+        await Task.Delay(25);
+        Assert.Equal(pc1Id, remoteVm.TargetDesktopDeviceId);
+
+        // Release PC #2's late poll -> MUST NOT write PC #2's success banner or overwrite TargetDesktopDeviceId!
+        pollGate.TrySetResult(true);
+        await enablePc2Task;
+
+        Assert.Equal(pc1Id, remoteVm.TargetDesktopDeviceId);
+        Assert.Empty(remoteVm.CommandSuccessMessage);
+    }
+
     private sealed class ThrowingClaimApiClient(Exception error) : ICloudApiClient
     {
         public Task<TResponse> PostAsync<TBody, TResponse>(string relativePath, TBody body, Uri cloudBaseUrl, bool authenticated = false, CancellationToken cancellationToken = default) =>
@@ -333,5 +517,22 @@ public sealed class MobileStateAndMultiPcHardeningTests
 
         public Task DeleteFamilyAsync(string confirmation, CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
+    }
+
+    private sealed class Concurrent401OnDeleteApiClient(SessionExpiryService session) : ICloudApiClient
+    {
+        public async Task DeleteAsync<TBody>(string relativePath, TBody body, bool authenticated = true, CancellationToken cancellationToken = default)
+        {
+            // Simulate a background poll receiving HTTP 401 right as DELETE /v1/family completes on the server:
+            await session.HandleUnauthorizedAsync(cancellationToken);
+        }
+
+        public Task<TResponse> GetAsync<TResponse>(string relativePath, bool authenticated = true, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TResponse> PostAsync<TBody, TResponse>(string relativePath, TBody body, bool authenticated = true, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TResponse> PostAsync<TBody, TResponse>(string relativePath, TBody body, Uri cloudBaseUrl, bool authenticated = false, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task PostAsync<TBody>(string relativePath, TBody body, bool authenticated = true, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<TResponse> PutAsync<TBody, TResponse>(string relativePath, TBody body, bool authenticated = true, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task DeleteAsync(string relativePath, bool authenticated = true, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task DeleteAsync(string relativePath, Uri cloudBaseUrl, string bearerToken, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 }

@@ -248,6 +248,54 @@ public sealed class SubscriptionPaywallViewModelTests
     }
 
     [Fact]
+    public async Task Selecting_different_personal_plan_updates_IsSelected_highlight_and_clears_stale_VietQR_checkout()
+    {
+        var harness = new ScreenHarness();
+        var billing = new FakeBillingService
+        {
+            Status = CreateStatus(
+                harness.State.FamilyId!.Value,
+                SubscriptionPlanCodes.ExpiredUnlicensed,
+                "Hết hạn",
+                SubscriptionStatusCode.Expired,
+                SubscriptionSourceCode.Trial,
+                entitlements: [])
+        };
+        using var store = new SubscriptionStateStore(billing, harness.State);
+        using var vm = new SubscriptionPaywallViewModel(
+            billing,
+            store,
+            new FakePairingService(),
+            new FakeFamilyAdminService(),
+            harness.State,
+            harness.Session);
+
+        await vm.LoadAsync();
+
+        var yearly = Assert.Single(vm.PersonalPlans, p => p.Code == SubscriptionPlanCodes.B2CFamilyYearly);
+        var monthly = Assert.Single(vm.PersonalPlans, p => p.Code == SubscriptionPlanCodes.B2CFamilyMonthly);
+        Assert.True(yearly.IsSelected);
+        Assert.False(monthly.IsSelected);
+        Assert.Contains("Đang chọn", yearly.EffectiveBadgeText);
+
+        // Generate Yearly VietQR (399.000 ₫):
+        await vm.CreateVietQrCheckoutAsync();
+        Assert.True(vm.HasActiveCheckout);
+        Assert.Contains("399.000", vm.CheckoutAmountText);
+
+        // Switch selection to Monthly (49.000 ₫) -> MUST immediately update IsSelected AND clear stale Yearly VietQR!
+        vm.SelectPlan(monthly);
+        Assert.False(yearly.IsSelected);
+        Assert.True(monthly.IsSelected);
+        Assert.True(monthly.HasBadge);
+        Assert.Equal("Đang chọn", monthly.EffectiveBadgeText);
+        Assert.False(vm.HasActiveCheckout);
+        Assert.Null(vm.ActiveCheckout);
+        Assert.Empty(vm.QrPayload);
+        Assert.Empty(vm.CheckoutAmountText);
+    }
+
+    [Fact]
     public async Task Background_WSS_push_marshals_all_property_mutations_through_uiDispatcher_and_foreground_polling_auto_unlocks_without_WSS()
     {
         var harness = new ScreenHarness();
