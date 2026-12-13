@@ -4,11 +4,29 @@
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-if [[ -f .env ]]; then
-  set -a
-  . ./.env
-  set +a
-fi
+load_dotenv() {
+  local env_file="$1"
+  [[ -f "$env_file" ]] || return 0
+  local line key val
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    [[ -z "${line//[[:space:]]/}" ]] && continue
+    [[ "$line" =~ ^[[:space:]]*# ]] && continue
+    [[ "$line" == *=* ]] || continue
+    key="${line%%=*}"
+    val="${line#*=}"
+    key="${key#"${key%%[![:space:]]*}"}"
+    key="${key%"${key##*[![:space:]]}"}"
+    [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+    if [[ "$val" =~ ^\"(.*)\"[[:space:]]*$ ]]; then
+      val="${BASH_REMATCH[1]}"
+    elif [[ "$val" =~ ^\'(.*)\'[[:space:]]*$ ]]; then
+      val="${BASH_REMATCH[1]}"
+    fi
+    export "$key=$val"
+  done < "$env_file"
+}
+load_dotenv .env
 
 COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.yml}"
 BACKUP_DIR="${BACKUP_DIR:-backups}"
@@ -47,7 +65,7 @@ if docker compose -f "$COMPOSE_FILE" ps --status running --services 2>/dev/null 
 fi
 
 docker compose -f "$COMPOSE_FILE" run --rm --no-deps -T \
-  --entrypoint sh api -c 'tar -czf - -C /data .' > "$tmp_archive"
+  --entrypoint sh api -c 'tar --exclude="*.pre-restore-*" -czf - -C /data .' > "$tmp_archive"
 if [[ ! -s "$tmp_archive" ]]; then
   echo "SQLite backup produced an empty archive." >&2
   exit 1
