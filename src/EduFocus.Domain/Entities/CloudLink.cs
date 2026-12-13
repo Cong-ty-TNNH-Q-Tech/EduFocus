@@ -301,12 +301,12 @@ public sealed class CloudLink
         LinkedAtUtc = preservingExistingFamily && LinkedAtUtc is not null
             ? LinkedAtUtc
             : linkedAtUtc;
-        if (ActivitySharingConsentAtUtc is null)
+        if (!preservingExistingFamily && ActivitySharingConsentAtUtc is null)
         {
             ActivitySharingConsentAtUtc = linkedAtUtc;
             ActivitySharingConsentVersion = resolvedActivityVersion;
         }
-        else
+        else if (ActivitySharingConsentAtUtc is not null)
         {
             ActivitySharingConsentVersion ??= resolvedActivityVersion;
         }

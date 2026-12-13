@@ -49,8 +49,26 @@ public sealed class SqliteCloudLinkRepository : ICloudLinkRepository
         ArgumentNullException.ThrowIfNull(link);
 
         await using var context = _contextFactory.CreateDbContext();
+        await using var transaction = await context
+            .BeginImmediateTransactionAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        var currentUpdatedAt = await context.CloudLinks
+            .AsNoTracking()
+            .Where(existing => existing.Id == link.Id)
+            .Select(existing => (DateTime?)existing.UpdatedAtUtc)
+            .SingleOrDefaultAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        if (currentUpdatedAt is { } storedUpdatedAt && storedUpdatedAt > link.UpdatedAtUtc)
+        {
+            // Ignore stale snapshot write whose timestamp precedes a newer committed cross-process mutation (#232).
+            return;
+        }
+
         context.CloudLinks.Update(link);
-        await context.SaveChangesAsync(cancellationToken);
+        await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<bool> TryRecordSyncAsync(

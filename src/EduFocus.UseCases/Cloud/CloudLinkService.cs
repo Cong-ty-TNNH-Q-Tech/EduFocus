@@ -37,6 +37,7 @@ public sealed class CloudLinkService : ICloudLinkUseCase
     private readonly ILicenseLeaseRepository? _licenseLeases;
     private readonly ILicenseEntitlementUseCase? _licenseEntitlements;
     private readonly ICloudTrustedDeviceRepository? _trustedDevices;
+    private readonly SemaphoreSlim _mutationGate = new(1, 1);
 
     // LAN demos use http://<lan-ip>:8080; release builds must stay on TLS.
     private static bool AllowInsecureDevelopmentEndpoints =>
@@ -89,47 +90,81 @@ public sealed class CloudLinkService : ICloudLinkUseCase
             return ToSnapshot(link, [], 0, remoteChecked: false, localTrusted);
         }
 
+        var observedToken = link.DesktopToken;
         try
         {
-            var remote = await RefreshAsync(link, baseUrl, cancellationToken).ConfigureAwait(false);
-            return ToSnapshot(link, remote.Devices, remote.PendingSyncEvents, remoteChecked: true, remote.TrustedSnapshotDevices);
+            var (remote, latestLink) = await RefreshAsync(link, baseUrl, cancellationToken).ConfigureAwait(false);
+            return ToSnapshot(latestLink, remote.Devices, remote.PendingSyncEvents, remoteChecked: true, remote.TrustedSnapshotDevices);
         }
         catch (CloudSyncException ex)
         {
-            var now = UtcNow(link);
+            CloudLink effectiveLink = link;
+            DateTime? revokedAtUtc = null;
 
             if (ex.Code is CloudErrorCodes.Unauthorized or CloudErrorCodes.NotFound)
             {
-                // The family or device was removed on the server (UC18): stop
-                // syncing immediately and require pairing again.
-                await ClearCloudOutboxAsync(cancellationToken).ConfigureAwait(false);
-                link.Unlink(now);
-                link.RecordError(
-                    "Liên kết cloud đã bị thu hồi hoặc xóa trên máy chủ. Hãy ghép nối lại nếu vẫn muốn nhận thông báo.",
-                    now);
-                await _links.UpdateAsync(link, cancellationToken).ConfigureAwait(false);
-                _onLinkChanged?.Invoke();
-                await WriteAuditAsync(
-                        AuditActor.System,
-                        AuditEventType.CloudLinkRevoked,
-                        "Cloud server rejected the desktop token; the local link was cleared.",
-                        now,
-                        new { reason = ex.Code },
-                        cancellationToken)
-                    .ConfigureAwait(false);
+                await _mutationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    var latest = await _links.GetAsync(cancellationToken).ConfigureAwait(false);
+                    if (latest is not null
+                        && latest.IsEnabled
+                        && string.Equals(latest.DesktopToken, observedToken, StringComparison.Ordinal))
+                    {
+                        var now = UtcNow(latest);
+                        await ClearCloudOutboxAsync(cancellationToken).ConfigureAwait(false);
+                        latest.Unlink(now);
+                        latest.RecordError(
+                            "Liên kết cloud đã bị thu hồi hoặc xóa trên máy chủ. Hãy ghép nối lại nếu vẫn muốn nhận thông báo.",
+                            now);
+                        await _links.UpdateAsync(latest, cancellationToken).ConfigureAwait(false);
+                        effectiveLink = latest;
+                        revokedAtUtc = now;
+                    }
+                    else if (latest is not null)
+                    {
+                        effectiveLink = latest;
+                    }
+                }
+                finally
+                {
+                    _mutationGate.Release();
+                }
+
+                if (revokedAtUtc is { } auditNow)
+                {
+                    _onLinkChanged?.Invoke();
+                    await WriteAuditAsync(
+                            AuditActor.System,
+                            AuditEventType.CloudLinkRevoked,
+                            "Cloud server rejected the desktop token; the local link was cleared.",
+                            auditNow,
+                            new { reason = ex.Code },
+                            cancellationToken)
+                        .ConfigureAwait(false);
+                }
             }
             else
             {
+                var now = UtcNow(link);
                 await _links
-                    .TryRecordErrorAsync(link.DesktopToken!, ex.Message, now, cancellationToken)
+                    .TryRecordErrorAsync(observedToken!, ex.Message, now, cancellationToken)
                     .ConfigureAwait(false);
-                link.RecordError(ex.Message, now);
+                var latest = await _links.GetAsync(cancellationToken).ConfigureAwait(false);
+                if (latest is not null)
+                {
+                    effectiveLink = latest;
+                }
+                else
+                {
+                    link.RecordError(ex.Message, now);
+                }
             }
 
             _logger.Warning(LogCategories.Cloud, $"Cloud status refresh failed with code '{ex.Code}'.");
             var fallbackTrusted = await LoadTrustedDeviceDtosAsync(remoteKeys: null, cancellationToken)
                 .ConfigureAwait(false);
-            return ToSnapshot(link, [], 0, remoteChecked: false, fallbackTrusted);
+            return ToSnapshot(effectiveLink, [], 0, remoteChecked: false, fallbackTrusted);
         }
     }
 
@@ -137,19 +172,28 @@ public sealed class CloudLinkService : ICloudLinkUseCase
     {
         _authorizer.EnsureAuthorized("Accept cloud relay consent");
 
-        var link = await _links.GetAsync(cancellationToken).ConfigureAwait(false);
-        var now = link is null ? UtcNow() : UtcNow(link);
+        DateTime now;
+        await _mutationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var link = await _links.GetAsync(cancellationToken).ConfigureAwait(false);
+            now = link is null ? UtcNow() : UtcNow(link);
 
-        if (link is null)
-        {
-            link = CloudLink.CreateDefault(now);
-            link.RecordConsent(now, ConsentVersion);
-            await _links.AddAsync(link, cancellationToken).ConfigureAwait(false);
+            if (link is null)
+            {
+                link = CloudLink.CreateDefault(now);
+                link.RecordConsent(now, ConsentVersion);
+                await _links.AddAsync(link, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                link.RecordConsent(now, ConsentVersion);
+                await _links.UpdateAsync(link, cancellationToken).ConfigureAwait(false);
+            }
         }
-        else
+        finally
         {
-            link.RecordConsent(now, ConsentVersion);
-            await _links.UpdateAsync(link, cancellationToken).ConfigureAwait(false);
+            _mutationGate.Release();
         }
 
         await WriteAuditAsync(
@@ -177,10 +221,19 @@ public sealed class CloudLinkService : ICloudLinkUseCase
             await UnlinkAsync(deleteCloudData: false, cancellationToken).ConfigureAwait(false);
         }
 
-        var link = await _links.GetAsync(cancellationToken).ConfigureAwait(false) ?? existing;
-        var now = UtcNow(link);
-        link.RevokeConsent(now);
-        await _links.UpdateAsync(link, cancellationToken).ConfigureAwait(false);
+        DateTime now;
+        await _mutationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var link = await _links.GetAsync(cancellationToken).ConfigureAwait(false) ?? existing;
+            now = UtcNow(link);
+            link.RevokeConsent(now);
+            await _links.UpdateAsync(link, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _mutationGate.Release();
+        }
         _onLinkChanged?.Invoke();
 
         await WriteAuditAsync(
@@ -285,30 +338,48 @@ public sealed class CloudLinkService : ICloudLinkUseCase
                 "Máy chủ cloud trả về phiên ghép nối không hợp lệ.");
         }
 
-        if (attachingAdditionalPhone && string.Equals(session.DesktopToken, link.DesktopToken, StringComparison.Ordinal))
+        await _mutationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            link.BeginAdditionalPhonePairing(
-                session.SessionId,
-                session.Code,
-                session.ExpiresAtUtc,
-                now);
+            var latest = await _links.GetAsync(cancellationToken).ConfigureAwait(false);
+            if (latest is null || !latest.HasConsent)
+            {
+                throw new InvalidOperationException(
+                    "Bạn cần đọc và đồng ý chính sách cloud trước khi bật thông báo cho điện thoại.");
+            }
+
+            now = UtcNow(latest);
+            if (attachingAdditionalPhone
+                && latest.IsLinked
+                && string.Equals(session.DesktopToken, latest.DesktopToken, StringComparison.Ordinal))
+            {
+                latest.BeginAdditionalPhonePairing(
+                    session.SessionId,
+                    session.Code,
+                    session.ExpiresAtUtc,
+                    now);
+            }
+            else
+            {
+                // A new pairing starts a new link; queued events belong to the old one
+                // and must never be uploaded into a different family.
+                await ClearCloudOutboxAsync(cancellationToken).ConfigureAwait(false);
+
+                latest.BeginPairing(
+                    normalizedBaseUrl,
+                    session.SessionId,
+                    session.Code,
+                    session.DesktopToken,
+                    session.ExpiresAtUtc,
+                    now);
+            }
+
+            await _links.UpdateAsync(latest, cancellationToken).ConfigureAwait(false);
         }
-        else
+        finally
         {
-            // A new pairing starts a new link; queued events belong to the old one
-            // and must never be uploaded into a different family.
-            await ClearCloudOutboxAsync(cancellationToken).ConfigureAwait(false);
-
-            link.BeginPairing(
-                normalizedBaseUrl,
-                session.SessionId,
-                session.Code,
-                session.DesktopToken,
-                session.ExpiresAtUtc,
-                now);
+            _mutationGate.Release();
         }
-
-        await _links.UpdateAsync(link, cancellationToken).ConfigureAwait(false);
         _onLinkChanged?.Invoke();
 
         await WriteAuditAsync(
@@ -341,23 +412,32 @@ public sealed class CloudLinkService : ICloudLinkUseCase
         _authorizer.EnsureAuthorized(
             enabled ? "Enable cloud activity sharing" : "Disable cloud activity sharing");
 
-        var link = await _links.GetAsync(cancellationToken).ConfigureAwait(false);
-        if (link is null)
+        DateTime now;
+        await _mutationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            if (!enabled)
-                return;
+            var link = await _links.GetAsync(cancellationToken).ConfigureAwait(false);
+            if (link is null)
+            {
+                if (!enabled)
+                    return;
 
-            throw new InvalidOperationException(
-                "Hãy ghép nối điện thoại với cloud trước khi chia sẻ tên ứng dụng và trang web.");
+                throw new InvalidOperationException(
+                    "Hãy ghép nối điện thoại với cloud trước khi chia sẻ tên ứng dụng và trang web.");
+            }
+
+            now = UtcNow(link);
+            if (enabled)
+                link.RecordActivitySharingConsent(now, ActivitySharingConsentVersion);
+            else
+                link.RevokeActivitySharingConsent(now);
+
+            await _links.UpdateAsync(link, cancellationToken).ConfigureAwait(false);
         }
-
-        var now = UtcNow(link);
-        if (enabled)
-            link.RecordActivitySharingConsent(now, ActivitySharingConsentVersion);
-        else
-            link.RevokeActivitySharingConsent(now);
-
-        await _links.UpdateAsync(link, cancellationToken).ConfigureAwait(false);
+        finally
+        {
+            _mutationGate.Release();
+        }
 
         await WriteAuditAsync(
                 AuditActor.Parent,
@@ -381,19 +461,30 @@ public sealed class CloudLinkService : ICloudLinkUseCase
                 ? "Enable remote live snapshot consent"
                 : "Disable remote live snapshot consent");
 
-        var link = await _links.GetAsync(cancellationToken).ConfigureAwait(false);
-        if (link is null || !link.IsLinked || !link.HasConsent)
+        CloudLink link;
+        DateTime now;
+        await _mutationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            if (!screenEnabled && !webcamEnabled)
-                return;
+            var latest = await _links.GetAsync(cancellationToken).ConfigureAwait(false);
+            if (latest is null || !latest.IsLinked || !latest.HasConsent)
+            {
+                if (!screenEnabled && !webcamEnabled)
+                    return;
 
-            throw new InvalidOperationException(
-                "Hãy ghép nối điện thoại với Cloud Relay trước khi cấp quyền xem nhanh màn hình hoặc webcam.");
+                throw new InvalidOperationException(
+                    "Hãy ghép nối điện thoại với Cloud Relay trước khi cấp quyền xem nhanh màn hình hoặc webcam.");
+            }
+
+            link = latest;
+            now = UtcNow(link);
+            link.SetSnapshotConsent(screenEnabled, webcamEnabled, now, ConsentVersion);
+            await _links.UpdateAsync(link, cancellationToken).ConfigureAwait(false);
         }
-
-        var now = UtcNow(link);
-        link.SetSnapshotConsent(screenEnabled, webcamEnabled, now, ConsentVersion);
-        await _links.UpdateAsync(link, cancellationToken).ConfigureAwait(false);
+        finally
+        {
+            _mutationGate.Release();
+        }
         _onLinkChanged?.Invoke();
 
         if ((screenEnabled || webcamEnabled)
@@ -546,15 +637,28 @@ public sealed class CloudLinkService : ICloudLinkUseCase
             }
         }
 
-        var now = UtcNow(link);
+        DateTime now;
         if (remoteFailure is not null)
         {
             // Keep the token and identifiers so the parent can retry the remote
             // revoke or deletion later; only a confirmed unlink is local-only.
-            link.RecordError(
-                "Chưa thu hồi được liên kết trên máy chủ cloud. Liên kết vẫn được giữ trên máy này; hãy thử lại khi có mạng.",
-                now);
-            await _links.UpdateAsync(link, cancellationToken).ConfigureAwait(false);
+            await _mutationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                var latest = await _links.GetAsync(cancellationToken).ConfigureAwait(false) ?? link;
+                now = UtcNow(latest);
+                if (string.Equals(latest.DesktopToken, token, StringComparison.Ordinal))
+                {
+                    latest.RecordError(
+                        "Chưa thu hồi được liên kết trên máy chủ cloud. Liên kết vẫn được giữ trên máy này; hãy thử lại khi có mạng.",
+                        now);
+                    await _links.UpdateAsync(latest, cancellationToken).ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                _mutationGate.Release();
+            }
 
             await WriteAuditAsync(
                     AuditActor.Parent,
@@ -580,11 +684,27 @@ public sealed class CloudLinkService : ICloudLinkUseCase
                 remoteFailure.StatusCode);
         }
 
-        await ClearCloudOutboxAsync(cancellationToken).ConfigureAwait(false);
+        var didUnlink = false;
+        await _mutationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var latest = await _links.GetAsync(cancellationToken).ConfigureAwait(false);
+            now = latest is null ? UtcNow(link) : UtcNow(latest);
+            if (latest is not null && string.Equals(latest.DesktopToken, token, StringComparison.Ordinal))
+            {
+                await ClearCloudOutboxAsync(cancellationToken).ConfigureAwait(false);
+                latest.Unlink(now);
+                await _links.UpdateAsync(latest, cancellationToken).ConfigureAwait(false);
+                didUnlink = true;
+            }
+        }
+        finally
+        {
+            _mutationGate.Release();
+        }
 
-        link.Unlink(now);
-        await _links.UpdateAsync(link, cancellationToken).ConfigureAwait(false);
-        _onLinkChanged?.Invoke();
+        if (didUnlink)
+            _onLinkChanged?.Invoke();
 
         await WriteAuditAsync(
                 AuditActor.Parent,
@@ -604,7 +724,7 @@ public sealed class CloudLinkService : ICloudLinkUseCase
                 : "Cloud link removed and its outbox cleared.");
     }
 
-    private async Task<RemoteSnapshot> RefreshAsync(
+    private async Task<(RemoteSnapshot Remote, CloudLink EffectiveLink)> RefreshAsync(
         CloudLink link,
         Uri baseUrl,
         CancellationToken cancellationToken)
@@ -636,23 +756,50 @@ public sealed class CloudLinkService : ICloudLinkUseCase
                     }
 
                     var isParentAuthenticated = _authorizer.IsAuthenticated;
-                    var latest = await _links.GetAsync(cancellationToken).ConfigureAwait(false);
-                    if (latest is { IsLinked: true, PairingSessionId: null } && latest.DesktopToken == token)
+                    var completedNow = false;
+                    await _mutationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                    try
                     {
-                        link = latest;
-                    }
-                    else
-                    {
-                        link.CompletePairing(
-                            familyId,
-                            deviceId,
-                            status.ClaimedAtUtc ?? remote.LinkedAtUtc ?? now,
-                            now,
-                            ActivitySharingConsentVersion);
-                        if (remote.LastSyncAtUtc is { } firstSync)
-                            link.RecordSync(firstSync, now);
+                        var latest = await _links.GetAsync(cancellationToken).ConfigureAwait(false);
+                        if (latest is null
+                            || !latest.IsEnabled
+                            || !string.Equals(latest.DesktopToken, token, StringComparison.Ordinal))
+                        {
+                            return (RemoteSnapshot.Empty, latest ?? link);
+                        }
 
-                        await _links.UpdateAsync(link, cancellationToken).ConfigureAwait(false);
+                        if (latest is { IsLinked: true, PairingSessionId: null })
+                        {
+                            link = latest;
+                        }
+                        else if (latest.PairingSessionId == sessionId)
+                        {
+                            now = UtcNow(latest);
+                            latest.CompletePairing(
+                                familyId,
+                                deviceId,
+                                status.ClaimedAtUtc ?? remote.LinkedAtUtc ?? now,
+                                now,
+                                ActivitySharingConsentVersion);
+                            if (remote.LastSyncAtUtc is { } firstSync)
+                                latest.RecordSync(firstSync, now);
+
+                            await _links.UpdateAsync(latest, cancellationToken).ConfigureAwait(false);
+                            link = latest;
+                            completedNow = true;
+                        }
+                        else
+                        {
+                            return (RemoteSnapshot.Empty, latest);
+                        }
+                    }
+                    finally
+                    {
+                        _mutationGate.Release();
+                    }
+
+                    if (completedNow)
+                    {
                         if (_licenseEntitlements is not null)
                         {
                             try
@@ -697,32 +844,64 @@ public sealed class CloudLinkService : ICloudLinkUseCase
                             allowParentAuthorizedInitialBootstrap: isParentAuthenticated,
                             cancellationToken)
                         .ConfigureAwait(false);
-                    return new RemoteSnapshot(remote.Devices.Select(ToDto).ToList(), remote.PendingSyncEvents, trusted);
+                    return (new RemoteSnapshot(remote.Devices.Select(ToDto).ToList(), remote.PendingSyncEvents, trusted), link);
                 }
 
                 case CloudPairingStatus.Expired:
                 case CloudPairingStatus.Cancelled:
-                    if (link.IsLinked)
+                {
+                    var changed = false;
+                    var remainedLinked = false;
+                    await _mutationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                    try
                     {
-                        link.ClearActivePairing(now);
-                        await _links.UpdateAsync(link, cancellationToken).ConfigureAwait(false);
-                        _onLinkChanged?.Invoke();
-                        break;
+                        var latest = await _links.GetAsync(cancellationToken).ConfigureAwait(false);
+                        if (latest is null
+                            || !latest.IsEnabled
+                            || !string.Equals(latest.DesktopToken, token, StringComparison.Ordinal)
+                            || latest.PairingSessionId != sessionId)
+                        {
+                            return (RemoteSnapshot.Empty, latest ?? link);
+                        }
+
+                        now = UtcNow(latest);
+                        if (latest.IsLinked)
+                        {
+                            latest.ClearActivePairing(now);
+                            await _links.UpdateAsync(latest, cancellationToken).ConfigureAwait(false);
+                            link = latest;
+                            changed = true;
+                            remainedLinked = true;
+                        }
+                        else
+                        {
+                            await ClearCloudOutboxAsync(cancellationToken).ConfigureAwait(false);
+                            latest.Unlink(now);
+                            await _links.UpdateAsync(latest, cancellationToken).ConfigureAwait(false);
+                            link = latest;
+                            changed = true;
+                        }
+                    }
+                    finally
+                    {
+                        _mutationGate.Release();
                     }
 
-                    await ClearCloudOutboxAsync(cancellationToken).ConfigureAwait(false);
-                    link.Unlink(now);
-                    await _links.UpdateAsync(link, cancellationToken).ConfigureAwait(false);
-                    _onLinkChanged?.Invoke();
-                    return RemoteSnapshot.Empty;
+                    if (changed)
+                        _onLinkChanged?.Invoke();
+                    if (remainedLinked)
+                        break;
+
+                    return (RemoteSnapshot.Empty, link);
+                }
 
                 default:
-                    return RemoteSnapshot.Empty;
+                    return (RemoteSnapshot.Empty, link);
             }
         }
 
         if (!link.IsLinked)
-            return RemoteSnapshot.Empty;
+            return (RemoteSnapshot.Empty, link);
 
         var linkStatus = await _sync
             .GetLinkStatusAsync(baseUrl, token, cancellationToken)
@@ -730,35 +909,64 @@ public sealed class CloudLinkService : ICloudLinkUseCase
 
         if (!linkStatus.Linked)
         {
-            await ClearCloudOutboxAsync(cancellationToken).ConfigureAwait(false);
-            link.Unlink(now);
-            await _links.UpdateAsync(link, cancellationToken).ConfigureAwait(false);
-            _onLinkChanged?.Invoke();
-            await WriteAuditAsync(
-                    AuditActor.System,
-                    AuditEventType.CloudLinkRevoked,
-                    "The cloud relay no longer lists this desktop; the local link was cleared.",
-                    now,
-                    null,
-                    cancellationToken)
-                .ConfigureAwait(false);
-            return RemoteSnapshot.Empty;
+            var revoked = false;
+            await _mutationGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                var latest = await _links.GetAsync(cancellationToken).ConfigureAwait(false);
+                if (latest is not null
+                    && latest.IsEnabled
+                    && string.Equals(latest.DesktopToken, token, StringComparison.Ordinal))
+                {
+                    now = UtcNow(latest);
+                    await ClearCloudOutboxAsync(cancellationToken).ConfigureAwait(false);
+                    latest.Unlink(now);
+                    await _links.UpdateAsync(latest, cancellationToken).ConfigureAwait(false);
+                    link = latest;
+                    revoked = true;
+                }
+                else if (latest is not null)
+                {
+                    link = latest;
+                }
+            }
+            finally
+            {
+                _mutationGate.Release();
+            }
+
+            if (revoked)
+            {
+                _onLinkChanged?.Invoke();
+                await WriteAuditAsync(
+                        AuditActor.System,
+                        AuditEventType.CloudLinkRevoked,
+                        "The cloud relay no longer lists this desktop; the local link was cleared.",
+                        now,
+                        null,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
+            return (RemoteSnapshot.Empty, link);
         }
 
         if (linkStatus.LastSyncAtUtc is { } lastSync && link.LastSyncAtUtc != lastSync)
         {
             await _links
-                .TryRecordSyncAsync(link.DesktopToken!, lastSync, now, cancellationToken)
+                .TryRecordSyncAsync(token, lastSync, now, cancellationToken)
                 .ConfigureAwait(false);
-            link.RecordSync(lastSync, now);
         }
         else if (link.LastError is not null)
         {
             await _links
-                .TryRecordErrorAsync(link.DesktopToken!, null, now, cancellationToken)
+                .TryRecordErrorAsync(token, null, now, cancellationToken)
                 .ConfigureAwait(false);
-            link.RecordError(null, now);
         }
+
+        var refreshedLatest = await _links.GetAsync(cancellationToken).ConfigureAwait(false);
+        if (refreshedLatest is not null)
+            link = refreshedLatest;
 
         var trustedDevices = await ReconcileTrustedSnapshotKeysAsync(
                 baseUrl,
@@ -768,7 +976,7 @@ public sealed class CloudLinkService : ICloudLinkUseCase
                 allowParentAuthorizedInitialBootstrap: false,
                 cancellationToken)
             .ConfigureAwait(false);
-        return new RemoteSnapshot(linkStatus.Devices.Select(ToDto).ToList(), linkStatus.PendingSyncEvents, trustedDevices);
+        return (new RemoteSnapshot(linkStatus.Devices.Select(ToDto).ToList(), linkStatus.PendingSyncEvents, trustedDevices), link);
     }
 
     private CloudLinkStatusSnapshot ToSnapshot(
