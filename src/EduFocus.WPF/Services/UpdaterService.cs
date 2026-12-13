@@ -139,9 +139,67 @@ public class UpdaterService : IDisposable
             return true;
 
         if (currentHasPre && candidateHasPre)
-            return string.Compare(candidatePre, currentPre, StringComparison.OrdinalIgnoreCase) > 0;
+            return CompareSemVerPreRelease(candidatePre, currentPre) > 0;
 
         return false;
+    }
+
+    private static int CompareSemVerPreRelease(string left, string right)
+    {
+        var leftParts = left.Split('.', StringSplitOptions.None);
+        var rightParts = right.Split('.', StringSplitOptions.None);
+        var minLength = Math.Min(leftParts.Length, rightParts.Length);
+
+        for (var i = 0; i < minLength; i++)
+        {
+            var l = leftParts[i];
+            var r = rightParts[i];
+            var lNum = IsAsciiDigitsOnly(l);
+            var rNum = IsAsciiDigitsOnly(r);
+
+            if (lNum && rNum)
+            {
+                var lTrimmed = l.TrimStart('0');
+                var rTrimmed = r.TrimStart('0');
+                var lenCmp = lTrimmed.Length.CompareTo(rTrimmed.Length);
+                if (lenCmp != 0)
+                    return lenCmp;
+
+                var numCmp = string.CompareOrdinal(lTrimmed, rTrimmed);
+                if (numCmp != 0)
+                    return numCmp;
+
+                continue;
+            }
+
+            if (lNum != rNum)
+            {
+                // SemVer 2.0.0 §11.4.3: numeric identifiers always have lower precedence than non-numeric identifiers.
+                return lNum ? -1 : 1;
+            }
+
+            var strCmp = string.Compare(l, r, StringComparison.OrdinalIgnoreCase);
+            if (strCmp == 0)
+                strCmp = string.CompareOrdinal(l, r);
+            if (strCmp != 0)
+                return strCmp;
+        }
+
+        return leftParts.Length.CompareTo(rightParts.Length);
+    }
+
+    private static bool IsAsciiDigitsOnly(string value)
+    {
+        if (string.IsNullOrEmpty(value))
+            return false;
+
+        foreach (var ch in value)
+        {
+            if (ch is < '0' or > '9')
+                return false;
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -549,10 +607,12 @@ public class UpdaterService : IDisposable
         if (!string.IsNullOrWhiteSpace(relaunchExecutablePath) && File.Exists(powershellPath))
         {
             const string script =
+                "try { " +
                 "$msi = Join-Path $env:SystemRoot 'System32\\msiexec.exe'; " +
-                "$p = Start-Process -FilePath $msi -ArgumentList @('/i', $env:EDUFOCUS_MSI_PATH, '/qb', 'REBOOT=ReallySuppress') -Wait -PassThru; " +
-                "if ($p -and ($p.ExitCode -eq 0 -or $p.ExitCode -eq 3010) -and $env:EDUFOCUS_RELAUNCH_EXE -and (Test-Path -LiteralPath $env:EDUFOCUS_RELAUNCH_EXE)) { " +
-                "Start-Process -FilePath $env:EDUFOCUS_RELAUNCH_EXE }";
+                "Start-Process -FilePath $msi -ArgumentList @('/i', $env:EDUFOCUS_MSI_PATH, '/qb!', 'REBOOT=ReallySuppress') -Wait | Out-Null " +
+                "} finally { " +
+                "if ($env:EDUFOCUS_RELAUNCH_EXE -and (Test-Path -LiteralPath $env:EDUFOCUS_RELAUNCH_EXE)) { " +
+                "Start-Process -FilePath $env:EDUFOCUS_RELAUNCH_EXE } }";
 
             var psInfo = new ProcessStartInfo(powershellPath)
             {
@@ -578,7 +638,7 @@ public class UpdaterService : IDisposable
         };
         startInfo.ArgumentList.Add("/i");
         startInfo.ArgumentList.Add(msiFilePath);
-        startInfo.ArgumentList.Add("/qb");
+        startInfo.ArgumentList.Add("/qb!");
         startInfo.ArgumentList.Add("REBOOT=ReallySuppress");
         return startInfo;
     }

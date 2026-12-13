@@ -158,8 +158,17 @@ public partial class UpdateViewModel : ObservableObject
                     var latestSettings = await _settings.GetAsync();
                     if (latestSettings?.ProtectionEnabled == true && _protection is not null)
                     {
+                        var preservedSource = latestSettings.ProtectionSource == Domain.Enums.ProtectionSource.None
+                            ? Domain.Enums.ProtectionSource.Manual
+                            : latestSettings.ProtectionSource;
+
+                        // Tear down the in-process hosts/proxy engine cleanly before EduFocus.exe
+                        // exits for msiexec, then re-persist ProtectionEnabled = true fail-closed
+                        // so the relaunched app (even after an MSI failure/rollback) or the upgraded
+                        // Windows Service automatically restores active protection on startup (#230).
                         await _protection.DisableForExitAsync();
                         protectionDisabledForUpdate = true;
+                        await _settings.SetProtectionEnabledAsync(preservedSource, DateTime.UtcNow);
                     }
                 });
         }
