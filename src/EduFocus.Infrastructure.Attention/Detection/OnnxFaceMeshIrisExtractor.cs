@@ -192,17 +192,13 @@ public sealed class OnnxFaceMeshIrisExtractor : IFaceLandmarkIrisExtractor
                 points[i] = new Point3f(x, y, z);
             }
 
-            // Support models emitting normalized [0..1] coordinates as well as [0..192] pixel coordinates
-            if (maxCoord <= 2.0f)
-            {
-                for (var i = 0; i < points.Length; i++)
-                {
-                    points[i] = new Point3f(
-                        points[i].X * _inputWidth,
-                        points[i].Y * _inputHeight,
-                        points[i].Z * _inputWidth);
-                }
-            }
+            RescaleLandmarksToRoiPixels(
+                points,
+                maxCoord,
+                _inputWidth,
+                _inputHeight,
+                clamped.Width,
+                clamped.Height);
 
             return LandmarkGeometryCalculator.Compute(points, meshConfidence);
         }
@@ -213,6 +209,49 @@ public sealed class OnnxFaceMeshIrisExtractor : IFaceLandmarkIrisExtractor
                 Array.Clear(inputBuffer);
             if (points is not null)
                 Array.Clear(points);
+        }
+    }
+
+    /// <summary>
+    /// Rescales 478 FaceMesh+Iris landmarks from the model's square tensor coordinates
+    /// (<c>[0..1]</c> or <c>[0..inputWidth]×[0..inputHeight]</c>) back into the physical
+    /// pixel coordinate space of <c>clamped</c> (<c>roiWidth × roiHeight</c>) so EAR, MAR,
+    /// and Iris Gaze remain invariant even when the cropped ROI is rectangular or clipped at frame edges (#219).
+    /// </summary>
+    public static void RescaleLandmarksToRoiPixels(
+        Span<Point3f> points,
+        float maxCoord,
+        int inputWidth,
+        int inputHeight,
+        int roiWidth,
+        int roiHeight)
+    {
+        if (points.IsEmpty || roiWidth <= 0 || roiHeight <= 0)
+            return;
+
+        if (maxCoord <= 2.0f)
+        {
+            var scaleX = (float)roiWidth;
+            var scaleY = (float)roiHeight;
+            for (var i = 0; i < points.Length; i++)
+            {
+                points[i] = new Point3f(
+                    points[i].X * scaleX,
+                    points[i].Y * scaleY,
+                    points[i].Z * scaleX);
+            }
+
+            return;
+        }
+
+        var pixelScaleX = (float)roiWidth / Math.Max(1, inputWidth);
+        var pixelScaleY = (float)roiHeight / Math.Max(1, inputHeight);
+        for (var i = 0; i < points.Length; i++)
+        {
+            points[i] = new Point3f(
+                points[i].X * pixelScaleX,
+                points[i].Y * pixelScaleY,
+                points[i].Z * pixelScaleX);
         }
     }
 

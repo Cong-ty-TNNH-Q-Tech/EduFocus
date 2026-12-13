@@ -120,13 +120,15 @@ public sealed class TwoStageFaceAndGazeDetector : IFaceDetector
         int frameHeight,
         double paddingRatio = RoiPaddingRatio)
     {
-        var padX = face.Width * paddingRatio;
-        var padY = face.Height * paddingRatio;
+        var side = Math.Max(face.Width, face.Height) * (1.0 + (2.0 * paddingRatio));
+        var halfSide = side * 0.5;
+        var centerX = face.X + (face.Width * 0.5);
+        var centerY = face.Y + (face.Height * 0.5);
 
-        var left = Math.Max(0, (int)Math.Floor(face.X - padX));
-        var top = Math.Max(0, (int)Math.Floor(face.Y - padY));
-        var right = Math.Min(frameWidth, (int)Math.Ceiling(face.X + face.Width + padX));
-        var bottom = Math.Min(frameHeight, (int)Math.Ceiling(face.Y + face.Height + padY));
+        var left = Math.Max(0, (int)Math.Floor(centerX - halfSide));
+        var top = Math.Max(0, (int)Math.Floor(centerY - halfSide));
+        var right = Math.Min(frameWidth, (int)Math.Ceiling(centerX + halfSide));
+        var bottom = Math.Min(frameHeight, (int)Math.Ceiling(centerY + halfSide));
 
         return new Rect(left, top, Math.Max(0, right - left), Math.Max(0, bottom - top));
     }
