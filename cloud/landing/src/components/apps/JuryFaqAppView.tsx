@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BookOpenCheck, FileText, Sparkles } from 'lucide-react';
+import { BookOpenCheck, ChevronDown, FileText, Sparkles } from 'lucide-react';
 import type { MacLocaleData } from '../../data/macDesktopData';
 
 export interface JuryFaqAppViewProps {
@@ -24,8 +24,53 @@ export function JuryFaqAppView({ content }: JuryFaqAppViewProps) {
         </h1>
       </div>
 
-      {/* macOS Notes Two-Pane Layout */}
-      <div className="mac-card grid grid-cols-1 overflow-hidden rounded-3xl lg:grid-cols-[296px_minmax(0,1fr)]">
+      {/* Mobile & Tablet Inline Expandable Accordion (< 1024px — expands answer directly beneath tapped question) */}
+      <div className="space-y-2.5 lg:hidden">
+        {content.items.map((note) => {
+          const expanded = note.id === activeNote?.id;
+          return (
+            <div key={`mobile-faq-${note.id}`} className="mac-card overflow-hidden rounded-3xl">
+              <button
+                type="button"
+                onClick={() => setSelectedId(note.id)}
+                aria-expanded={expanded}
+                className="flex w-full items-start justify-between gap-3 p-4 text-left"
+              >
+                <div className="min-w-0 flex-1">
+                  <span className="mac-accent-amber font-mono text-[10px] font-bold">
+                    {note.category}
+                  </span>
+                  <p className="mac-text-primary mt-1 text-sm font-extrabold leading-snug">
+                    {note.question}
+                  </p>
+                </div>
+                <ChevronDown
+                  className={`mac-text-muted mt-1 h-4 w-4 shrink-0 transition ${
+                    expanded ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {expanded ? (
+                <div className="mac-divider space-y-3 border-t px-4 pb-4 pt-3">
+                  <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3.5">
+                    <p className="mac-text-primary inline-flex items-start gap-2 text-xs font-semibold">
+                      <Sparkles className="mac-accent-amber mt-0.5 h-4 w-4 shrink-0" />
+                      <span>{note.summary}</span>
+                    </p>
+                  </div>
+                  <p className="mac-text-secondary text-xs leading-relaxed sm:text-sm">
+                    {note.detailedAnswer}
+                  </p>
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Desktop macOS Notes Two-Pane Layout (>= 1024px) */}
+      <div className="mac-card hidden overflow-hidden rounded-3xl lg:grid lg:grid-cols-[296px_minmax(0,1fr)]">
         {/* Left Notes List Pane */}
         <div className="mac-card-soft mac-divider border-b p-3 lg:border-b-0 lg:border-r">
           <p className="mac-text-muted px-2 pb-2 font-mono text-[10px] font-bold tracking-widest uppercase">

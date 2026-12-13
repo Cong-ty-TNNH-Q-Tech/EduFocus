@@ -108,7 +108,37 @@ export function ArchitectureAppView({ content }: ArchitectureAppViewProps) {
           <span>{content.comparisonTitle}</span>
         </h2>
 
-        <div className="macos-scroll mt-3.5 overflow-x-auto">
+        {/* Mobile Stacked Comparison Cards (< 768px — zero horizontal scroll) */}
+        <div className="mt-3.5 space-y-2.5 md:hidden">
+          {content.comparisonRows.map((row) => (
+            <div key={`mobile-cmp-${row[0]}`} className="mac-card-soft rounded-2xl p-3.5 text-xs">
+              <p className="mac-text-primary text-sm font-extrabold">{row[0]}</p>
+              <div className="mt-2 space-y-1.5">
+                <div className="flex items-start justify-between gap-3">
+                  <span className="mac-text-muted shrink-0 font-semibold">
+                    {content.comparisonCols[1]}:
+                  </span>
+                  <span className="mac-text-secondary text-right">{row[1]}</span>
+                </div>
+                <div className="flex items-start justify-between gap-3">
+                  <span className="mac-text-muted shrink-0 font-semibold">
+                    {content.comparisonCols[2]}:
+                  </span>
+                  <span className="mac-text-secondary text-right">{row[2]}</span>
+                </div>
+                <div className="mac-indigo-card mt-1.5 rounded-xl px-3 py-2">
+                  <span className="mac-accent-indigo block font-mono text-[10px] font-bold uppercase">
+                    {content.comparisonCols[3]}
+                  </span>
+                  <span className="mac-accent-emerald mt-0.5 block font-semibold">{row[3]}</span>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Desktop & Tablet Full Matrix Table (>= 768px) */}
+        <div className="macos-scroll mt-3.5 hidden overflow-x-auto md:block">
           <table className="w-full min-w-[640px] border-collapse text-left text-xs">
             <thead>
               <tr className="mac-divider border-b text-[11px] uppercase tracking-wider">

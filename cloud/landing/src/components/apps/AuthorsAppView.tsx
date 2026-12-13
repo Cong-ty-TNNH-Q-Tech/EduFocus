@@ -68,7 +68,7 @@ export function AuthorsAppView({ content }: AuthorsAppViewProps) {
                 </div>
 
                 {/* Verified Student Metadata Chips (Class, DOB, Role) */}
-                <div className="mt-4 grid grid-cols-3 gap-2">
+                <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
                   <div className="mac-card rounded-2xl px-3 py-2.5">
                     <p className="mac-text-muted text-[10px] font-semibold">{member.classLabel}</p>
                     <p className="mac-text-primary mt-0.5 font-mono text-sm font-extrabold">
@@ -84,7 +84,7 @@ export function AuthorsAppView({ content }: AuthorsAppViewProps) {
                       {member.birthDate}
                     </p>
                   </div>
-                  <div className="mac-card rounded-2xl px-3 py-2.5">
+                  <div className="mac-card col-span-2 rounded-2xl px-3 py-2.5 sm:col-span-1">
                     <p className="mac-text-muted inline-flex items-center gap-1 text-[10px] font-semibold">
                       <Code2 className="mac-accent-emerald h-3 w-3 shrink-0" />
                       <span>{member.roleLabel}</span>
