@@ -95,7 +95,7 @@ public static class DeviceEndpoints
                 : DeviceScopes.Mobile;
         }
 
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await db.BeginImmediateTransactionAsync(cancellationToken);
         await db.DeviceTokens
             .Where(t => t.DeviceId == deviceId && t.RevokedAtUtc == null)
             .ExecuteUpdateAsync(
@@ -172,7 +172,7 @@ public static class DeviceEndpoints
         if (target.RevokedAtUtc is null)
         {
             var now = DateTimeOffset.UtcNow;
-            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            await using var transaction = await db.BeginImmediateTransactionAsync(cancellationToken);
             target.RevokedAtUtc = now;
 
             await db.DeviceTokens

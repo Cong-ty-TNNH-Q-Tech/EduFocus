@@ -29,7 +29,8 @@ public static class BillingCheckoutEndpoints
             .RequireAuthorization(AuthorizationPolicies.FamilyAdmin)
             .RequireRateLimiting(RateLimitPolicies.Token);
 
-        endpoints.MapPost("/billing/webhooks/{provider}", HandleWebhookAsync);
+        endpoints.MapPost("/billing/webhooks/{provider}", HandleWebhookAsync)
+            .RequireRateLimiting(RateLimitPolicies.Webhook);
 
         endpoints.MapPost("/billing/google-play/verify", VerifyGooglePlayAsync)
             .RequireAuthorization(AuthorizationPolicies.FamilyAdmin)
@@ -209,6 +210,7 @@ public static class BillingCheckoutEndpoints
 
         if (!gateway.VerifyWebhookSignature(rawBody, signature))
         {
+            httpContext.Items[PreAuthGuardMiddleware.AuthFailedItemKey] = true;
             db.CloudAuditLogs.Add(CloudAudit.Create(
                 null,
                 null,

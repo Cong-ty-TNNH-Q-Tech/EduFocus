@@ -13,6 +13,7 @@ public static class RateLimitPolicies
     public const string PairingClaim = "pairing-claim";
     public const string Token = "token";
     public const string Sync = "sync";
+    public const string Webhook = "webhook";
 }
 
 public static class RateLimitSetup
@@ -48,6 +49,10 @@ public static class RateLimitSetup
 
             options.AddPolicy(RateLimitPolicies.Sync, context =>
                 FixedWindow($"sync:{TokenKey(context)}", limits.SyncRequestsPerMinute, TimeSpan.FromMinutes(1)));
+
+            var webhookPerMinute = Math.Max(limits.RequestsPerMinute, limits.InvalidAuthPerMinute * 2);
+            options.AddPolicy(RateLimitPolicies.Webhook, context =>
+                FixedWindow($"webhook:{ClientKey(context)}", webhookPerMinute, TimeSpan.FromMinutes(1)));
 
             options.OnRejected = async (rejectedContext, cancellationToken) =>
             {

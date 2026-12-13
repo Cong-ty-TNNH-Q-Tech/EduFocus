@@ -96,7 +96,7 @@ public static class SyncEndpoints
         var results = new List<SyncEventResult>(batch.Events.Count);
         var notificationsPlanned = 0;
 
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await db.BeginImmediateTransactionAsync(cancellationToken);
         try
         {
             var candidateIds = batch.Events

@@ -69,7 +69,16 @@ builder.Services.AddDbContext<CloudDbContext>(options =>
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks().AddCheck<DatabaseHealthCheck>("sqlite");
-builder.Services.AddAuthentication(DeviceAuthenticationDefaults.Scheme)
+const string DynamicCloudAuthScheme = "DynamicCloudAuth";
+builder.Services.AddAuthentication(DynamicCloudAuthScheme)
+    .AddPolicyScheme(DynamicCloudAuthScheme, "Dynamic Cloud Auth", policy =>
+    {
+        policy.ForwardDefaultSelector = context =>
+            context.Request.Path.StartsWithSegments("/v1/school-admin", StringComparison.OrdinalIgnoreCase)
+            && context.Request.Headers.ContainsKey(SchoolAdminAuthenticationDefaults.HeaderName)
+                ? SchoolAdminAuthenticationDefaults.Scheme
+                : DeviceAuthenticationDefaults.Scheme;
+    })
     .AddScheme<AuthenticationSchemeOptions, DeviceAuthenticationHandler>(
         DeviceAuthenticationDefaults.Scheme,
         _ => { })
@@ -235,6 +244,9 @@ builder.Services.AddOptions<JobOptions>()
     .Validate(
         options => options.SoftDeletedFamilyDays is >= 1 and <= 365,
         "Jobs:SoftDeletedFamilyDays must be between 1 and 365")
+    .Validate(
+        options => options.PendingPaymentDays is >= 1 and <= 90,
+        "Jobs:PendingPaymentDays must be between 1 and 90")
     .ValidateOnStart();
 builder.Services.AddOptions<BillingOptions>()
     .Bind(builder.Configuration.GetSection(BillingOptions.SectionName))

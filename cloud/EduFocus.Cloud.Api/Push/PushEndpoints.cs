@@ -282,7 +282,7 @@ public static class PushEndpoints
 
         for (var attempt = 0; attempt < 2; attempt++)
         {
-            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            await using var transaction = await db.BeginImmediateTransactionAsync(cancellationToken);
             try
             {
                 var device = await db.Devices

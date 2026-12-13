@@ -255,7 +255,7 @@ public static class SnapshotEndpoints
 
         var expiresAt = now.Add(SnapshotCiphertextTtl);
 
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await db.BeginImmediateTransactionAsync(cancellationToken);
 
         // Re-verify inside the transaction that the command is still Delivered & unexpired AND recipient device is not revoked.
         var activeCommand = await db.Commands
@@ -355,7 +355,7 @@ public static class SnapshotEndpoints
                 "Chỉ đúng thiết bị điện thoại đã yêu cầu lệnh chụp mới có quyền tải gói mã hóa này.");
         }
 
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await db.BeginImmediateTransactionAsync(cancellationToken);
 
         var snapshot = await db.EncryptedSnapshots
             .AsNoTracking()

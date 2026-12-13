@@ -34,6 +34,7 @@ services:
       Jobs__DailySummaryDays: ${JOBS_DAILY_SUMMARY_DAYS:-180}
       Jobs__CloudAuditDays: ${JOBS_CLOUD_AUDIT_DAYS:-365}
       Jobs__SoftDeletedFamilyDays: ${JOBS_SOFT_DELETED_FAMILY_DAYS:-30}
+      Jobs__PendingPaymentDays: ${JOBS_PENDING_PAYMENT_DAYS:-7}
       RateLimiting__PairingCreatePerHour: ${RATE_LIMIT_PAIRING_CREATE_PER_HOUR:-10}
       RateLimiting__PairingClaimPerHour: ${RATE_LIMIT_PAIRING_CLAIM_PER_HOUR:-20}
       RateLimiting__CommandCreatePerHour: ${RATE_LIMIT_COMMAND_CREATE_PER_HOUR:-10}

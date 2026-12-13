@@ -54,7 +54,7 @@ public sealed class PreAuthGuardState : IDisposable
         {
             lock (entry)
             {
-                if (now < entry.ExpiresAtUtc && entry.Count >= _invalidAuthLimit)
+                if (!entry.Removed && now < entry.ExpiresAtUtc && entry.Count >= _invalidAuthLimit)
                 {
                     retryAfterSeconds = Math.Max(1, (int)Math.Ceiling((entry.ExpiresAtUtc - now).TotalSeconds));
                     return true;
@@ -69,25 +69,33 @@ public sealed class PreAuthGuardState : IDisposable
     public bool RecordInvalidAuthAndCheckExceeded(string ipKey, out int retryAfterSeconds)
     {
         var now = _timeProvider.GetUtcNow();
-        var entry = _invalidWindows.GetOrAdd(ipKey, _ => new InvalidAuthWindow(now + Window));
-        lock (entry)
+        while (true)
         {
-            if (now >= entry.ExpiresAtUtc)
+            var entry = _invalidWindows.GetOrAdd(ipKey, _ => new InvalidAuthWindow(now + Window));
+            lock (entry)
             {
-                entry.Count = 0;
-                entry.ExpiresAtUtc = now + Window;
-            }
+                if (entry.Removed)
+                {
+                    continue;
+                }
 
-            entry.Count++;
-            if (entry.Count > _invalidAuthLimit)
-            {
-                retryAfterSeconds = Math.Max(1, (int)Math.Ceiling((entry.ExpiresAtUtc - now).TotalSeconds));
-                return true;
+                if (now >= entry.ExpiresAtUtc)
+                {
+                    entry.Count = 0;
+                    entry.ExpiresAtUtc = now + Window;
+                }
+
+                entry.Count++;
+                if (entry.Count > _invalidAuthLimit)
+                {
+                    retryAfterSeconds = Math.Max(1, (int)Math.Ceiling((entry.ExpiresAtUtc - now).TotalSeconds));
+                    return true;
+                }
+
+                retryAfterSeconds = 0;
+                return false;
             }
         }
-
-        retryAfterSeconds = 0;
-        return false;
     }
 
     public static string ClientIpKey(HttpContext context) =>
@@ -100,11 +108,22 @@ public sealed class PreAuthGuardState : IDisposable
         if ((Interlocked.Increment(ref _operationCounter) & 0xFF) != 0)
             return;
 
+        var dictionary = (ICollection<KeyValuePair<string, InvalidAuthWindow>>)_invalidWindows;
         foreach (var pair in _invalidWindows)
         {
-            if (now >= pair.Value.ExpiresAtUtc)
+            var shouldRemove = false;
+            lock (pair.Value)
             {
-                _invalidWindows.TryRemove(pair.Key, out _);
+                if (now >= pair.Value.ExpiresAtUtc)
+                {
+                    pair.Value.Removed = true;
+                    shouldRemove = true;
+                }
+            }
+
+            if (shouldRemove)
+            {
+                dictionary.Remove(pair);
             }
         }
     }
@@ -113,6 +132,7 @@ public sealed class PreAuthGuardState : IDisposable
     {
         public int Count;
         public DateTimeOffset ExpiresAtUtc = expiresAtUtc;
+        public bool Removed;
     }
 }
 
@@ -143,7 +163,11 @@ public sealed class PreAuthGuardMiddleware(RequestDelegate next, PreAuthGuardSta
         var schoolKeyHeader = context.Request.Headers[SchoolAdminAuthenticationDefaults.HeaderName].ToString();
         var platformKeyHeader = context.Request.Headers[SchoolAdminAuthenticationDefaults.PlatformHeaderName].ToString();
 
-        var hasAnyAuthHeader = !string.IsNullOrWhiteSpace(authHeader)
+        var isWebhookRequest = context.Request.Path.StartsWithSegments(
+            "/v1/billing/webhooks",
+            StringComparison.OrdinalIgnoreCase);
+        var hasAnyAuthHeader = isWebhookRequest
+            || !string.IsNullOrWhiteSpace(authHeader)
             || !string.IsNullOrWhiteSpace(schoolKeyHeader)
             || !string.IsNullOrWhiteSpace(platformKeyHeader);
 

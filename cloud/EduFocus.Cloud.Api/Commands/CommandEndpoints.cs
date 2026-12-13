@@ -151,7 +151,7 @@ public static class CommandEndpoints
         RemoteCommand command;
         var committed = false;
 
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await db.BeginImmediateTransactionAsync(cancellationToken);
         try
         {
             var active = await db.Commands
@@ -358,7 +358,7 @@ public static class CommandEndpoints
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await db.BeginImmediateTransactionAsync(cancellationToken);
 
         var active = await db.Commands
             .Where(c => c.FamilyId == familyId
@@ -536,7 +536,7 @@ public static class CommandEndpoints
         };
         var finalCode = code ?? DefaultCode(request.Status);
 
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await db.BeginImmediateTransactionAsync(cancellationToken);
         var updated = await db.Commands
             .Where(c => c.Id == commandId
                 && c.FamilyId == familyId

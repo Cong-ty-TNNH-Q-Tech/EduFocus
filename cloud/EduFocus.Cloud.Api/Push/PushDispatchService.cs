@@ -299,7 +299,28 @@ public sealed class PushDispatchService(
             return "push_unavailable";
         }
 
-        var normalized = code.Replace("_", string.Empty).Replace("-", string.Empty).ToLowerInvariant();
-        return normalized.Length <= 64 ? normalized : normalized[..64];
+        var builder = new System.Text.StringBuilder(Math.Min(code.Length, 64));
+        foreach (var ch in code.Trim())
+        {
+            if (builder.Length >= 64)
+            {
+                break;
+            }
+
+            if (char.IsAsciiLetterOrDigit(ch))
+            {
+                builder.Append(char.ToLowerInvariant(ch));
+            }
+            else if (ch is '_' or '-')
+            {
+                if (builder.Length > 0 && builder[^1] != '_')
+                {
+                    builder.Append('_');
+                }
+            }
+        }
+
+        var normalized = builder.ToString().Trim('_');
+        return string.IsNullOrEmpty(normalized) ? "push_unavailable" : normalized;
     }
 }
