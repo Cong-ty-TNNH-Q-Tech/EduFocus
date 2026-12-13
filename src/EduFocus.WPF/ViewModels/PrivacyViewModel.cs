@@ -433,8 +433,7 @@ public sealed partial class PrivacyViewModel : ObservableObject
             if (active is not null && active.MonitoringEnabled != monitoringEnabled)
             {
                 var now = DateTime.UtcNow < active.UpdatedAtUtc ? active.UpdatedAtUtc : DateTime.UtcNow;
-                active.SetMonitoringEnabled(monitoringEnabled, now);
-                await _sessions.UpdateAsync(active);
+                await _sessions.SetMonitoringEnabledAsync(active.Id, monitoringEnabled, now);
             }
         }
 
@@ -462,8 +461,16 @@ public sealed partial class PrivacyViewModel : ObservableObject
             if (active is not null)
             {
                 await _attentionMonitor.StartAsync(active.Id);
-                await _attentionPipeline.StartAsync();
+                if (_attentionMonitor.IsSamplingEligible)
+                    await _attentionPipeline.StartAsync();
             }
+        }
+        else if (_attentionMonitor.IsRunning)
+        {
+            if (!_attentionMonitor.IsSamplingEligible && _attentionPipeline.IsRunning)
+                await _attentionPipeline.StopAsync();
+            else if (_attentionMonitor.IsSamplingEligible && !_attentionPipeline.IsRunning)
+                await _attentionPipeline.StartAsync();
         }
     }
 

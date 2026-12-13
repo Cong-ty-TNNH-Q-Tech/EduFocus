@@ -134,6 +134,11 @@ public sealed class AttentionMonitorService : IAttentionMonitorUseCase, IAsyncDi
 
     public bool IsRunning => _running;
 
+    public bool IsSamplingEligible =>
+        _running && MonitoringEligibility.IsEligible(_monitoringEnabled, _monitorOnlyDuringClasses, _isOnlineClass);
+
+    public bool IsYawnDetectionEnabled => _activeThresholds.EnableYawnDetection;
+
     public AttentionState? CurrentState => _machine?.CurrentState;
 
     public async Task StartAsync(
@@ -155,6 +160,7 @@ public sealed class AttentionMonitorService : IAttentionMonitorUseCase, IAsyncDi
 
             _sessionId = sessionId;
             _activeThresholds = thresholds;
+            _pipeline.UpdateThresholds(thresholds);
             _fallbackFatigueTracker.Reset();
             _machine = new AttentionStateMachine(thresholds);
             _window = new AttentionStateWindow(
@@ -213,6 +219,7 @@ public sealed class AttentionMonitorService : IAttentionMonitorUseCase, IAsyncDi
             _monitorOnlyDuringClasses = monitorOnlyDuringClasses;
 
             _activeThresholds = thresholds;
+            _pipeline.UpdateThresholds(thresholds);
             _machine?.UpdateThresholds(thresholds);
             var eligible = MonitoringEligibility.IsEligible(_monitoringEnabled, _monitorOnlyDuringClasses, _isOnlineClass);
             if (!eligible && _pipeline.IsRunning)
@@ -404,7 +411,7 @@ public sealed class AttentionMonitorService : IAttentionMonitorUseCase, IAsyncDi
         }
 
         _lastObservation = observation;
-        if (temporal?.CompletedYawn is not null)
+        if (_activeThresholds.EnableYawnDetection && temporal?.CompletedYawn is not null)
         {
             try
             {

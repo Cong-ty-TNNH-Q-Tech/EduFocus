@@ -1,3 +1,4 @@
+using EduFocus.Domain.Attention;
 using EduFocus.Ports.DTOs;
 
 namespace EduFocus.Ports.Inbound;
@@ -18,4 +19,8 @@ public interface IAttentionPipelineUseCase
     Task StopAsync(CancellationToken cancellationToken = default);
 
     Task<AttentionSample> SampleOnceAsync(CancellationToken cancellationToken = default);
+
+    void UpdateThresholds(AttentionThresholds thresholds)
+    {
+    }
 }

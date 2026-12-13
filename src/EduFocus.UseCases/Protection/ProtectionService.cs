@@ -860,7 +860,8 @@ public sealed class ProtectionService : IProtectionUseCase
 
             try
             {
-                await _attentionPipeline.StartAsync(CancellationToken.None);
+                if (_attentionMonitor.IsSamplingEligible)
+                    await _attentionPipeline.StartAsync(CancellationToken.None);
             }
             catch
             {

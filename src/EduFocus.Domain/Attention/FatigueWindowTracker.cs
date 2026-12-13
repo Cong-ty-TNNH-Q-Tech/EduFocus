@@ -88,6 +88,15 @@ public sealed class FatigueWindowTracker
         }
     }
 
+    public void ClearYawnHistory()
+    {
+        lock (_gate)
+        {
+            _yawnDetector.Reset();
+            _recentYawns.Clear();
+        }
+    }
+
     private void PruneYawnsLocked(DateTimeOffset now)
     {
         var cutoff = now - TenMinuteWindow;

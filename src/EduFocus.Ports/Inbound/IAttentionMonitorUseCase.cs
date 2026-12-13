@@ -14,6 +14,10 @@ public interface IAttentionMonitorUseCase
 {
     bool IsRunning { get; }
 
+    bool IsSamplingEligible => IsRunning;
+
+    bool IsYawnDetectionEnabled => true;
+
     AttentionState? CurrentState { get; }
 
     Task StartAsync(StudySessionId sessionId, CancellationToken cancellationToken = default);

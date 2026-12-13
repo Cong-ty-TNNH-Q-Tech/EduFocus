@@ -182,7 +182,8 @@ public sealed class ServiceMonitoringCoordinator
 
             try
             {
-                await _attentionPipeline.StartAsync(CancellationToken.None);
+                if (_attentionMonitor.IsSamplingEligible)
+                    await _attentionPipeline.StartAsync(CancellationToken.None);
             }
             catch
             {

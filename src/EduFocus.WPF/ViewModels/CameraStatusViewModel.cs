@@ -160,7 +160,7 @@ public sealed partial class CameraStatusViewModel : ObservableObject, IDisposabl
 
     public void NotifyFatigueDetected(FatigueIndicator indicator, DateTimeOffset observedAtUtc)
     {
-        if (indicator == FatigueIndicator.None)
+        if (indicator == FatigueIndicator.None || _attentionMonitor is { IsYawnDetectionEnabled: false })
             return;
 
         if (_lastFatiguePromptAtUtc is { } last && observedAtUtc - last < FatiguePromptCooldown)

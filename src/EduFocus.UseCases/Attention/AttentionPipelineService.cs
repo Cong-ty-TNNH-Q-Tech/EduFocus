@@ -2,6 +2,7 @@ using System.Diagnostics;
 using EduFocus.Domain.Attention;
 using EduFocus.Ports.DTOs;
 using EduFocus.Ports.Inbound;
+using EduFocus.Ports.Outbound.Persistence;
 using EduFocus.Ports.Outbound.Services;
 
 namespace EduFocus.UseCases.Attention;
@@ -20,7 +21,9 @@ public sealed class AttentionPipelineService : IAttentionPipelineUseCase, IAsync
     private readonly IAppLogger _logger;
     private readonly TimeProvider _timeProvider;
     private readonly AttentionPipelineOptions _options;
-    private readonly AttentionThresholds _thresholds;
+    private readonly AttentionThresholds _baseThresholds;
+    private readonly IAppSettingsRepository? _settings;
+    private volatile AttentionThresholds _thresholds;
     private readonly FatigueWindowTracker _fatigueTracker = new();
     private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
     private readonly SemaphoreSlim _sampleGate = new(1, 1);
@@ -37,7 +40,8 @@ public sealed class AttentionPipelineService : IAttentionPipelineUseCase, IAsync
         IAttentionFrameAnalyzer analyzer,
         IAppLogger logger,
         TimeProvider timeProvider,
-        AttentionPipelineOptions options)
+        AttentionPipelineOptions options,
+        IAppSettingsRepository? settings = null)
     {
         _camera = camera ?? throw new ArgumentNullException(nameof(camera));
         _analyzer = analyzer ?? throw new ArgumentNullException(nameof(analyzer));
@@ -49,7 +53,20 @@ public sealed class AttentionPipelineService : IAttentionPipelineUseCase, IAsync
             throw new ArgumentOutOfRangeException(nameof(options), "Sample interval must be between 0 and 5 seconds.");
 
         _options = options;
-        _thresholds = options.Thresholds ?? new AttentionThresholds();
+        _baseThresholds = options.Thresholds ?? new AttentionThresholds();
+        _thresholds = _baseThresholds;
+        _settings = settings;
+    }
+
+    public void UpdateThresholds(AttentionThresholds thresholds)
+    {
+        ArgumentNullException.ThrowIfNull(thresholds);
+        var previous = _thresholds;
+        _thresholds = thresholds;
+        if (previous.EnableYawnDetection && !thresholds.EnableYawnDetection)
+        {
+            _fatigueTracker.ClearYawnHistory();
+        }
     }
 
     public bool IsRunning => _running;
@@ -73,6 +90,7 @@ public sealed class AttentionPipelineService : IAttentionPipelineUseCase, IAsync
                 return;
 
             await StopCoreAsync().ConfigureAwait(false);
+            await RefreshThresholdsFromSettingsBestEffortAsync(cancellationToken).ConfigureAwait(false);
 
             _fatigueTracker.Reset();
             _cameraOwned = true;
@@ -333,6 +351,40 @@ public sealed class AttentionPipelineService : IAttentionPipelineUseCase, IAsync
             DetectMs: result.DetectMs,
             Error: null,
             Temporal: temporal);
+    }
+
+    private async Task RefreshThresholdsFromSettingsBestEffortAsync(CancellationToken cancellationToken)
+    {
+        if (_settings is null)
+            return;
+
+        try
+        {
+            var stored = await _settings.GetAsync(cancellationToken).ConfigureAwait(false);
+            if (stored is null)
+                return;
+
+            UpdateThresholds(_baseThresholds with
+            {
+                DistractedAfterSeconds = stored.DistractionThresholdSeconds,
+                AbsentAfterSeconds = stored.AbsenceThresholdSeconds,
+                EnableEyeGazeTracking = stored.EnableEyeGazeTracking,
+                EnableYawnDetection = stored.EnableYawnDetection,
+                AllowNoteTakingDownGaze = stored.AllowNoteTakingDownGaze,
+                GazeCalibrationOffsetX = stored.GazeCalibrationOffsetX,
+                GazeCalibrationOffsetY = stored.GazeCalibrationOffsetY,
+            });
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.Warning(
+                LogCategories.Attention,
+                $"Could not refresh attention pipeline thresholds from settings ({ex.GetType().Name}).");
+        }
     }
 
     private AttentionSample BuildCameraFailure(
