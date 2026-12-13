@@ -382,6 +382,10 @@ public sealed partial class PairingViewModel : ObservableObject
             name = "Điện thoại phụ huynh";
 
         var platform = DeviceInfo.Current.Platform == DevicePlatform.Android ? "android" : "ios";
-        return new MobileDeviceIdentity(name, platform, AppInfo.Current.VersionString, TimeZoneInfo.Local.Id);
+        return new MobileDeviceIdentity(
+            name,
+            platform,
+            AppInfo.Current.VersionString,
+            FamilyCalendar.TryNormalizeIanaForClaim(TimeZoneInfo.Local.Id));
     }
 }

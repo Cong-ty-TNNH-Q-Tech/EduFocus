@@ -132,16 +132,42 @@ public sealed class SubscriptionStateStore : IDisposable
     public async Task<FamilySubscriptionStatusDto?> RefreshAsync(
         CancellationToken cancellationToken = default)
     {
-        if (!_appState.IsLinked)
+        var preSnapshot = _appState.GetLinkSnapshot();
+        if (!preSnapshot.IsLinked || preSnapshot.IsTransitioning || preSnapshot.FamilyId is not { } expectedFamilyId)
         {
-            Clear();
+            if (!preSnapshot.IsLinked && !preSnapshot.IsTransitioning)
+                Clear();
             return null;
         }
 
         await _refreshGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            var gateSnapshot = _appState.GetLinkSnapshot();
+            if (!gateSnapshot.IsLinked
+                || gateSnapshot.IsTransitioning
+                || gateSnapshot.LinkGeneration != preSnapshot.LinkGeneration
+                || gateSnapshot.FamilyId != expectedFamilyId)
+            {
+                if (!gateSnapshot.IsLinked && !gateSnapshot.IsTransitioning)
+                    Clear();
+                return CurrentStatus;
+            }
+
             var fresh = await _billing.GetSubscriptionStatusAsync(cancellationToken).ConfigureAwait(false);
+
+            var postSnapshot = _appState.GetLinkSnapshot();
+            if (!postSnapshot.IsLinked
+                || postSnapshot.IsTransitioning
+                || postSnapshot.LinkGeneration != gateSnapshot.LinkGeneration
+                || postSnapshot.FamilyId != expectedFamilyId
+                || (fresh is not null && fresh.FamilyId != Guid.Empty && fresh.FamilyId != expectedFamilyId))
+            {
+                if (!postSnapshot.IsLinked && !postSnapshot.IsTransitioning)
+                    Clear();
+                return CurrentStatus;
+            }
+
             Apply(fresh);
             return fresh;
         }

@@ -60,9 +60,17 @@ public sealed partial class QuietHoursOnboardingViewModel : ObservableObject
     [ObservableProperty] private string _saveErrorMessage = string.Empty;
     [ObservableProperty] private bool _hasSaveFailed;
 
+    private string? _serverTimeZoneId;
+
     public event EventHandler? Completed;
 
-    public string TimeZoneId => _localTimeZone.Id;
+    public string TimeZoneId =>
+        FamilyCalendar.TryNormalizeIanaForClaim(_localTimeZone.Id)
+        ?? FamilyCalendar.TryNormalizeIanaForClaim(_serverTimeZoneId)
+        ?? FamilyCalendar.TryNormalizeIanaForClaim(_appState.TimeZone)
+        ?? FamilyCalendar.NormalizeIanaOrFallback(
+            _localTimeZone.Id,
+            _localTimeZone.GetUtcOffset(_clock()));
 
     public string TimeZoneNoteText =>
         $"Theo múi giờ điện thoại ({FormatGmtOffset(_localTimeZone.GetUtcOffset(_clock()))})";
@@ -238,6 +246,13 @@ public sealed partial class QuietHoursOnboardingViewModel : ObservableObject
                 return;
 
             ApplyFetchedPreferences(updated);
+            if (!string.IsNullOrWhiteSpace(updated.TimeZoneId))
+            {
+                var syncedTz = updated.TimeZoneId.Trim();
+                _appState.TimeZone = syncedTz;
+                _settings.TimeZoneId = syncedTz;
+            }
+
             _settings.QuietHoursOnboardingDone = true;
             Completed?.Invoke(this, EventArgs.Empty);
         }
@@ -293,10 +308,25 @@ public sealed partial class QuietHoursOnboardingViewModel : ObservableObject
         _blockedAttempt = true;
         _activityAlert = true;
         _sessionActivityReport = true;
+        _serverTimeZoneId = null;
     }
 
     private void ApplyFetchedPreferences(NotificationPreferencesDto preferences)
     {
+        if (!string.IsNullOrWhiteSpace(preferences.TimeZoneId))
+        {
+            _serverTimeZoneId = preferences.TimeZoneId.Trim();
+            if (string.IsNullOrWhiteSpace(_appState.TimeZone)
+                || FamilyCalendar.IsSyntheticOffsetTimeZoneId(_appState.TimeZone))
+            {
+                _appState.TimeZone = _serverTimeZoneId;
+                _settings.TimeZoneId = _serverTimeZoneId;
+            }
+
+            OnPropertyChanged(nameof(TimeZoneId));
+            OnPropertyChanged(nameof(TimeZoneNoteText));
+        }
+
         _attentionAlert = preferences.AttentionAlert;
         _dailySummary = preferences.DailySummary;
         _protectionOff = preferences.ProtectionOff;

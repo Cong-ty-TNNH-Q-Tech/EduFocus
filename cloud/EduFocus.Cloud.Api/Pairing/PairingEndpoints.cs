@@ -515,10 +515,10 @@ public static class PairingEndpoints
             return ApiResults.InvalidRequest("Phiên bản ứng dụng không hợp lệ.");
         }
 
-        if (!TimeZones.TryNormalize(request.TimeZoneId, out _))
-        {
-            return ApiResults.InvalidTimeZone();
-        }
+        // Note: ClaimAsync inherits the student desktop's Family.TimeZoneId rather than using
+        // the phone's optional TimeZoneId, so Android OEM / offset-only IDs (e.g. "GMT+07:00")
+        // must never reject a valid pairing claim with HTTP 400 (#223).
+        _ = TimeZones.TryNormalize(request.TimeZoneId, out _);
 
         var authHeader = httpContext.Request.Headers.Authorization.ToString();
         if (!string.IsNullOrWhiteSpace(authHeader) && httpContext.User.Identity?.IsAuthenticated != true)

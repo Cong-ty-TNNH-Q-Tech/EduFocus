@@ -1,13 +1,15 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using EduFocus.Cloud.Contracts.Preferences;
+using EduFocus.Parent.Core.Settings;
 
 namespace EduFocus.Parent.Core.Presentation;
 
 public sealed partial class NotificationPreferencesViewModel(
     IParentDataService data,
     AppState appState,
-    SessionExpiryService session) : ObservableObject
+    SessionExpiryService session,
+    ParentSettingsStore? settings = null) : ObservableObject
 {
     public const string EqualQuietHoursMessage =
         "Giờ bắt đầu và kết thúc giờ yên tĩnh không được trùng nhau.";
@@ -235,9 +237,18 @@ public sealed partial class NotificationPreferencesViewModel(
         _applyingPreferences = true;
         try
         {
-            _timeZoneId = string.IsNullOrWhiteSpace(preferences.TimeZoneId)
-                ? appState.TimeZone ?? TimeZoneInfo.Local.Id
-                : preferences.TimeZoneId;
+            _timeZoneId = !string.IsNullOrWhiteSpace(preferences.TimeZoneId)
+                ? preferences.TimeZoneId.Trim()
+                : FamilyCalendar.NormalizeIanaOrFallback(
+                    appState.TimeZone,
+                    TimeZoneInfo.Local.GetUtcOffset(DateTimeOffset.UtcNow),
+                    TimeZoneInfo.Local.Id);
+
+            appState.TimeZone = _timeZoneId;
+            if (settings is not null)
+            {
+                settings.TimeZoneId = _timeZoneId;
+            }
 
             AttentionAlert = preferences.AttentionAlert;
             DailySummary = preferences.DailySummary;

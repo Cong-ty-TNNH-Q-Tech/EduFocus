@@ -519,12 +519,20 @@ public sealed class PairingService(
     private static PairingException Map(CloudApiException ex) =>
         ex.StatusCode switch
         {
-            400 or 410 => new PairingException(
+            404 or 410 => new PairingException(
                 "Mã ghép nối không hợp lệ hoặc đã hết hạn. Hãy nhờ máy tính tạo mã mới.",
                 PairingFailure.InvalidCode),
-            404 => new PairingException(
+            400 when ex.Code is "pairing_unavailable" or "invalid_pairing_code" => new PairingException(
                 "Mã ghép nối không hợp lệ hoặc đã hết hạn. Hãy nhờ máy tính tạo mã mới.",
                 PairingFailure.InvalidCode),
+            400 when ex.Code == "invalid_time_zone" => new PairingException(
+                "Múi giờ trên điện thoại không được máy chủ hỗ trợ. Hãy bật đặt múi giờ tự động rồi thử lại.",
+                PairingFailure.Configuration),
+            400 => new PairingException(
+                string.IsNullOrWhiteSpace(ex.Message)
+                    ? "Thông tin thiết bị gửi lên không hợp lệ. Vui lòng thử lại."
+                    : ex.Message,
+                PairingFailure.Configuration),
             429 => new PairingException(
                 "Bạn đã thử quá nhiều lần. Vui lòng thử lại sau.",
                 PairingFailure.RateLimited,
