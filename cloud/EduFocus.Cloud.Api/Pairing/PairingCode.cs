@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using EduFocus.Cloud.Api.Options;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Options;
 
 namespace EduFocus.Cloud.Api.Pairing;
@@ -87,11 +88,117 @@ public sealed class PairingCodeHasher
     private readonly byte[] _hmacKey;
 
     public PairingCodeHasher(IOptions<CloudApiOptions> options)
+        : this(options, sqliteConnectionString: null)
+    {
+    }
+
+    public PairingCodeHasher(IOptions<CloudApiOptions> options, string? sqliteConnectionString)
     {
         var configured = options.Value.PairingCodeHmacKey?.Trim();
-        _hmacKey = !string.IsNullOrEmpty(configured)
-            ? SHA256.HashData(Encoding.UTF8.GetBytes(configured))
-            : RandomNumberGenerator.GetBytes(32);
+        if (!string.IsNullOrEmpty(configured))
+        {
+            _hmacKey = SHA256.HashData(Encoding.UTF8.GetBytes(configured));
+            return;
+        }
+
+        if (TryResolveDurableKeyFilePath(sqliteConnectionString, out var keyFilePath))
+        {
+            _hmacKey = LoadOrCreateDurableKey(keyFilePath);
+            return;
+        }
+
+        _hmacKey = RandomNumberGenerator.GetBytes(32);
+    }
+
+    private static bool TryResolveDurableKeyFilePath(string? sqliteConnectionString, out string keyFilePath)
+    {
+        keyFilePath = string.Empty;
+        if (string.IsNullOrWhiteSpace(sqliteConnectionString))
+        {
+            return false;
+        }
+
+        try
+        {
+            var builder = new SqliteConnectionStringBuilder(sqliteConnectionString);
+            var dataSource = builder.DataSource?.Trim();
+            if (builder.Mode == SqliteOpenMode.Memory
+                || string.IsNullOrWhiteSpace(dataSource)
+                || string.Equals(dataSource, ":memory:", StringComparison.OrdinalIgnoreCase)
+                || dataSource.StartsWith("file::memory:", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            keyFilePath = Path.GetFullPath(dataSource) + ".hmac.key";
+            return true;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    private static byte[] LoadOrCreateDurableKey(string keyFilePath)
+    {
+        try
+        {
+            if (File.Exists(keyFilePath))
+            {
+                var existing = File.ReadAllBytes(keyFilePath);
+                if (existing.Length == 32)
+                {
+                    return existing;
+                }
+            }
+
+            var directory = Path.GetDirectoryName(keyFilePath);
+            if (!string.IsNullOrEmpty(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
+            var generated = RandomNumberGenerator.GetBytes(32);
+            var tempPath = $"{keyFilePath}.{Guid.NewGuid():N}.tmp";
+            try
+            {
+                File.WriteAllBytes(tempPath, generated);
+                File.Move(tempPath, keyFilePath, overwrite: false);
+                return generated;
+            }
+            catch (IOException)
+            {
+                TryDeleteQuietly(tempPath);
+                if (File.Exists(keyFilePath))
+                {
+                    var winner = File.ReadAllBytes(keyFilePath);
+                    if (winner.Length == 32)
+                    {
+                        return winner;
+                    }
+                }
+
+                return generated;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return RandomNumberGenerator.GetBytes(32);
+        }
+    }
+
+    private static void TryDeleteQuietly(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch
+        {
+        }
     }
 
     public string Hash(string normalizedCode)

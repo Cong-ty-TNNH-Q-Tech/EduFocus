@@ -207,7 +207,8 @@ builder.Services.AddOptions<PushOptions>()
         "Push:AllowedEndpointHosts entries must be host or host:port values")
     .ValidateOnStart();
 builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.AddSingleton<PairingCodeHasher>();
+builder.Services.AddSingleton(sp =>
+    new PairingCodeHasher(sp.GetRequiredService<IOptions<CloudApiOptions>>(), connectionString));
 builder.Services.AddSingleton<IPushSender, WebPushSender>();
 builder.Services.AddSingleton<PushStreamRegistry>();
 builder.Services.AddSingleton<PushDispatchSignal>();

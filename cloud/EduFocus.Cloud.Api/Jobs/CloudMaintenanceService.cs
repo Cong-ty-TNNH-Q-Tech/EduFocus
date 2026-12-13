@@ -279,7 +279,9 @@ public sealed class CloudMaintenanceService(
             .Where(s => s.UpdatedAtUtc < now.AddDays(-settings.DailySummaryDays))
             .ExecuteDeleteAsync(cancellationToken);
         var auditLogs = await db.CloudAuditLogs
-            .Where(a => a.CreatedAtUtc < now.AddDays(-settings.CloudAuditDays))
+            .Where(a => a.CreatedAtUtc < now.AddDays(-settings.CloudAuditDays)
+                && a.Action != EduFocus.Cloud.Api.Billing.FamilyEntitlementEvaluator.PairingInstallationAnchorAction
+                && a.Action != EduFocus.Cloud.Api.Billing.FamilyEntitlementEvaluator.TrialInheritedAnchorAction)
             .ExecuteDeleteAsync(cancellationToken);
         var softDeletedCutoff = now.AddDays(-settings.SoftDeletedFamilyDays);
         var softDeletedFamilyIds = await db.Families
