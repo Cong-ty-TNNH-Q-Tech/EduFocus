@@ -33,6 +33,8 @@ public partial class ParentModeViewModel : ObservableObject
 
     private const string PinPolicyMessage =
         "PIN phải có 6–8 chữ số, không lặp lại một chữ số và không tăng/giảm liên tiếp.";
+    private const string RecoveryCodeFormatMessage =
+        "Mã khôi phục gồm 12 ký tự hợp lệ (định dạng XXXX-XXXX-XXXX, không gồm 0, 1, I, O).";
 
     private readonly IParentModeUseCase _mode;
     private readonly ProtectionStatusViewModel _protection;
@@ -322,15 +324,36 @@ public partial class ParentModeViewModel : ObservableObject
         }
     }
 
+    public static bool TryValidateRecoveryCodeInput(
+        string? rawCode,
+        string emptyMessage,
+        out string errorMessage)
+    {
+        if (string.IsNullOrWhiteSpace(rawCode))
+        {
+            errorMessage = emptyMessage;
+            return false;
+        }
+
+        if (!ParentRecoveryCode.IsValid(rawCode))
+        {
+            errorMessage = RecoveryCodeFormatMessage;
+            return false;
+        }
+
+        errorMessage = string.Empty;
+        return true;
+    }
+
     [RelayCommand]
     private async Task ResetPinAsync()
     {
         if (IsBusy || View != ParentModeView.RecoveryReset)
             return;
 
-        if (string.IsNullOrWhiteSpace(RecoveryCode))
+        if (!TryValidateRecoveryCodeInput(RecoveryCode, "Nhập mã khôi phục.", out var recoveryError))
         {
-            SetStatus("Nhập mã khôi phục.", true);
+            SetStatus(recoveryError, true);
             return;
         }
 

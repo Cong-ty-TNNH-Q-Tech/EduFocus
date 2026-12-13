@@ -414,7 +414,7 @@
                         <StackPanel Visibility="{Binding ShowResumeRecoveryInput, Converter={StaticResource BoolToVisibility}}"
                                     Margin="0,16,0,0">
                             <Label Content="Mã khôi phục đã lưu" Target="{Binding ElementName=ResumeRecoveryCodeBox}" Margin="0,0,0,6" />
-                            <PasswordBox x:Name="ResumeRecoveryCodeBox"
+                            <PasswordBox x:Name="ResumeRecoveryCodeBox" MaxLength="64"
                                          AutomationProperties.Name="Mã khôi phục đã lưu"
                                          PasswordChanged="ResumeRecoveryCodeBox_OnPasswordChanged" />
                             <Button Content="Quay lại nhập PIN hiện tại"

@@ -336,9 +336,13 @@ public partial class OnboardingViewModel : ObservableObject
         if (IsBusy || View != OnboardingStep.Pin)
             return;
 
-        if (_credentialConfigured && UseRecoveryCodeOnResume && string.IsNullOrWhiteSpace(ResumeRecoveryCode))
+        if (_credentialConfigured && UseRecoveryCodeOnResume &&
+            !ParentModeViewModel.TryValidateRecoveryCodeInput(
+                ResumeRecoveryCode,
+                "Nhập mã khôi phục đã lưu để đặt lại PIN.",
+                out var recoveryError))
         {
-            SetStatus("Nhập mã khôi phục đã lưu để đặt lại PIN.", true);
+            SetStatus(recoveryError, true);
             return;
         }
 

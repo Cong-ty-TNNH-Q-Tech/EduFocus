@@ -540,7 +540,7 @@
                                    Style="{StaticResource BodyText}" Margin="0,6,0,0" />
 
                         <TextBlock Text="Mã khôi phục" Style="{StaticResource FieldLabelText}" />
-                        <PasswordBox x:Name="RecoveryCodeBox" MaxLength="16"
+                        <PasswordBox x:Name="RecoveryCodeBox" MaxLength="64"
                                      AutomationProperties.AutomationId="RecoveryCodeInputBox"
                                      AutomationProperties.Name="Mã khôi phục"
                                      PasswordChanged="RecoveryCodeBox_OnPasswordChanged" />
