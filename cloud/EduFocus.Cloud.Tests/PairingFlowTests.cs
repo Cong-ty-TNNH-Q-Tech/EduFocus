@@ -196,6 +196,107 @@ public sealed class PairingFlowTests
         Assert.NotEqual(HttpStatusCode.OK, claimAttempt.StatusCode);
     }
 
+    [Fact]
+    public async Task Existing_family_pairing_preserves_family_and_enforces_MaxMobileDevices_MaxDesktopDevices_and_anti_trial_reset()
+    {
+        var connectionString = Environment.GetEnvironmentVariable(TestDbVariable);
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            return;
+        }
+
+        await ResetDatabaseAsync(connectionString);
+        await using var factory = new CloudApiFactory(connectionString);
+        using var anonymous = factory.CreateClient();
+
+        // 1. Initial PC + Mom's Phone pairing with InstallationId anchor:
+        const string installationId = "desktop-install-anchor-001";
+        var s1 = await (await anonymous.PostAsJsonAsync(
+            "/v1/pairing/sessions",
+            new CreatePairingSessionRequest("PC Học tập 1", "windows", "2.4.0", "Asia/Ho_Chi_Minh", installationId)))
+            .Content.ReadFromJsonAsync<PairingSessionResponse>(Json);
+        Assert.NotNull(s1);
+
+        var momClaim = await (await anonymous.PostAsJsonAsync(
+            "/v1/pairing/claim",
+            new ClaimPairingRequest(s1!.Code, "Điện thoại Mẹ", "android", SessionId: s1.SessionId.ToString("D"))))
+            .Content.ReadFromJsonAsync<ClaimPairingResponse>(Json);
+        Assert.NotNull(momClaim);
+
+        // 2. Linked Desktop creates a 2nd pairing code using its Bearer token -> preserves exact FamilyId & DesktopToken!
+        using var desktop1 = CreateAuthenticatedClient(factory, s1.DesktopToken);
+        var s2Res = await desktop1.PostAsJsonAsync(
+            "/v1/pairing/sessions",
+            new CreatePairingSessionRequest("PC Học tập 1", "windows", "2.4.0", "Asia/Ho_Chi_Minh", installationId));
+        Assert.Equal(HttpStatusCode.OK, s2Res.StatusCode);
+        var s2 = await s2Res.Content.ReadFromJsonAsync<PairingSessionResponse>(Json);
+        Assert.Equal(s1.DesktopToken, s2!.DesktopToken);
+
+        var dadClaim = await (await anonymous.PostAsJsonAsync(
+            "/v1/pairing/claim",
+            new ClaimPairingRequest(s2.Code, "Điện thoại Bố", "android", SessionId: s2.SessionId.ToString("D"))))
+            .Content.ReadFromJsonAsync<ClaimPairingResponse>(Json);
+        Assert.Equal(momClaim!.FamilyId, dadClaim!.FamilyId);
+
+        // 3. Add 3rd phone (Trial MaxMobileDevices = 3), then verify 4th phone is blocked with 409 device_limit_reached!
+        var s3 = await (await desktop1.PostAsJsonAsync(
+            "/v1/pairing/sessions",
+            new CreatePairingSessionRequest("PC Học tập 1", "windows")))
+            .Content.ReadFromJsonAsync<PairingSessionResponse>(Json);
+        var phone3ClaimRes = await anonymous.PostAsJsonAsync(
+            "/v1/pairing/claim",
+            new ClaimPairingRequest(s3!.Code, "Máy tính bảng Phụ huynh", "android", SessionId: s3.SessionId.ToString("D")));
+        Assert.Equal(HttpStatusCode.OK, phone3ClaimRes.StatusCode);
+
+        var s4Blocked = await desktop1.PostAsJsonAsync(
+            "/v1/pairing/sessions",
+            new CreatePairingSessionRequest("PC Học tập 1", "windows"));
+        Assert.Equal(HttpStatusCode.Conflict, s4Blocked.StatusCode);
+        var s4Err = await s4Blocked.Content.ReadFromJsonAsync<ApiErrorResponse>(Json);
+        Assert.Equal("device_limit_reached", s4Err!.Error.Code);
+
+        // 4. Mom's phone adds PC #2 and PC #3 (MaxDesktopDevices = 3), then 4th PC is blocked with 409 device_limit_reached!
+        using var momClient = CreateAuthenticatedClient(factory, momClaim.MobileToken);
+        for (var pcIdx = 2; pcIdx <= 3; pcIdx++)
+        {
+            var pcRes = await momClient.PostAsJsonAsync(
+                "/v1/pairing/sessions",
+                new CreatePairingSessionRequest($"PC Học tập {pcIdx}", "windows"));
+            Assert.Equal(HttpStatusCode.OK, pcRes.StatusCode);
+        }
+
+        var pc4Blocked = await momClient.PostAsJsonAsync(
+            "/v1/pairing/sessions",
+            new CreatePairingSessionRequest("PC Học tập 4", "windows"));
+        Assert.Equal(HttpStatusCode.Conflict, pc4Blocked.StatusCode);
+        Assert.Equal("device_limit_reached", (await pc4Blocked.Content.ReadFromJsonAsync<ApiErrorResponse>(Json))!.Error.Code);
+
+        // 5. Anti-trial-reset: backdate the installation anchor by 20 days, delete the old family, and re-pair the same PC.
+        await using (var db = TestDatabase.CreateContext(connectionString))
+        {
+            await db.CloudAuditLogs
+                .Where(a => a.Action == EduFocus.Cloud.Api.Billing.FamilyEntitlementEvaluator.PairingInstallationAnchorAction)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(a => a.CreatedAtUtc, DateTimeOffset.UtcNow.AddDays(-20)));
+        }
+
+        var resetSession = await (await anonymous.PostAsJsonAsync(
+            "/v1/pairing/sessions",
+            new CreatePairingSessionRequest("PC Học tập 1 (Re-pair)", "windows", "2.4.0", "Asia/Ho_Chi_Minh", installationId)))
+            .Content.ReadFromJsonAsync<PairingSessionResponse>(Json);
+        var resetClaim = await (await anonymous.PostAsJsonAsync(
+            "/v1/pairing/claim",
+            new ClaimPairingRequest(resetSession!.Code, "Điện thoại Mẹ", "android", SessionId: resetSession.SessionId.ToString("D"))))
+            .Content.ReadFromJsonAsync<ClaimPairingResponse>(Json);
+
+        using var resetMobile = CreateAuthenticatedClient(factory, resetClaim!.MobileToken);
+        var subStatus = await resetMobile.GetFromJsonAsync<EduFocus.Cloud.Contracts.Billing.FamilySubscriptionStatusDto>(
+            "/v1/billing/subscription",
+            Json);
+        Assert.NotNull(subStatus);
+        Assert.Equal(EduFocus.Cloud.Contracts.Billing.SubscriptionStatusCode.Expired, subStatus!.Status);
+        Assert.Empty(subStatus.Entitlements);
+    }
+
     private static HttpClient CreateAuthenticatedClient(CloudApiFactory factory, string token)
     {
         var client = factory.CreateClient();

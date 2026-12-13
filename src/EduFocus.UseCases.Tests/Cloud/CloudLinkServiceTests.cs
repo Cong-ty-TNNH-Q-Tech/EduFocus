@@ -402,16 +402,61 @@ public sealed class CloudLinkServiceTests
     }
 
     [Fact]
-    public async Task Enable_clears_events_queued_for_the_previous_link()
+    public async Task Enable_clears_events_queued_for_the_previous_link_when_switching_family_or_server()
     {
         var harness = CloudLinkHarness.Create();
         await harness.SeedLinkedAsync();
         QueueEvent(harness);
 
+        // Simulate old link token revoked on server -> falls back to anonymous new-family pairing with a new token.
+        harness.Sync.CreateFailureQueue.Enqueue(new CloudSyncException(
+            CloudErrorCodes.Unauthorized,
+            "Token cũ đã bị thu hồi.",
+            statusCode: 401));
+        harness.Sync.Session = FakeCloudSyncPort.CreatePendingSession() with
+        {
+            DesktopToken = "efd_new_family_desktop_token_after_reset"
+        };
+
         await harness.EnableAsync();
 
+        harness.Sync.CreateAuthTokens.Should().Equal(null, FakeCloudSyncPort.DesktopToken, null);
         harness.Outbox.Items.Should().BeEmpty();
         harness.Outbox.ClearAllCalls.Should().Be(2);
+        harness.Links.Stored!.IsLinked.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Enable_on_active_link_attaches_additional_phone_to_existing_family_without_clearing_outbox()
+    {
+        var harness = CloudLinkHarness.Create();
+        await harness.SeedLinkedAsync();
+        QueueEvent(harness);
+        var clearsBefore = harness.Outbox.ClearAllCalls;
+
+        var pairing = await harness.Service.EnableAsync(CloudLinkHarness.Options());
+
+        harness.Sync.CreateAuthTokens.Should().Equal(null, FakeCloudSyncPort.DesktopToken);
+        harness.Sync.CreateRequests.Last().InstallationId.Should().NotBeNullOrWhiteSpace();
+        harness.Outbox.Items.Should().ContainSingle();
+        harness.Outbox.ClearAllCalls.Should().Be(clearsBefore);
+
+        var link = harness.Links.Stored!;
+        link.IsLinked.Should().BeTrue();
+        link.FamilyId.Should().Be(FakeCloudSyncPort.FamilyId);
+        link.DesktopDeviceId.Should().Be(FakeCloudSyncPort.DesktopDeviceId);
+        link.PairingSessionId.Should().Be(pairing.SessionId);
+
+        // If the additional phone pairing code expires unclaimed, the existing family link & outbox stay intact!
+        harness.Clock.Advance(TimeSpan.FromMinutes(11));
+        harness.Sync.PairingStatus = FakeCloudSyncPort.CreatePendingStatus()
+            with { Status = CloudPairingStatus.Expired };
+
+        var snapshot = await harness.Service.GetStatusAsync();
+        snapshot.IsLinked.Should().BeTrue();
+        snapshot.FamilyId.Should().Be(FakeCloudSyncPort.FamilyId);
+        snapshot.ActivePairing.Should().BeNull();
+        harness.Outbox.Items.Should().ContainSingle();
     }
 
     [Fact]

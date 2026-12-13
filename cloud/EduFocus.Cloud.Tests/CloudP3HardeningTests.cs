@@ -359,6 +359,125 @@ public sealed class CloudP3HardeningTests
         }
     }
 
+    [Fact]
+    public async Task Concurrent_SQLite_WAL_Snapshot_Command_and_Sync_transactions_succeed_without_SQLITE_BUSY_SNAPSHOT_and_RedactingEnricher_masks_Phase8_9_secrets()
+    {
+        var connectionString = Environment.GetEnvironmentVariable(TestDbVariable);
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            return;
+        }
+
+        await TestDatabase.ResetAsync(connectionString);
+        await using var factory = new CloudApiFactory(connectionString, new Dictionary<string, string>
+        {
+            ["RateLimiting:CommandCreatePerHour"] = "500",
+            ["RateLimiting:RequestsPerMinute"] = "5000",
+            ["RateLimiting:SyncRequestsPerMinute"] = "5000",
+            ["RateLimiting:PreAuthRequestsPerMinute"] = "5000",
+        });
+        using var anonymous = factory.CreateClient();
+
+        var session = await (await anonymous.PostAsJsonAsync(
+            "/v1/pairing/sessions",
+            new CreatePairingSessionRequest("Student PC", "windows", "2.4.0", "Asia/Ho_Chi_Minh")))
+            .Content.ReadFromJsonAsync<PairingSessionResponse>(Json);
+        var claim = await (await anonymous.PostAsJsonAsync(
+            "/v1/pairing/claim",
+            new ClaimPairingRequest(session!.Code, "Parent Phone", "android", SessionId: session.SessionId.ToString("D"))))
+            .Content.ReadFromJsonAsync<ClaimPairingResponse>(Json);
+
+        using var desktop = CreateClient(factory, session.DesktopToken);
+        using var mobile = CreateClient(factory, claim!.MobileToken);
+        var linkStatus = await desktop.GetFromJsonAsync<LinkStatusResponse>("/v1/link/status", Json);
+        var desktopDeviceId = linkStatus!.DeviceId!.Value;
+
+        var today = DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd");
+
+        // Fire interleaved concurrent SyncEvents + CreateCommand + Poll + ReportResult + Rotate/Status against file SQLite WAL:
+        var syncTasks = Enumerable.Range(0, 12).Select(async i =>
+        {
+            var res = await desktop.PostAsJsonAsync(
+                "/v1/sync/events",
+                new SyncBatchRequest([
+                    new SyncEventDto(
+                        $"wal-stress-{i}",
+                        ContractSyncEventType.BlockedAttempt,
+                        DateTimeOffset.UtcNow,
+                        JsonSerializer.SerializeToElement(new { category = "gaming", count = 1, localDate = today })),
+                ]));
+            Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        });
+
+        var cmdLoopTask = Task.Run(async () =>
+        {
+            for (var i = 0; i < 6; i++)
+            {
+                var createRes = await mobile.PostAsJsonAsync(
+                    "/v1/commands",
+                    new CreateCommandRequest(ContractCommandKind.EnableProtection, desktopDeviceId, ReplacePending: true));
+                Assert.True(
+                    createRes.StatusCode is HttpStatusCode.Created or HttpStatusCode.Conflict,
+                    $"Unexpected command create status: {createRes.StatusCode}");
+
+                var pollRes = await desktop.GetAsync("/v1/commands/pending?wait=0");
+                Assert.True(
+                    pollRes.StatusCode is HttpStatusCode.OK or HttpStatusCode.NoContent,
+                    $"Unexpected command poll status: {pollRes.StatusCode}");
+
+                if (pollRes.StatusCode == HttpStatusCode.OK)
+                {
+                    var cmd = await pollRes.Content.ReadFromJsonAsync<CommandDto>(Json);
+                    var repRes = await desktop.PostAsJsonAsync(
+                        $"/v1/commands/{cmd!.Id:D}/result",
+                        new ReportCommandResultRequest(EduFocus.Cloud.Contracts.Commands.RemoteCommandOutcome.Succeeded, "ok"));
+                    Assert.Equal(HttpStatusCode.OK, repRes.StatusCode);
+                }
+            }
+        });
+
+        await Task.WhenAll(syncTasks.Append(cmdLoopTask));
+
+        // Verify RedactingEnricher masks Phase 8/9 billing, school admin, and E2EE properties:
+        var enricher = new EduFocus.Cloud.Api.Logging.RedactingEnricher();
+        var logProps = new[]
+        {
+            new Serilog.Events.LogEventProperty("schoolAdminApiKey", new Serilog.Events.ScalarValue("efsa_secret")),
+            new Serilog.Events.LogEventProperty("purchaseToken", new Serilog.Events.ScalarValue("gp_tok_secret")),
+            new Serilog.Events.LogEventProperty("voucherCode", new Serilog.Events.ScalarValue("EF-SCHOOL-123")),
+            new Serilog.Events.LogEventProperty("signedToken", new Serilog.Events.ScalarValue("ed25519_lease")),
+            new Serilog.Events.LogEventProperty("ciphertext", new Serilog.Events.ScalarValue("base64_blob")),
+            new Serilog.Events.LogEventProperty("safeField", new Serilog.Events.ScalarValue("visible")),
+        };
+        var logEvent = new Serilog.Events.LogEvent(
+            DateTimeOffset.UtcNow,
+            Serilog.Events.LogEventLevel.Information,
+            exception: null,
+            Serilog.Events.MessageTemplate.Empty,
+            logProps);
+        enricher.Enrich(logEvent, new SimplePropertyFactory());
+
+        Assert.Equal("\"[REDACTED]\"", logEvent.Properties["schoolAdminApiKey"].ToString());
+        Assert.Equal("\"[REDACTED]\"", logEvent.Properties["purchaseToken"].ToString());
+        Assert.Equal("\"[REDACTED]\"", logEvent.Properties["voucherCode"].ToString());
+        Assert.Equal("\"[REDACTED]\"", logEvent.Properties["signedToken"].ToString());
+        Assert.Equal("\"[REDACTED]\"", logEvent.Properties["ciphertext"].ToString());
+        Assert.Equal("\"visible\"", logEvent.Properties["safeField"].ToString());
+
+        // Verify NormalizeCode preserves snake_case underscores ("stream_unavailable"):
+        var normalizeMethod = typeof(PushDispatchService).GetMethod(
+            "NormalizeCode",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        Assert.Equal("stream_unavailable", (string)normalizeMethod.Invoke(null, ["stream_unavailable"])!);
+        Assert.Equal("push_unavailable", (string)normalizeMethod.Invoke(null, ["push-unavailable"])!);
+    }
+
+    private sealed class SimplePropertyFactory : Serilog.Core.ILogEventPropertyFactory
+    {
+        public Serilog.Events.LogEventProperty CreateProperty(string name, object? value, bool destructureObjects = false) =>
+            new(name, new Serilog.Events.ScalarValue(value));
+    }
+
     private static HttpClient CreateClient(CloudApiFactory factory, string token)
     {
         var client = factory.CreateClient();

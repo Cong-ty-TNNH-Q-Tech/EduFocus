@@ -98,6 +98,145 @@ public sealed class RateLimitTests
         Assert.Equal("anonymous:203.0.113.10", key);
     }
 
+    [Fact]
+    public async Task School_admin_http_pipeline_partitions_two_schools_sharing_same_ip_independently_and_preserves_b2b_isolation()
+    {
+        var connectionString = Environment.GetEnvironmentVariable(TestDbVariable);
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            return;
+        }
+
+        await TestDatabase.ResetAsync(connectionString);
+
+        const string platformAdminKey = "unit-test-platform-admin-key-2026-secure";
+        await using var factory = new CloudApiFactory(connectionString, new Dictionary<string, string>
+        {
+            ["RateLimiting:RequestsPerMinute"] = "3",
+            ["Billing:PlatformAdminApiKey"] = platformAdminKey,
+        });
+        using var client = factory.CreateClient();
+
+        async Task<string> CreateSchoolKeyAsync(string code, string name)
+        {
+            using var createReq = new HttpRequestMessage(HttpMethod.Post, "/v1/school-admin/organizations")
+            {
+                Content = JsonContent.Create(
+                    new EduFocus.Cloud.Contracts.Billing.CreateSchoolOrgRequest(
+                        code,
+                        name,
+                        "Hà Nội",
+                        $"{code.ToLowerInvariant()}@school.edu.vn",
+                        TotalPurchasedSeats: 50,
+                        ContractExpiresAtUtc: DateTimeOffset.UtcNow.AddMonths(6),
+                        AllowLiveSnapshotFeature: true),
+                    options: Json),
+            };
+            createReq.Headers.Add(SchoolAdminAuthenticationDefaults.PlatformHeaderName, platformAdminKey);
+            var createRes = await client.SendAsync(createReq);
+            Assert.Equal(HttpStatusCode.OK, createRes.StatusCode);
+            var dto = await createRes.Content.ReadFromJsonAsync<EduFocus.Cloud.Contracts.Billing.CreateSchoolOrgResponse>(Json);
+            return dto!.SchoolAdminApiKey;
+        }
+
+        var keyA = await CreateSchoolKeyAsync("THPT-A", "THPT Chuyên A");
+        var keyB = await CreateSchoolKeyAsync("THPT-B", "THPT Chuyên B");
+
+        // School A consumes all 3 permits in its school:{idA} bucket from the shared client IP.
+        for (var i = 0; i < 3; i++)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, "/v1/school-admin/seats/summary");
+            req.Headers.Add(SchoolAdminAuthenticationDefaults.HeaderName, keyA);
+            var res = await client.SendAsync(req);
+            Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        }
+
+        using (var reqA3 = new HttpRequestMessage(HttpMethod.Get, "/v1/school-admin/seats/summary"))
+        {
+            reqA3.Headers.Add(SchoolAdminAuthenticationDefaults.HeaderName, keyA);
+            var resA3 = await client.SendAsync(reqA3);
+            Assert.Equal(HttpStatusCode.TooManyRequests, resA3.StatusCode);
+        }
+
+        // School B sharing the exact same client IP gets its own school:{idB} bucket and succeeds!
+        using (var reqB1 = new HttpRequestMessage(HttpMethod.Get, "/v1/school-admin/seats/summary"))
+        {
+            reqB1.Headers.Add(SchoolAdminAuthenticationDefaults.HeaderName, keyB);
+            var resB1 = await client.SendAsync(reqB1);
+            Assert.Equal(HttpStatusCode.OK, resB1.StatusCode);
+        }
+
+        // INV-B2B-01: X-School-Admin-Key on family endpoints must NEVER authenticate as a family user.
+        using (var crossReq = new HttpRequestMessage(HttpMethod.Get, "/v1/link/status"))
+        {
+            crossReq.Headers.Add(SchoolAdminAuthenticationDefaults.HeaderName, keyA);
+            var crossRes = await client.SendAsync(crossReq);
+            Assert.Equal(HttpStatusCode.Unauthorized, crossRes.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task Invalid_webhook_signatures_are_throttled_by_PreAuthGuardMiddleware_and_PreAuthGuardState_sweep_is_thread_safe()
+    {
+        var connectionString = Environment.GetEnvironmentVariable(TestDbVariable);
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            return;
+        }
+
+        await TestDatabase.ResetAsync(connectionString);
+
+        await using var factory = new CloudApiFactory(connectionString, new Dictionary<string, string>
+        {
+            ["RateLimiting:InvalidAuthPerMinute"] = "3",
+        });
+        using var client = factory.CreateClient();
+
+        for (var i = 0; i < 3; i++)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Post, "/v1/billing/webhooks/payos")
+            {
+                Content = JsonContent.Create(new { orderCode = 12345, providerTransactionId = "tx-bad", status = "PAID" }),
+            };
+            req.Headers.Add("X-PayOS-Signature", "0000000000000000000000000000000000000000000000000000000000000000");
+            var res = await client.SendAsync(req);
+            Assert.Equal(HttpStatusCode.Unauthorized, res.StatusCode);
+        }
+
+        // 4th invalid webhook signature from the same IP is blocked at PreAuthGuardMiddleware before hitting SQLite!
+        using (var blockedReq = new HttpRequestMessage(HttpMethod.Post, "/v1/billing/webhooks/payos")
+        {
+            Content = JsonContent.Create(new { orderCode = 12345, providerTransactionId = "tx-bad-4", status = "PAID" }),
+        })
+        {
+            blockedReq.Headers.Add("X-PayOS-Signature", "0000000000000000000000000000000000000000000000000000000000000000");
+            var blockedRes = await client.SendAsync(blockedReq);
+            Assert.Equal(HttpStatusCode.TooManyRequests, blockedRes.StatusCode);
+        }
+
+        await using (var db = TestDatabase.CreateContext(connectionString))
+        {
+            var auditWrites = await db.CloudAuditLogs
+                .CountAsync(a => a.Action == "BillingWebhookInvalidSignature");
+            Assert.Equal(3, auditWrites);
+        }
+
+        // Thread-safe MaybeSweep + RecordInvalidAuthAndCheckExceeded race verification across 1,000+ operations:
+        using var guardState = new PreAuthGuardState(new EduFocus.Cloud.Api.Options.RateLimitOptions
+        {
+            InvalidAuthPerMinute = 2,
+            PreAuthRequestsPerMinute = 5000,
+        });
+        await Parallel.ForEachAsync(Enumerable.Range(0, 600), async (idx, _) =>
+        {
+            var ip = idx % 8 == 0 ? "198.51.100.77" : $"198.51.100.{idx % 200}";
+            guardState.RecordInvalidAuthAndCheckExceeded(ip, out var _);
+            guardState.IsInvalidAuthBlocked(ip, out var _);
+            await Task.Yield();
+        });
+        Assert.True(guardState.IsInvalidAuthBlocked("198.51.100.77", out _));
+    }
+
     private static DefaultHttpContext ContextWithAuth(string header, IPAddress? ip = null)
     {
         var context = new DefaultHttpContext();

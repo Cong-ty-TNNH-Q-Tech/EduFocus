@@ -17,6 +17,10 @@ internal sealed class FakeCloudSyncPort : ICloudSyncPort
 
     public List<CloudPairingRequest> CreateRequests { get; } = [];
 
+    public List<string?> CreateAuthTokens { get; } = [];
+
+    public Queue<CloudSyncException> CreateFailureQueue { get; } = new();
+
     public List<(Guid DeviceId, string Token)> RevokedDevices { get; } = [];
 
     public List<string> RevokedSelfTokens { get; } = [];
@@ -46,10 +50,21 @@ internal sealed class FakeCloudSyncPort : ICloudSyncPort
     public Task<CloudPairingSession> CreatePairingSessionAsync(
         Uri cloudBaseUrl,
         CloudPairingRequest request,
+        CancellationToken cancellationToken = default) =>
+        CreatePairingSessionAsync(cloudBaseUrl, request, existingDesktopToken: null, cancellationToken);
+
+    public Task<CloudPairingSession> CreatePairingSessionAsync(
+        Uri cloudBaseUrl,
+        CloudPairingRequest request,
+        string? existingDesktopToken,
         CancellationToken cancellationToken = default)
     {
         Calls.Add("create-pairing");
         CreateRequests.Add(request);
+        CreateAuthTokens.Add(existingDesktopToken);
+
+        if (CreateFailureQueue.Count > 0)
+            throw CreateFailureQueue.Dequeue();
 
         if (CreateFailure is not null)
             throw CreateFailure;
