@@ -3,171 +3,207 @@
 @import "@fontsource/be-vietnam-pro/600.css";
 @import "@fontsource/be-vietnam-pro/700.css";
 @import "@fontsource/be-vietnam-pro/800.css";
-@import "@fontsource/jetbrains-mono/400.css";
-@import "@fontsource/jetbrains-mono/500.css";
-@import "@fontsource/jetbrains-mono/600.css";
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Be Vietnam Pro", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Be Vietnam Pro", "Segoe UI", system-ui, sans-serif;
+  /* The UI never renders source code: "font-mono" is used for numbers/metadata, so it maps to
+     the same SF-style sans with tabular figures instead of a developer monospace face. */
+  --font-mono: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Be Vietnam Pro", "Segoe UI", system-ui, sans-serif;
+  /* Apple system blue as the single accent fill used by selections, primary buttons & menus */
+  --color-blue-600: #007aff;
+  --color-blue-700: #0062cc;
 }
 
 /* ==========================================================================
-   macOS Sequoia Semantic Appearance Tokens (Dark & Light)
+   macOS Sequoia semantic appearance tokens — Dark (default) & Light
+   Neutral graphite materials + Apple system colours (no navy tint).
    ========================================================================== */
 :root,
 [data-theme="dark"] {
   color-scheme: dark;
-  --surface-base: #050814;
-  --surface-raised: #0f172a;
-  --mac-menubar-bg: rgba(12, 17, 34, 0.78);
-  --mac-menubar-border: rgba(255, 255, 255, 0.18);
-  --mac-menubar-hover: rgba(255, 255, 255, 0.15);
-  --mac-menubar-active: rgba(255, 255, 255, 0.24);
+  --surface-base: #0b0b0f;
+  --surface-raised: #1c1c1e;
 
-  --mac-window-bg: rgba(14, 21, 40, 0.91);
-  --mac-window-border: rgba(255, 255, 255, 0.22);
-  --mac-window-titlebar: rgba(9, 14, 28, 0.80);
-  --mac-window-sidebar: rgba(10, 15, 30, 0.72);
-  --mac-window-footer: rgba(9, 14, 28, 0.72);
+  --mac-accent-fill: #0a84ff;
+  --mac-accent-fill-hover: #3395ff;
+  --mac-accent-on-fill: #ffffff;
+  --mac-focus-ring: rgba(10, 132, 255, 0.55);
+
+  --mac-menubar-bg: rgba(28, 28, 32, 0.5);
+  --mac-menubar-border: rgba(255, 255, 255, 0.07);
+  --mac-menubar-hover: rgba(255, 255, 255, 0.12);
+  --mac-menubar-active: rgba(255, 255, 255, 0.2);
+
+  --mac-window-bg: rgba(30, 30, 34, 0.84);
+  --mac-window-border: rgba(255, 255, 255, 0.11);
+  --mac-window-titlebar: rgba(44, 44, 48, 0.62);
+  --mac-window-sidebar: rgba(40, 40, 46, 0.5);
+  --mac-window-footer: rgba(38, 38, 42, 0.6);
   --mac-window-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.26),
-    0 36px 96px -16px rgba(0, 0, 0, 0.84),
-    0 0 0 0.5px rgba(0, 0, 0, 0.72);
+    inset 0 0.5px 0 0 rgba(255, 255, 255, 0.16),
+    0 0 0 0.5px rgba(0, 0, 0, 0.85),
+    0 22px 70px -10px rgba(0, 0, 0, 0.7),
+    0 8px 24px -8px rgba(0, 0, 0, 0.45);
 
-  --mac-popover-bg: rgba(17, 24, 46, 0.94);
-  --mac-popover-border: rgba(255, 255, 255, 0.22);
+  --mac-popover-bg: rgba(40, 40, 44, 0.78);
+  --mac-popover-border: rgba(255, 255, 255, 0.12);
   --mac-popover-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.24),
-    0 26px 64px -12px rgba(0, 0, 0, 0.80);
+    inset 0 0.5px 0 0 rgba(255, 255, 255, 0.14),
+    0 0 0 0.5px rgba(0, 0, 0, 0.7),
+    0 18px 48px -10px rgba(0, 0, 0, 0.6);
 
-  --mac-widget-bg: rgba(15, 23, 45, 0.74);
-  --mac-widget-border: rgba(255, 255, 255, 0.22);
+  --mac-widget-bg: rgba(30, 30, 34, 0.46);
+  --mac-widget-border: rgba(255, 255, 255, 0.1);
   --mac-widget-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.25),
-    0 24px 52px -16px rgba(0, 0, 0, 0.68);
+    inset 0 0.5px 0 0 rgba(255, 255, 255, 0.14),
+    0 16px 40px -18px rgba(0, 0, 0, 0.6);
 
-  --mac-dock-bg: rgba(17, 25, 48, 0.68);
-  --mac-dock-border: rgba(255, 255, 255, 0.26);
-  --mac-dock-divider: rgba(255, 255, 255, 0.22);
-  --mac-dock-dot: #f8fafc;
-  --mac-dock-dot-active: #38bdf8;
+  --mac-dock-bg: rgba(44, 44, 50, 0.38);
+  --mac-dock-border: rgba(255, 255, 255, 0.14);
+  --mac-dock-divider: rgba(255, 255, 255, 0.18);
+  --mac-dock-dot: rgba(255, 255, 255, 0.82);
+  --mac-dock-dot-active: rgba(255, 255, 255, 0.95);
 
-  --mac-card-bg: rgba(15, 23, 44, 0.76);
-  --mac-card-border: rgba(255, 255, 255, 0.15);
-  --mac-card-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.12),
-    0 12px 28px -12px rgba(0, 0, 0, 0.50);
+  --mac-card-bg: rgba(255, 255, 255, 0.05);
+  --mac-card-border: rgba(255, 255, 255, 0.08);
+  --mac-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
 
-  --mac-card-soft-bg: rgba(7, 12, 28, 0.62);
-  --mac-card-soft-border: rgba(255, 255, 255, 0.13);
+  --mac-card-soft-bg: rgba(255, 255, 255, 0.045);
+  --mac-card-soft-border: rgba(255, 255, 255, 0.07);
+  --mac-card-soft-hover: rgba(255, 255, 255, 0.08);
 
-  --mac-chip-bg: rgba(255, 255, 255, 0.10);
-  --mac-chip-hover: rgba(255, 255, 255, 0.18);
-  --mac-chip-border: rgba(255, 255, 255, 0.18);
+  --mac-chip-bg: rgba(255, 255, 255, 0.08);
+  --mac-chip-hover: rgba(255, 255, 255, 0.14);
+  --mac-chip-border: rgba(255, 255, 255, 0.09);
 
-  --mac-segmented-track: rgba(2, 6, 23, 0.62);
-  --mac-segmented-thumb: rgba(59, 130, 246, 0.28);
-  --mac-segmented-thumb-border: rgba(96, 165, 250, 0.48);
+  --mac-segmented-track: rgba(118, 118, 128, 0.24);
+  --mac-segmented-thumb: rgba(99, 99, 102, 0.92);
+  --mac-segmented-thumb-border: rgba(255, 255, 255, 0.08);
   --mac-segmented-thumb-text: #ffffff;
 
-  --mac-hero-bg: linear-gradient(135deg, rgba(30, 27, 75, 0.82) 0%, rgba(15, 23, 42, 0.86) 52%, rgba(19, 78, 74, 0.68) 100%);
-  --mac-hero-border: rgba(99, 102, 241, 0.30);
-  --mac-indigo-card-bg: linear-gradient(180deg, rgba(30, 27, 75, 0.68) 0%, rgba(15, 23, 42, 0.82) 100%);
-  --mac-indigo-card-border: rgba(129, 140, 248, 0.32);
-  --mac-teal-card-bg: linear-gradient(180deg, rgba(19, 78, 74, 0.62) 0%, rgba(15, 23, 42, 0.82) 100%);
-  --mac-teal-card-border: rgba(45, 212, 191, 0.32);
+  --mac-sidebar-hover: rgba(255, 255, 255, 0.07);
 
-  --text-primary: #f8fafc;
-  --text-secondary: #cbd5e1;
-  --text-muted: #94a3b8;
-  --border-subtle: rgba(255, 255, 255, 0.12);
+  --mac-hero-bg: linear-gradient(135deg, rgba(94, 92, 230, 0.16) 0%, rgba(255, 255, 255, 0.04) 55%, rgba(48, 209, 88, 0.08) 100%);
+  --mac-hero-border: rgba(255, 255, 255, 0.1);
+  --mac-indigo-card-bg: linear-gradient(180deg, rgba(94, 92, 230, 0.16) 0%, rgba(255, 255, 255, 0.04) 100%);
+  --mac-indigo-card-border: rgba(142, 140, 255, 0.24);
+  --mac-teal-card-bg: linear-gradient(180deg, rgba(64, 200, 224, 0.13) 0%, rgba(255, 255, 255, 0.04) 100%);
+  --mac-teal-card-border: rgba(90, 215, 201, 0.24);
 
-  --mac-accent-blue: #60a5fa;
-  --mac-accent-indigo: #a5b4fc;
-  --mac-accent-cyan: #67e8f9;
-  --mac-accent-teal: #5eead4;
-  --mac-accent-emerald: #6ee7b7;
-  --mac-accent-amber: #fcd34d;
-  --mac-accent-violet: #c4b5fd;
-  --mac-accent-rose: #fda4af;
+  --text-primary: rgba(255, 255, 255, 0.92);
+  --text-secondary: rgba(235, 235, 245, 0.7);
+  --text-muted: rgba(235, 235, 245, 0.48);
+  --border-subtle: rgba(255, 255, 255, 0.08);
+
+  --mac-accent-blue: #4ba3ff;
+  --mac-accent-indigo: #9d9bff;
+  --mac-accent-cyan: #70d7ff;
+  --mac-accent-teal: #63dacd;
+  --mac-accent-emerald: #4ade80;
+  --mac-accent-amber: #ffbf4d;
+  --mac-accent-violet: #d79bff;
+  --mac-accent-rose: #ff6b8a;
+
+  --mac-icon-label-text: #ffffff;
+  --mac-icon-label-shadow: 0 1px 2px rgba(0, 0, 0, 0.75), 0 0 6px rgba(0, 0, 0, 0.35);
 }
 
 [data-theme="light"] {
   color-scheme: light;
-  --surface-base: #f5f7fb;
+  --surface-base: #f5f5f7;
   --surface-raised: #ffffff;
-  --mac-menubar-bg: rgba(255, 255, 255, 0.78);
-  --mac-menubar-border: rgba(15, 23, 42, 0.10);
-  --mac-menubar-hover: rgba(15, 23, 42, 0.07);
-  --mac-menubar-active: rgba(15, 23, 42, 0.12);
 
-  --mac-window-bg: rgba(248, 250, 252, 0.94);
-  --mac-window-border: rgba(15, 23, 42, 0.13);
-  --mac-window-titlebar: rgba(255, 255, 255, 0.88);
-  --mac-window-sidebar: rgba(241, 245, 249, 0.92);
-  --mac-window-footer: rgba(241, 245, 249, 0.88);
+  --mac-accent-fill: #007aff;
+  --mac-accent-fill-hover: #1a87ff;
+  --mac-accent-on-fill: #ffffff;
+  --mac-focus-ring: rgba(0, 122, 255, 0.45);
+
+  --mac-menubar-bg: rgba(246, 246, 248, 0.58);
+  --mac-menubar-border: rgba(0, 0, 0, 0.06);
+  --mac-menubar-hover: rgba(0, 0, 0, 0.07);
+  --mac-menubar-active: rgba(0, 0, 0, 0.12);
+
+  --mac-window-bg: rgba(255, 255, 255, 0.86);
+  --mac-window-border: rgba(0, 0, 0, 0.1);
+  --mac-window-titlebar: rgba(246, 246, 248, 0.82);
+  --mac-window-sidebar: rgba(234, 234, 238, 0.62);
+  --mac-window-footer: rgba(246, 246, 248, 0.82);
   --mac-window-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.95),
-    0 30px 80px -18px rgba(15, 23, 42, 0.24),
-    0 0 0 0.5px rgba(15, 23, 42, 0.10);
+    inset 0 0.5px 0 0 rgba(255, 255, 255, 0.9),
+    0 0 0 0.5px rgba(0, 0, 0, 0.12),
+    0 22px 70px -12px rgba(0, 0, 0, 0.28),
+    0 8px 22px -8px rgba(0, 0, 0, 0.12);
 
-  --mac-popover-bg: rgba(255, 255, 255, 0.96);
-  --mac-popover-border: rgba(15, 23, 42, 0.12);
+  --mac-popover-bg: rgba(246, 246, 248, 0.82);
+  --mac-popover-border: rgba(0, 0, 0, 0.1);
   --mac-popover-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.98),
-    0 24px 56px -12px rgba(15, 23, 42, 0.20);
+    inset 0 0.5px 0 0 rgba(255, 255, 255, 0.85),
+    0 0 0 0.5px rgba(0, 0, 0, 0.08),
+    0 18px 44px -10px rgba(0, 0, 0, 0.22);
 
-  --mac-widget-bg: rgba(255, 255, 255, 0.84);
-  --mac-widget-border: rgba(255, 255, 255, 0.78);
+  --mac-widget-bg: rgba(255, 255, 255, 0.55);
+  --mac-widget-border: rgba(255, 255, 255, 0.65);
   --mac-widget-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.95),
-    0 18px 44px -14px rgba(15, 23, 42, 0.15),
-    0 0 0 1px rgba(15, 23, 42, 0.07);
+    inset 0 0.5px 0 0 rgba(255, 255, 255, 0.9),
+    0 0 0 0.5px rgba(0, 0, 0, 0.06),
+    0 14px 36px -16px rgba(0, 0, 0, 0.2);
 
-  --mac-dock-bg: rgba(255, 255, 255, 0.72);
-  --mac-dock-border: rgba(255, 255, 255, 0.85);
-  --mac-dock-divider: rgba(15, 23, 42, 0.14);
-  --mac-dock-dot: #334155;
-  --mac-dock-dot-active: #0284c7;
+  --mac-dock-bg: rgba(255, 255, 255, 0.36);
+  --mac-dock-border: rgba(255, 255, 255, 0.6);
+  --mac-dock-divider: rgba(0, 0, 0, 0.14);
+  --mac-dock-dot: rgba(0, 0, 0, 0.62);
+  --mac-dock-dot-active: rgba(0, 0, 0, 0.78);
 
   --mac-card-bg: #ffffff;
-  --mac-card-border: rgba(15, 23, 42, 0.09);
-  --mac-card-shadow: 0 6px 20px -8px rgba(15, 23, 42, 0.08);
+  --mac-card-border: rgba(0, 0, 0, 0.07);
+  --mac-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.05), 0 4px 14px -8px rgba(0, 0, 0, 0.08);
 
-  --mac-card-soft-bg: #f1f5f9;
-  --mac-card-soft-border: rgba(15, 23, 42, 0.08);
+  --mac-card-soft-bg: rgba(255, 255, 255, 0.62);
+  --mac-card-soft-border: rgba(0, 0, 0, 0.06);
+  --mac-card-soft-hover: rgba(255, 255, 255, 0.86);
 
-  --mac-chip-bg: rgba(15, 23, 42, 0.05);
-  --mac-chip-hover: rgba(15, 23, 42, 0.10);
-  --mac-chip-border: rgba(15, 23, 42, 0.12);
+  --mac-chip-bg: rgba(0, 0, 0, 0.045);
+  --mac-chip-hover: rgba(0, 0, 0, 0.085);
+  --mac-chip-border: rgba(0, 0, 0, 0.07);
 
-  --mac-segmented-track: rgba(226, 232, 240, 0.85);
+  --mac-segmented-track: rgba(118, 118, 128, 0.12);
   --mac-segmented-thumb: #ffffff;
-  --mac-segmented-thumb-border: rgba(15, 23, 42, 0.10);
-  --mac-segmented-thumb-text: #0f172a;
+  --mac-segmented-thumb-border: rgba(0, 0, 0, 0.04);
+  --mac-segmented-thumb-text: #1d1d1f;
 
-  --mac-hero-bg: linear-gradient(135deg, #eef2ff 0%, #ffffff 52%, #f0fdfa 100%);
-  --mac-hero-border: rgba(79, 70, 229, 0.18);
-  --mac-indigo-card-bg: linear-gradient(180deg, #eef2ff 0%, #ffffff 100%);
-  --mac-indigo-card-border: rgba(79, 70, 229, 0.22);
-  --mac-teal-card-bg: linear-gradient(180deg, #f0fdfa 0%, #ffffff 100%);
-  --mac-teal-card-border: rgba(13, 148, 136, 0.24);
+  --mac-sidebar-hover: rgba(0, 0, 0, 0.05);
 
-  --text-primary: #0f172a;
-  --text-secondary: #334155;
-  --text-muted: #64748b;
-  --border-subtle: rgba(15, 23, 42, 0.10);
+  --mac-hero-bg: linear-gradient(135deg, rgba(88, 86, 214, 0.08) 0%, rgba(255, 255, 255, 0.7) 55%, rgba(52, 199, 89, 0.07) 100%);
+  --mac-hero-border: rgba(0, 0, 0, 0.07);
+  --mac-indigo-card-bg: linear-gradient(180deg, rgba(88, 86, 214, 0.08) 0%, #ffffff 100%);
+  --mac-indigo-card-border: rgba(88, 86, 214, 0.2);
+  --mac-teal-card-bg: linear-gradient(180deg, rgba(48, 176, 199, 0.09) 0%, #ffffff 100%);
+  --mac-teal-card-border: rgba(48, 176, 199, 0.22);
 
-  --mac-accent-blue: #1d4ed8;
-  --mac-accent-indigo: #4338ca;
-  --mac-accent-cyan: #0e7490;
-  --mac-accent-teal: #0f766e;
-  --mac-accent-emerald: #047857;
-  --mac-accent-amber: #b45309;
-  --mac-accent-violet: #6d28d9;
-  --mac-accent-rose: #be123c;
+  --text-primary: #1d1d1f;
+  --text-secondary: #424245;
+  --text-muted: #6e6e73;
+  --border-subtle: rgba(0, 0, 0, 0.08);
+
+  --mac-accent-blue: #0066cc;
+  --mac-accent-indigo: #4b45c6;
+  --mac-accent-cyan: #00739e;
+  --mac-accent-teal: #0b7a75;
+  --mac-accent-emerald: #1a7f37;
+  --mac-accent-amber: #a35200;
+  --mac-accent-violet: #8a3fb8;
+  --mac-accent-rose: #c2264f;
+
+  --mac-icon-label-text: #1d1d1f;
+  --mac-icon-label-shadow: 0 0 4px rgba(255, 255, 255, 0.9), 0 0 10px rgba(255, 255, 255, 0.6);
+}
+
+/* Flip every surface in the same frame when the appearance changes */
+[data-theme-switching] *,
+[data-theme-switching] *::before,
+[data-theme-switching] *::after {
+  transition: none !important;
 }
 
 @layer base {
@@ -179,6 +215,9 @@
     color: var(--text-primary);
     min-height: 100%;
     overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
   }
 
   @media (min-width: 768px) {
@@ -200,123 +239,119 @@
 
   .macos-body::selection,
   .macos-body *::selection {
-    background-color: rgba(59, 130, 246, 0.25);
+    background-color: rgba(0, 122, 255, 0.28);
     color: var(--text-primary);
   }
 
-  code,
-  pre,
   .font-mono {
-    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0;
+  }
+
+  :focus-visible {
+    outline-color: var(--mac-focus-ring);
   }
 }
 
 /* ==========================================================================
-   4 Switchable Authentic macOS Wallpapers (Dark & Day Editions)
+   macOS wallpapers (Dark & Day editions)
    ========================================================================== */
 .macos-wallpaper-sequoia {
   background:
-    radial-gradient(64rem 38rem at 14% 88%, rgba(249, 115, 22, 0.44), transparent 62%),
-    radial-gradient(56rem 36rem at 52% 80%, rgba(236, 72, 153, 0.32), transparent 64%),
-    radial-gradient(74rem 50rem at 20% 16%, rgba(59, 130, 246, 0.58), transparent 66%),
-    radial-gradient(62rem 44rem at 86% 18%, rgba(20, 184, 166, 0.48), transparent 62%),
-    linear-gradient(160deg, #081235 0%, #132359 45%, #221a4d 75%, #0c0b22 100%);
+    radial-gradient(70rem 42rem at 8% 100%, rgba(255, 94, 58, 0.5), transparent 60%),
+    radial-gradient(54rem 34rem at 48% 92%, rgba(214, 51, 108, 0.36), transparent 62%),
+    radial-gradient(80rem 52rem at 18% 8%, rgba(21, 101, 192, 0.62), transparent 64%),
+    radial-gradient(64rem 46rem at 90% 14%, rgba(0, 150, 136, 0.5), transparent 62%),
+    linear-gradient(165deg, #06183a 0%, #0d2a5c 42%, #2a1a4e 74%, #120a24 100%);
 }
 
 .macos-wallpaper-sonoma {
   background:
-    radial-gradient(62rem 40rem at 18% 16%, rgba(79, 70, 229, 0.50), transparent 62%),
-    radial-gradient(54rem 38rem at 84% 20%, rgba(13, 148, 136, 0.46), transparent 60%),
-    radial-gradient(48rem 34rem at 74% 84%, rgba(6, 182, 212, 0.30), transparent 64%),
-    linear-gradient(145deg, #060d24 0%, #0d1a40 46%, #082038 80%, #040814 100%);
+    radial-gradient(64rem 42rem at 16% 14%, rgba(88, 86, 214, 0.55), transparent 62%),
+    radial-gradient(56rem 40rem at 86% 22%, rgba(0, 150, 136, 0.48), transparent 60%),
+    radial-gradient(50rem 36rem at 72% 88%, rgba(10, 132, 255, 0.34), transparent 64%),
+    linear-gradient(150deg, #07122e 0%, #0e1f4a 46%, #08283f 80%, #050a18 100%);
 }
 
 .macos-wallpaper-monterey {
   background:
-    radial-gradient(60rem 40rem at 25% 22%, rgba(147, 51, 234, 0.48), transparent 60%),
-    radial-gradient(56rem 38rem at 78% 28%, rgba(219, 39, 119, 0.38), transparent 58%),
-    radial-gradient(56rem 42rem at 64% 86%, rgba(67, 56, 202, 0.46), transparent 62%),
-    linear-gradient(145deg, #100624 0%, #220e44 48%, #111033 82%, #060514 100%);
+    radial-gradient(62rem 42rem at 24% 20%, rgba(175, 82, 222, 0.5), transparent 60%),
+    radial-gradient(58rem 40rem at 80% 28%, rgba(255, 55, 95, 0.36), transparent 58%),
+    radial-gradient(58rem 44rem at 62% 90%, rgba(88, 86, 214, 0.5), transparent 62%),
+    linear-gradient(150deg, #160826 0%, #2a1050 48%, #161339 82%, #08061a 100%);
 }
 
 .macos-wallpaper-midnight {
   background:
-    radial-gradient(56rem 38rem at 20% 20%, rgba(30, 58, 138, 0.44), transparent 62%),
-    radial-gradient(50rem 36rem at 82% 76%, rgba(15, 118, 110, 0.30), transparent 62%),
-    linear-gradient(155deg, #030611 0%, #091024 48%, #070d1c 80%, #02040a 100%);
+    radial-gradient(58rem 40rem at 20% 18%, rgba(44, 62, 120, 0.5), transparent 62%),
+    radial-gradient(52rem 38rem at 84% 80%, rgba(20, 90, 100, 0.34), transparent 62%),
+    linear-gradient(160deg, #06070d 0%, #0d1120 48%, #0a0e18 80%, #030408 100%);
 }
 
 [data-theme="light"] .macos-wallpaper-sequoia:not(.macos-lockscreen) {
   background:
-    radial-gradient(66rem 40rem at 14% 90%, rgba(251, 146, 60, 0.30), transparent 62%),
-    radial-gradient(56rem 36rem at 54% 82%, rgba(244, 114, 182, 0.22), transparent 62%),
-    radial-gradient(72rem 48rem at 18% 16%, rgba(59, 130, 246, 0.36), transparent 64%),
-    radial-gradient(62rem 42rem at 86% 18%, rgba(20, 184, 166, 0.28), transparent 60%),
-    linear-gradient(160deg, #c7d9fc 0%, #dde6fe 44%, #e9e4fc 76%, #eef2f9 100%);
+    radial-gradient(70rem 42rem at 8% 100%, rgba(255, 149, 0, 0.32), transparent 60%),
+    radial-gradient(56rem 36rem at 50% 92%, rgba(255, 45, 85, 0.2), transparent 62%),
+    radial-gradient(78rem 50rem at 16% 10%, rgba(0, 122, 255, 0.34), transparent 64%),
+    radial-gradient(64rem 44rem at 90% 14%, rgba(48, 176, 199, 0.3), transparent 60%),
+    linear-gradient(165deg, #d6e6ff 0%, #e6ecff 44%, #f0e6f6 76%, #fbeee6 100%);
 }
 
 [data-theme="light"] .macos-wallpaper-sonoma:not(.macos-lockscreen) {
   background:
-    radial-gradient(62rem 40rem at 18% 16%, rgba(99, 102, 241, 0.28), transparent 62%),
-    radial-gradient(54rem 38rem at 84% 20%, rgba(20, 184, 166, 0.26), transparent 60%),
-    radial-gradient(48rem 34rem at 74% 84%, rgba(56, 189, 248, 0.26), transparent 64%),
-    linear-gradient(145deg, #cfe8fd 0%, #dde4ff 48%, #c7f6ec 82%, #f1f5f9 100%);
+    radial-gradient(64rem 42rem at 16% 14%, rgba(88, 86, 214, 0.26), transparent 62%),
+    radial-gradient(56rem 40rem at 86% 22%, rgba(48, 176, 199, 0.28), transparent 60%),
+    radial-gradient(50rem 36rem at 72% 88%, rgba(90, 200, 250, 0.3), transparent 64%),
+    linear-gradient(150deg, #dbe9ff 0%, #e4e6ff 48%, #d6f4ef 82%, #f3f5f8 100%);
 }
 
 [data-theme="light"] .macos-wallpaper-monterey:not(.macos-lockscreen) {
   background:
-    radial-gradient(60rem 40rem at 25% 22%, rgba(168, 85, 247, 0.28), transparent 62%),
-    radial-gradient(56rem 38rem at 78% 28%, rgba(236, 72, 153, 0.22), transparent 60%),
-    radial-gradient(56rem 42rem at 64% 86%, rgba(99, 102, 241, 0.26), transparent 64%),
-    linear-gradient(145deg, #eadcfc 0%, #f9dff0 48%, #dde4ff 82%, #f1f5fb 100%);
+    radial-gradient(62rem 42rem at 24% 20%, rgba(175, 82, 222, 0.26), transparent 62%),
+    radial-gradient(58rem 40rem at 80% 28%, rgba(255, 55, 95, 0.2), transparent 60%),
+    radial-gradient(58rem 44rem at 62% 90%, rgba(88, 86, 214, 0.24), transparent 64%),
+    linear-gradient(150deg, #efe2fb 0%, #fbe4f0 48%, #e2e4ff 82%, #f5f5fa 100%);
 }
 
 [data-theme="light"] .macos-wallpaper-midnight:not(.macos-lockscreen) {
   background:
-    radial-gradient(56rem 38rem at 20% 20%, rgba(59, 130, 246, 0.18), transparent 62%),
-    radial-gradient(50rem 36rem at 82% 76%, rgba(13, 148, 136, 0.16), transparent 62%),
-    linear-gradient(155deg, #d7e0ec 0%, #e6ecf7 48%, #dcecf6 80%, #f1f5f9 100%);
+    radial-gradient(58rem 40rem at 20% 18%, rgba(0, 122, 255, 0.16), transparent 62%),
+    radial-gradient(52rem 38rem at 84% 80%, rgba(48, 176, 199, 0.14), transparent 62%),
+    linear-gradient(160deg, #e3e7ee 0%, #eceff5 48%, #e5eef3 80%, #f5f5f7 100%);
 }
 
 /* ==========================================================================
-   macOS Chrome Surfaces (Menu Bar, Notch, Window, Popover, Widget, Dock)
+   macOS chrome surfaces (Menu Bar, Window, Popover, Widget, Dock)
    ========================================================================== */
 .macos-menubar {
   background: var(--mac-menubar-bg);
   border-bottom: 1px solid var(--mac-menubar-border);
   color: var(--text-primary);
-  backdrop-filter: blur(32px) saturate(190%);
-  -webkit-backdrop-filter: blur(32px) saturate(190%);
+  backdrop-filter: blur(40px) saturate(180%);
+  -webkit-backdrop-filter: blur(40px) saturate(180%);
 }
 
 .mac-menubar-btn {
   color: var(--text-primary);
-  transition: background-color 140ms ease, color 140ms ease;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
 .mac-menubar-btn:hover {
   background-color: var(--mac-menubar-hover);
 }
 
-.mac-menubar-btn-active {
+.mac-menubar-btn-active,
+.mac-menubar-btn-active:hover {
   background-color: var(--mac-menubar-active);
-}
-
-.macos-notch {
-  background: #05070e;
-  border-left: 1px solid rgba(255, 255, 255, 0.12);
-  border-right: 1px solid rgba(255, 255, 255, 0.12);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 5px 14px rgba(0, 0, 0, 0.45);
 }
 
 .macos-window {
   background: var(--mac-window-bg);
-  border: 1px solid var(--mac-window-border);
+  border: 0.5px solid var(--mac-window-border);
   box-shadow: var(--mac-window-shadow);
   color: var(--text-primary);
-  backdrop-filter: blur(40px) saturate(190%);
-  -webkit-backdrop-filter: blur(40px) saturate(190%);
+  backdrop-filter: blur(50px) saturate(180%);
+  -webkit-backdrop-filter: blur(50px) saturate(180%);
 }
 
 .macos-window-titlebar {
@@ -334,50 +369,66 @@
   border-top: 1px solid var(--border-subtle);
 }
 
+.mac-sidebar-item {
+  color: var(--text-primary);
+  transition: background-color 120ms ease;
+}
+
+.mac-sidebar-item:hover {
+  background-color: var(--mac-sidebar-hover);
+}
+
+.mac-sidebar-item-active,
+.mac-sidebar-item-active:hover {
+  background-color: var(--mac-accent-fill);
+  color: var(--mac-accent-on-fill);
+}
+
 .macos-popover {
   background: var(--mac-popover-bg);
-  border: 1px solid var(--mac-popover-border);
+  border: 0.5px solid var(--mac-popover-border);
   box-shadow: var(--mac-popover-shadow);
   color: var(--text-primary);
-  backdrop-filter: blur(36px) saturate(195%);
-  -webkit-backdrop-filter: blur(36px) saturate(195%);
+  backdrop-filter: blur(40px) saturate(180%);
+  -webkit-backdrop-filter: blur(40px) saturate(180%);
 }
 
 .mac-menu-item {
   color: var(--text-primary);
-  transition: background-color 120ms ease, color 120ms ease;
+  transition: background-color 80ms ease, color 80ms ease;
 }
 
 .mac-menu-item:hover,
 .mac-menu-item:focus-visible {
-  background-color: #2563eb;
-  color: #ffffff;
+  background-color: var(--mac-accent-fill);
+  color: var(--mac-accent-on-fill);
+  outline: none;
 }
 
 .mac-menu-item:hover svg,
 .mac-menu-item:focus-visible svg,
 .mac-menu-item:hover span,
 .mac-menu-item:focus-visible span {
-  color: #ffffff;
+  color: var(--mac-accent-on-fill);
 }
 
 .macos-widget {
   background: var(--mac-widget-bg);
-  border: 1px solid var(--mac-widget-border);
+  border: 0.5px solid var(--mac-widget-border);
   box-shadow: var(--mac-widget-shadow);
   color: var(--text-primary);
-  backdrop-filter: blur(30px) saturate(185%);
-  -webkit-backdrop-filter: blur(30px) saturate(185%);
+  backdrop-filter: blur(36px) saturate(180%);
+  -webkit-backdrop-filter: blur(36px) saturate(180%);
 }
 
 .macos-dock {
   background: var(--mac-dock-bg);
-  border: 1px solid var(--mac-dock-border);
+  border: 0.5px solid var(--mac-dock-border);
   box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.32),
-    0 22px 54px -10px rgba(15, 23, 42, 0.42);
-  backdrop-filter: blur(34px) saturate(205%);
-  -webkit-backdrop-filter: blur(34px) saturate(205%);
+    inset 0 0.5px 0 0 rgba(255, 255, 255, 0.25),
+    0 12px 36px -12px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(40px) saturate(190%);
+  -webkit-backdrop-filter: blur(40px) saturate(190%);
 }
 
 .mac-dock-divider {
@@ -390,20 +441,19 @@
 
 .mac-dock-dot-active {
   background-color: var(--mac-dock-dot-active);
-  box-shadow: 0 0 8px var(--mac-dock-dot-active);
 }
 
 .mac-dock-tooltip {
   background: var(--mac-popover-bg);
-  border: 1px solid var(--mac-popover-border);
+  border: 0.5px solid var(--mac-popover-border);
   color: var(--text-primary);
-  box-shadow: 0 10px 26px -6px rgba(15, 23, 42, 0.35);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  box-shadow: 0 6px 18px -6px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
 }
 
 /* ==========================================================================
-   Semantic Content Cards, Typography, Pills, Tabs & Buttons
+   Content cards, typography, pills, buttons & segmented controls
    ========================================================================== */
 .mac-card {
   background: var(--mac-card-bg);
@@ -414,6 +464,11 @@
 .mac-card-soft {
   background: var(--mac-card-soft-bg);
   border: 1px solid var(--mac-card-soft-border);
+  transition: background-color 140ms ease, transform 160ms ease;
+}
+
+button.mac-card-soft:hover {
+  background: var(--mac-card-soft-hover);
 }
 
 .mac-hero-card {
@@ -438,11 +493,28 @@
   background: var(--mac-chip-bg);
   border: 1px solid var(--mac-chip-border);
   color: var(--text-primary);
-  transition: background-color 140ms ease, border-color 140ms ease;
+  transition: background-color 120ms ease, border-color 120ms ease;
 }
 
 .mac-chip:hover {
   background: var(--mac-chip-hover);
+}
+
+.mac-btn-primary {
+  background: var(--mac-accent-fill);
+  color: var(--mac-accent-on-fill);
+  box-shadow:
+    inset 0 0.5px 0 rgba(255, 255, 255, 0.25),
+    0 1px 2px rgba(0, 0, 0, 0.2);
+  transition: background-color 120ms ease, transform 120ms ease;
+}
+
+.mac-btn-primary:hover {
+  background: var(--mac-accent-fill-hover);
+}
+
+.mac-btn-primary:active {
+  transform: scale(0.985);
 }
 
 .mac-divider {
@@ -498,164 +570,158 @@
 }
 
 .macos-hero-accent {
-  background-image: linear-gradient(90deg, #38bdf8 0%, #818cf8 50%, #2dd4bf 100%);
+  background-image: linear-gradient(90deg, #4ba3ff 0%, #9d9bff 50%, #63dacd 100%);
 }
 
 [data-theme="light"] .macos-hero-accent {
-  background-image: linear-gradient(90deg, #1d4ed8 0%, #4338ca 50%, #0f766e 100%);
+  background-image: linear-gradient(90deg, #0066cc 0%, #4b45c6 50%, #0b7a75 100%);
 }
 
-/* Segmented Controls (NSSegmentedControl aesthetic) */
+/* Segmented controls (NSSegmentedControl) */
 .mac-segmented {
   background: var(--mac-segmented-track);
-  border: 1px solid var(--border-subtle);
+  border: 0;
 }
 
 .mac-segmented-item {
   color: var(--text-secondary);
-  transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
 }
 
 .mac-segmented-item:hover {
   color: var(--text-primary);
-  background: var(--mac-chip-bg);
 }
 
-.mac-segmented-item-active {
-  background: var(--mac-segmented-thumb);
-  border: 1px solid var(--mac-segmented-thumb-border);
-  color: var(--mac-segmented-thumb-text);
-  box-shadow: 0 2px 8px -2px rgba(15, 23, 42, 0.16);
-}
-
+.mac-segmented-item-active,
 .macos-segment-active {
-  background-color: #2563eb;
-  color: #ffffff;
+  background: var(--mac-segmented-thumb);
+  color: var(--mac-segmented-thumb-text);
+  box-shadow:
+    0 0 0 0.5px var(--mac-segmented-thumb-border),
+    0 1px 3px rgba(0, 0, 0, 0.18);
 }
 
-/* Tinted Status Pills (High contrast in both Dark & Light) */
+/* Tinted status pills */
 .mac-pill-cyan {
-  background: rgba(6, 182, 212, 0.14);
-  border: 1px solid rgba(6, 182, 212, 0.34);
+  background: rgba(90, 200, 250, 0.14);
+  border: 1px solid rgba(90, 200, 250, 0.26);
   color: var(--mac-accent-cyan);
 }
 
 .mac-pill-teal {
-  background: rgba(20, 184, 166, 0.14);
-  border: 1px solid rgba(20, 184, 166, 0.34);
+  background: rgba(48, 176, 199, 0.14);
+  border: 1px solid rgba(48, 176, 199, 0.26);
   color: var(--mac-accent-teal);
 }
 
 .mac-pill-emerald {
-  background: rgba(16, 185, 129, 0.14);
-  border: 1px solid rgba(16, 185, 129, 0.34);
+  background: rgba(52, 199, 89, 0.14);
+  border: 1px solid rgba(52, 199, 89, 0.26);
   color: var(--mac-accent-emerald);
 }
 
 .mac-pill-indigo {
-  background: rgba(99, 102, 241, 0.15);
-  border: 1px solid rgba(99, 102, 241, 0.35);
+  background: rgba(94, 92, 230, 0.15);
+  border: 1px solid rgba(94, 92, 230, 0.28);
   color: var(--mac-accent-indigo);
 }
 
 .mac-pill-amber {
-  background: rgba(245, 158, 11, 0.15);
-  border: 1px solid rgba(245, 158, 11, 0.36);
+  background: rgba(255, 159, 10, 0.15);
+  border: 1px solid rgba(255, 159, 10, 0.28);
   color: var(--mac-accent-amber);
 }
 
 .mac-pill-violet {
-  background: rgba(139, 92, 246, 0.15);
-  border: 1px solid rgba(139, 92, 246, 0.36);
+  background: rgba(175, 82, 222, 0.15);
+  border: 1px solid rgba(175, 82, 222, 0.28);
   color: var(--mac-accent-violet);
 }
 
-/* 3D Glossy Apple Squircle App Icon Bevel */
+/* Apple squircle app icon bevel */
 .macos-squircle {
   border-radius: 23%;
   box-shadow:
-    inset 0 1.5px 1.5px 0 rgba(255, 255, 255, 0.45),
-    inset 0 -2px 3px 0 rgba(0, 0, 0, 0.28),
-    0 10px 22px -6px rgba(15, 23, 42, 0.48);
+    inset 0 1px 1px 0 rgba(255, 255, 255, 0.4),
+    inset 0 -1.5px 2px 0 rgba(0, 0, 0, 0.18),
+    0 4px 10px -3px rgba(0, 0, 0, 0.4);
 }
 
 [data-theme="light"] .macos-squircle {
   box-shadow:
-    inset 0 1.5px 1.5px 0 rgba(255, 255, 255, 0.65),
-    inset 0 -2px 3px 0 rgba(15, 23, 42, 0.18),
-    0 8px 20px -6px rgba(15, 23, 42, 0.24);
+    inset 0 1px 1px 0 rgba(255, 255, 255, 0.6),
+    inset 0 -1.5px 2px 0 rgba(0, 0, 0, 0.12),
+    0 4px 10px -3px rgba(0, 0, 0, 0.22);
 }
 
-/* Desktop Finder Icon Label */
+/* Desktop Finder icon label: no plate, text-only like real macOS */
 .macos-icon-label {
-  color: #ffffff;
-  background: rgba(15, 23, 42, 0.42);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
-  backdrop-filter: blur(8px);
+  color: var(--mac-icon-label-text);
+  background: transparent;
+  text-shadow: var(--mac-icon-label-shadow);
 }
 
-[data-theme="light"] .macos-icon-label {
-  color: #0f172a;
-  background: rgba(255, 255, 255, 0.78);
-  text-shadow: none;
-  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.10);
-}
-
-/* Modal Scrim */
+/* Modal scrim */
 .mac-modal-backdrop {
-  background: rgba(2, 6, 23, 0.62);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
 }
 
 [data-theme="light"] .mac-modal-backdrop {
-  background: rgba(15, 23, 42, 0.30);
+  background: rgba(0, 0, 0, 0.18);
 }
 
-/* Smooth Fisheye Dock & Window Animations */
+/* Dock magnification & window animations */
 .dock-item-transition {
-  transition: transform 190ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
   transform-origin: bottom center;
 }
 
 @keyframes macDockBounce {
-  0%, 100% {
-    transform: translateY(0) scale(1);
+  0%,
+  100% {
+    transform: translateY(0);
   }
   30% {
-    transform: translateY(-20px) scale(1.07);
+    transform: translateY(-18px);
   }
   55% {
-    transform: translateY(-2px) scale(0.98);
+    transform: translateY(0);
   }
   75% {
-    transform: translateY(-10px) scale(1.03);
+    transform: translateY(-8px);
   }
 }
 
 .animate-dock-bounce {
-  animation: macDockBounce 620ms cubic-bezier(0.28, 0.84, 0.42, 1);
+  animation: macDockBounce 640ms cubic-bezier(0.28, 0.84, 0.42, 1);
 }
 
 @keyframes windowPopIn {
   0% {
     opacity: 0;
-    transform: scale(0.94) translateY(14px);
+    transform: scale(0.965);
   }
   100% {
     opacity: 1;
-    transform: scale(1) translateY(0);
+    transform: scale(1);
   }
 }
 
 .animate-window-open {
-  animation: windowPopIn 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: windowPopIn 200ms cubic-bezier(0.2, 0.9, 0.3, 1);
 }
 
-/* Adaptive Thin macOS Scrollbar */
+/* Thin overlay scrollbar */
+.macos-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(128, 128, 128, 0.4) transparent;
+}
+
 .macos-scroll::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
 }
 
 .macos-scroll::-webkit-scrollbar-track {
@@ -663,15 +729,18 @@
 }
 
 .macos-scroll::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.32);
+  background: rgba(128, 128, 128, 0.35);
   border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
 }
 
 .macos-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.52);
+  background: rgba(128, 128, 128, 0.55);
+  background-clip: content-box;
 }
 
-/* Mobile Safe-Area & Sticky Navigation Helpers (< 768px) */
+/* Mobile safe-area & sticky navigation helpers (< 768px) */
 .mobile-safe-bottom {
   padding-bottom: calc(0.6rem + env(safe-area-inset-bottom, 0px));
 }
