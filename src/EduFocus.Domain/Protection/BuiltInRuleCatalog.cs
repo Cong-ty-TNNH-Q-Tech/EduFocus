@@ -19,7 +19,7 @@ public sealed record BuiltInRuleDefinition(
 /// </summary>
 public sealed class BuiltInRuleCatalog
 {
-    public const int CurrentVersion = 2;
+    public const int CurrentVersion = 3;
 
     public static BuiltInRuleCatalog Default { get; } = new(CurrentVersion, CreateDefaultRules());
 
@@ -53,10 +53,10 @@ public sealed class BuiltInRuleCatalog
     private static BuiltInRuleDefinition[] CreateDefaultRules()
     {
         BuiltInRuleDefinition Block(string value, BlockRuleCategory category) =>
-            new(RuleType.Domain, value, category, BlockRuleEffect.Block);
+            new(RuleType.Domain, value, category, BlockRuleEffect.Block, MatchType: RuleMatchType.Suffix);
 
         BuiltInRuleDefinition Allow(string value) =>
-            new(RuleType.Domain, value, BlockRuleCategory.Study, BlockRuleEffect.Allow);
+            new(RuleType.Domain, value, BlockRuleCategory.Study, BlockRuleEffect.Allow, MatchType: RuleMatchType.Suffix);
 
         return
         [
@@ -69,6 +69,7 @@ public sealed class BuiltInRuleCatalog
             Block("poe.com", BlockRuleCategory.Chatbot),
             Block("character.ai", BlockRuleCategory.Chatbot),
             Block("deepseek.com", BlockRuleCategory.Chatbot),
+            Block("chat.deepseek.com", BlockRuleCategory.Chatbot),
             Block("grok.com", BlockRuleCategory.Chatbot),
             Block("meta.ai", BlockRuleCategory.Chatbot),
             Block("you.com", BlockRuleCategory.Chatbot),

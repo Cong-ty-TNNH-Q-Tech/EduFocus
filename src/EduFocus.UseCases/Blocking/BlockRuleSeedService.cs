@@ -62,10 +62,33 @@ public sealed class BlockRuleSeedService : IBlockRuleSeedUseCase
 
             if (!byIdentity.TryGetValue(Identity(candidate), out var stored))
             {
+                var legacyBuiltIn = FindUpgradableBuiltIn(byIdentity.Values, candidate);
+                if (legacyBuiltIn is not null)
+                {
+                    byIdentity.Remove(Identity(legacyBuiltIn));
+                    var upgradeAt = now < legacyBuiltIn.UpdatedAtUtc ? legacyBuiltIn.UpdatedAtUtc : now;
+                    legacyBuiltIn.UpgradeBuiltInDefinition(definition.MatchType, definition.Category, upgradeAt);
+                    await _rules.UpdateAsync(legacyBuiltIn, cancellationToken);
+                    byIdentity[Identity(legacyBuiltIn)] = legacyBuiltIn;
+                    updated++;
+                    continue;
+                }
+
                 await _rules.AddAsync(candidate, cancellationToken);
                 byIdentity[Identity(candidate)] = candidate;
                 added++;
                 continue;
+            }
+
+            // If a parent custom rule already occupies the upgraded target identity (e.g. Suffix)
+            // while an obsolete built-in rule with a legacy MatchType (e.g. Exact) still exists,
+            // retire the redundant built-in duplicate while keeping the parent's custom rule intact.
+            var obsoleteBuiltIn = FindUpgradableBuiltIn(byIdentity.Values, candidate, excludeId: stored.Id);
+            if (obsoleteBuiltIn is not null)
+            {
+                byIdentity.Remove(Identity(obsoleteBuiltIn));
+                await _rules.DeleteAsync(obsoleteBuiltIn.Id, cancellationToken);
+                updated++;
             }
 
             if (!stored.IsBuiltIn || stored.Category == definition.Category)
@@ -83,6 +106,18 @@ public sealed class BlockRuleSeedService : IBlockRuleSeedUseCase
 
         return result;
     }
+
+    private static BlockRule? FindUpgradableBuiltIn(
+        IEnumerable<BlockRule> rules,
+        BlockRule candidate,
+        EduFocus.Domain.ValueObjects.BlockRuleId? excludeId = null) =>
+        rules.FirstOrDefault(rule =>
+            rule.IsBuiltIn
+            && (excludeId is null || rule.Id != excludeId.Value)
+            && rule.RuleType == candidate.RuleType
+            && rule.Effect == candidate.Effect
+            && rule.MatchType != candidate.MatchType
+            && string.Equals(rule.NormalizedValue, candidate.NormalizedValue, StringComparison.Ordinal));
 
     private async Task WriteAuditAsync(
         BlockRuleSeedResult result,

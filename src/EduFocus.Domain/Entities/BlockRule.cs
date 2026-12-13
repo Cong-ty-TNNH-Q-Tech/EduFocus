@@ -52,7 +52,7 @@ public sealed class BlockRule
 
     public RuleType RuleType { get; }
 
-    public RuleMatchType MatchType { get; }
+    public RuleMatchType MatchType { get; private set; }
 
     public string Value { get; }
 
@@ -66,7 +66,7 @@ public sealed class BlockRule
 
     public bool IsBuiltIn { get; }
 
-    public EnforcementStatus EnforcementStatus { get; }
+    public EnforcementStatus EnforcementStatus { get; private set; }
 
     public DateTime? ExpiresAtUtc { get; private set; }
 
@@ -217,6 +217,23 @@ public sealed class BlockRule
     {
         Guard.Defined(category, nameof(category));
         Category = category;
+        Touch(nowUtc);
+    }
+
+    public void UpgradeBuiltInDefinition(
+        RuleMatchType matchType,
+        BlockRuleCategory category,
+        DateTime nowUtc)
+    {
+        if (!IsBuiltIn)
+            throw new InvalidOperationException("Only built-in rules can have their catalog match definition upgraded.");
+
+        Guard.Defined(matchType, nameof(matchType));
+        Guard.Defined(category, nameof(category));
+
+        MatchType = matchType;
+        Category = category;
+        EnforcementStatus = ResolveEnforcement(RuleType, matchType);
         Touch(nowUtc);
     }
 
