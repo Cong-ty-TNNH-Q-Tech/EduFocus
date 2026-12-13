@@ -1,7 +1,7 @@
 (function () {
   var STORAGE_KEY = 'edufocus-landing-theme';
-  var LIGHT_COLOR = '#F5F7FB';
-  var DARK_COLOR = '#050814';
+  var LIGHT_COLOR = '#F5F5F7';
+  var DARK_COLOR = '#0B0B0F';
   var theme = null;
 
   try {

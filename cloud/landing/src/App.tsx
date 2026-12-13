@@ -130,7 +130,7 @@ function resolveContextZone(x: number, y: number): ContextZone {
 export function App({ initialLocale = 'vi', initialAppId, initialRouteSlug }: AppProps) {
   const [locale, setLocale] = useState<Locale>(initialLocale);
   const [routeSlug, setRouteSlug] = useState<LandingRouteSlug | null>(initialRouteSlug ?? null);
-  const { theme, setTheme, toggleTheme } = useLandingTheme();
+  const { theme, preference: themePreference, setTheme, toggleTheme } = useLandingTheme();
 
   // Clean MacBook Desktop on boot (unless deep-linked via /privacy, /dpia, /security, /architecture, etc.)
   const [openAppIds, setOpenAppIds] = useState<readonly MacAppId[]>(
@@ -686,6 +686,7 @@ export function App({ initialLocale = 'vi', initialAppId, initialRouteSlug }: Ap
         viLocaleHref={buildLocalizedRoutePath('vi', routeSlug)}
         enLocaleHref={buildLocalizedRoutePath('en', routeSlug)}
         theme={theme}
+        themePreference={themePreference}
         menuBar={content.menuBar}
         apps={content.apps}
         focusedSurface={focusedSurface}

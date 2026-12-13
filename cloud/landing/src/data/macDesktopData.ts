@@ -97,6 +97,7 @@ export interface MacLocaleData {
     readonly themeLightLabel: string;
     readonly themeDarkLabel: string;
     readonly themeSectionLabel: string;
+    readonly themeAutoLabel: string;
   };
   readonly widgets: {
     readonly hintBanner: string;
@@ -234,6 +235,7 @@ export const MAC_DESKTOP_CONTENT: Record<Locale, MacLocaleData> = {
       themeLightLabel: 'Sáng',
       themeDarkLabel: 'Tối',
       themeSectionLabel: 'Giao diện Sáng / Tối',
+      themeAutoLabel: 'Tự động',
     },
     widgets: {
       hintBanner: 'Nhấn vào các biểu tượng ứng dụng trên thanh Dock hoặc màn hình để khám phá dự án & nhóm tác giả',
@@ -880,6 +882,7 @@ export const MAC_DESKTOP_CONTENT: Record<Locale, MacLocaleData> = {
       themeLightLabel: 'Light',
       themeDarkLabel: 'Dark',
       themeSectionLabel: 'Appearance Mode',
+      themeAutoLabel: 'Auto',
     },
     widgets: {
       hintBanner: 'Click any application icon on the Dock or Desktop to inspect the project and its two student creators',

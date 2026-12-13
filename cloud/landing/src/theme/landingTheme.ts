@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 
 export type LandingTheme = 'light' | 'dark';
+export type LandingThemePreference = LandingTheme | 'system';
 
 export const LANDING_THEME_STORAGE_KEY = 'edufocus-landing-theme';
-export const LANDING_THEME_LIGHT_COLOR = '#F5F7FB';
-export const LANDING_THEME_DARK_COLOR = '#050814';
+export const LANDING_THEME_LIGHT_COLOR = '#F5F5F7';
+export const LANDING_THEME_DARK_COLOR = '#0B0B0F';
 
 let memoryOverride: LandingTheme | null = null;
+let memoryCleared = false;
 const listeners = new Set<() => void>();
 
 function notifyListeners(): void {
@@ -24,11 +26,11 @@ export function readStoredThemePreference(): LandingTheme | null {
     if (raw === 'light' || raw === 'dark') {
       return raw;
     }
+    return memoryCleared ? null : memoryOverride;
   } catch {
     // Storage blocked or unavailable; fall back to in-memory override if set.
     return memoryOverride;
   }
-  return memoryOverride;
 }
 
 export function readSystemThemePreference(): LandingTheme {
@@ -43,18 +45,45 @@ export function readSystemThemePreference(): LandingTheme {
 }
 
 export function resolveEffectiveTheme(): LandingTheme {
-  const stored = readStoredThemePreference();
-  if (stored) {
-    return stored;
+  return readStoredThemePreference() ?? readSystemThemePreference();
+}
+
+export function readThemePreference(): LandingThemePreference {
+  return readStoredThemePreference() ?? 'system';
+}
+
+/**
+ * Temporarily disables CSS transitions while the appearance flips so every surface
+ * (menu bar, widgets, windows, dock) switches in the same frame instead of fading
+ * at different speeds and looking half-applied.
+ */
+function suppressTransitionsDuringSwitch(): void {
+  if (typeof document === 'undefined' || typeof window === 'undefined') {
+    return;
   }
-  return readSystemThemePreference();
+  const root = document.documentElement;
+  root.dataset.themeSwitching = 'true';
+  const release = () => {
+    delete root.dataset.themeSwitching;
+  };
+  if (typeof window.requestAnimationFrame === 'function') {
+    window.requestAnimationFrame(() => window.requestAnimationFrame(release));
+  } else {
+    window.setTimeout(release, 50);
+  }
 }
 
 export function applyThemeToDocument(theme: LandingTheme): void {
   if (typeof document === 'undefined') {
     return;
   }
-  document.documentElement.dataset.theme = theme;
+  const root = document.documentElement;
+  if (root.dataset.theme !== theme) {
+    if (root.dataset.theme) {
+      suppressTransitionsDuringSwitch();
+    }
+    root.dataset.theme = theme;
+  }
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) {
     meta.setAttribute(
@@ -64,8 +93,24 @@ export function applyThemeToDocument(theme: LandingTheme): void {
   }
 }
 
-export function setLandingThemePreference(next: LandingTheme): void {
+export function setLandingThemePreference(next: LandingThemePreference): void {
+  if (next === 'system') {
+    memoryOverride = null;
+    memoryCleared = true;
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.removeItem(LANDING_THEME_STORAGE_KEY);
+      } catch {
+        // Storage blocked: in-memory state already cleared
+      }
+    }
+    applyThemeToDocument(readSystemThemePreference());
+    notifyListeners();
+    return;
+  }
+
   memoryOverride = next;
+  memoryCleared = false;
   if (typeof window !== 'undefined') {
     try {
       window.localStorage.setItem(LANDING_THEME_STORAGE_KEY, next);
@@ -79,8 +124,10 @@ export function setLandingThemePreference(next: LandingTheme): void {
 
 export function resetLandingThemeForTests(): void {
   memoryOverride = null;
+  memoryCleared = false;
   if (typeof document !== 'undefined') {
     delete document.documentElement.dataset.theme;
+    delete document.documentElement.dataset.themeSwitching;
   }
   notifyListeners();
 }
@@ -92,28 +139,32 @@ function subscribeTheme(listener: () => void): () => void {
   };
 }
 
-function getClientThemeSnapshot(): LandingTheme {
-  return resolveEffectiveTheme();
+function getClientThemeSnapshot(): string {
+  return `${resolveEffectiveTheme()}|${readThemePreference()}`;
 }
 
-function getServerThemeSnapshot(): LandingTheme {
-  return 'dark';
+function getServerThemeSnapshot(): string {
+  return 'dark|system';
 }
 
 export function useLandingTheme(): {
   readonly theme: LandingTheme;
-  readonly setTheme: (next: LandingTheme) => void;
+  readonly preference: LandingThemePreference;
+  readonly setTheme: (next: LandingThemePreference) => void;
   readonly toggleTheme: () => void;
 } {
-  const theme = useSyncExternalStore(
+  const snapshot = useSyncExternalStore(
     subscribeTheme,
     getClientThemeSnapshot,
     getServerThemeSnapshot,
   );
+  const [themePart, preferencePart] = snapshot.split('|');
+  const theme: LandingTheme = themePart === 'light' ? 'light' : 'dark';
+  const preference: LandingThemePreference =
+    preferencePart === 'light' || preferencePart === 'dark' ? preferencePart : 'system';
 
   useEffect(() => {
-    const effective = resolveEffectiveTheme();
-    applyThemeToDocument(effective);
+    applyThemeToDocument(resolveEffectiveTheme());
 
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
       return;
@@ -130,18 +181,13 @@ export function useLandingTheme(): {
       if (readStoredThemePreference() !== null) {
         return;
       }
-      const sys = readSystemThemePreference();
-      applyThemeToDocument(sys);
+      applyThemeToDocument(readSystemThemePreference());
       notifyListeners();
     };
 
     const handleStorage = (event: StorageEvent) => {
-      if (event.key === LANDING_THEME_STORAGE_KEY) {
-        const next =
-          event.newValue === 'light' || event.newValue === 'dark'
-            ? event.newValue
-            : readSystemThemePreference();
-        applyThemeToDocument(next);
+      if (event.key === LANDING_THEME_STORAGE_KEY || event.key === null) {
+        applyThemeToDocument(resolveEffectiveTheme());
         notifyListeners();
       }
     };
@@ -159,14 +205,13 @@ export function useLandingTheme(): {
     };
   }, [theme]);
 
-  const setTheme = useCallback((next: LandingTheme) => {
+  const setTheme = useCallback((next: LandingThemePreference) => {
     setLandingThemePreference(next);
   }, []);
 
   const toggleTheme = useCallback(() => {
-    const current = resolveEffectiveTheme();
-    setLandingThemePreference(current === 'dark' ? 'light' : 'dark');
+    setLandingThemePreference(resolveEffectiveTheme() === 'dark' ? 'light' : 'dark');
   }, []);
 
-  return { theme, setTheme, toggleTheme };
+  return { theme, preference, setTheme, toggleTheme };
 }

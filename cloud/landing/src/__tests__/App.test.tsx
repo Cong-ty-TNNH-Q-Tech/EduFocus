@@ -300,6 +300,17 @@ describe('EduFocus Authentic MacBook Pro / macOS Sequoia Desktop Experience', ()
       expect(metaThemeColor.getAttribute('content')).toBe(LANDING_THEME_LIGHT_COLOR);
       expect(enToggle).toHaveAttribute('aria-label', 'Switch to Dark mode');
       expect(enRemount.container.querySelectorAll('[style]').length).toBe(0);
+
+      // Auto mode clears the saved override and follows the OS appearance again
+      fireEvent.click(within(appearanceGroup).getByRole('button', { name: 'Dark' }));
+      expect(document.documentElement.dataset.theme).toBe('dark');
+      fireEvent.click(within(appearanceGroup).getByRole('button', { name: 'Auto' }));
+      expect(window.localStorage.getItem(LANDING_THEME_STORAGE_KEY)).toBeNull();
+      expect(document.documentElement.dataset.theme).toBe('light');
+      expect(within(appearanceGroup).getByRole('button', { name: 'Auto' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
       enRemount.unmount();
 
       // 4. Blocked localStorage fallback -> falls back cleanly to system dark without throwing
