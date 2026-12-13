@@ -182,6 +182,47 @@ public sealed class CloudSessionActivityReportProducerTests
         harness.Logger.Warnings.Should().HaveCount(2);
     }
 
+    [Fact]
+    public async Task Skips_zero_second_interrupted_sessions_normalizes_sub_30s_ended_timestamps_and_merges_truncated_128_char_domains()
+    {
+        var harness = new Harness();
+        var t0 = Now.AddMinutes(-5).UtcDateTime;
+
+        // 1. 0-second interrupted session (service stopped before first heartbeat with 0 activity) -> skipped
+        var emptyInterrupted = StudySession.Start(t0, DateOnly.FromDateTime(t0), SessionTrigger.Manual, monitoringEnabled: false);
+        emptyInterrupted.Interrupt();
+        harness.Sessions.Sessions.Add(emptyInterrupted);
+        harness.Samples.ActivitySummary = new SessionActivitySummary([], [], false, false, TotalSeconds: 0);
+
+        (await harness.Producer.TryPublishAsync(emptyInterrupted.Id)).Should().BeFalse();
+        harness.Sink.Enqueued.Should().BeEmpty();
+
+        // 2. Sub-30s interrupted session (EndedAtUtc == StartedAtUtc) WITH 14s activity & two >128-char domains sharing a 128-char prefix
+        var activeInterrupted = StudySession.Start(t0, DateOnly.FromDateTime(t0), SessionTrigger.Manual, monitoringEnabled: true);
+        activeInterrupted.Interrupt();
+        harness.Sessions.Sessions.Add(activeInterrupted);
+
+        var shared128Prefix = new string('a', 116) + ".example.com"; // exact 128 chars
+        var longDomainA = shared128Prefix + ".vn";
+        var longDomainB = shared128Prefix.ToUpperInvariant() + ".org";
+        harness.Samples.ActivitySummary = new SessionActivitySummary(
+            [new SessionActivityItem("Code.exe", 14)],
+            [new SessionActivityItem(longDomainA, 8), new SessionActivityItem(longDomainB, 6)],
+            AppsTruncated: false,
+            WebsitesTruncated: false,
+            TotalSeconds: 14);
+
+        (await harness.Producer.TryPublishAsync(activeInterrupted.Id)).Should().BeTrue();
+        var payload = harness.Sink.Enqueued.Should().ContainSingle().Subject.Payload;
+        var started = payload.GetProperty("startedAtUtc").GetDateTime();
+        var ended = payload.GetProperty("endedAtUtc").GetDateTime();
+        ended.Should().Be(started.AddSeconds(14));
+
+        var websites = payload.GetProperty("websites");
+        websites.GetArrayLength().Should().Be(1);
+        websites[0].GetProperty("seconds").GetInt32().Should().Be(14);
+    }
+
     private static StudySession CompletedSession(DateTimeOffset endedAtUtc)
     {
         var session = StudySession.Start(

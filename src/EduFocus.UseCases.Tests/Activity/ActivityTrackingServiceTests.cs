@@ -586,6 +586,30 @@ public sealed class ActivityTrackingServiceTests
         harness.Session.MonitoringEligibleSeconds.Should().BeGreaterThan(15);
     }
 
+    [Fact]
+    public async Task StopAsync_flushes_trailing_sub_interval_study_and_monitoring_eligible_seconds()
+    {
+        await using var harness = new ActivityHarness();
+        harness.SettingsRow.UpdateMonitoring(true, false, Now);
+        await harness.StartAsync();
+
+        harness.Foreground = harness.Snapshot("chrome", "Docs");
+        await harness.WriteSampleAsync();
+        harness.Session.StudySeconds.Should().Be(17);
+        harness.Session.MonitoringEligibleSeconds.Should().Be(17);
+
+        // Advance 12s (< 15s SampleInterval) and stop the session: trailing 12s must be flushed!
+        harness.Clock.Advance(TimeSpan.FromSeconds(12));
+        harness.Monotonic.Ticks += TimeSpan.FromSeconds(12);
+
+        await harness.Service.StopAsync();
+
+        harness.Session.StudySeconds.Should().Be(29);
+        harness.Session.MonitoringEligibleSeconds.Should().Be(29);
+        harness.Samples.Samples.Should().HaveCount(2);
+        harness.Samples.Samples[1].DurationSeconds.Should().Be(12);
+    }
+
     private sealed class ActivityHarness : IAsyncDisposable
     {
         public ActivityHarness()

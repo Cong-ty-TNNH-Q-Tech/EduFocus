@@ -148,6 +148,47 @@ public sealed class CloudDailySummaryProducerTests
             new DateOnly(2026, 11, 19));
     }
 
+    [Fact]
+    public async Task Normalizes_monitored_vs_eligible_seconds_clamps_cross_midnight_totals_and_resolves_Windows_IANA_timezone()
+    {
+        var vnWindowsZone = TimeZoneInfo.FindSystemTimeZoneById("SE Asia Standard Time");
+        var time = new ManualTimeProvider(Now, vnWindowsZone);
+        var sessions = new FakeStudySessionRepository
+        {
+            DailySummary = new DailyStudySummary
+            {
+                LocalDate = new DateOnly(2026, 11, 18),
+                SessionCount = 1,
+                ActiveSeconds = 95_000,
+                StudySeconds = 90_000,
+                IdleSeconds = 5_000,
+                OnlineClassSeconds = 1_200,
+                // Camera 1s loop reached 610s while 15s activity flush was at 600s (#216)
+                MonitoringEligibleSeconds = 600,
+                FocusedSeconds = 520,
+                DistractedSeconds = 60,
+                AbsentSeconds = 20,
+                DrowsySeconds = 10,
+                YawnCount = 2,
+                GazeDistractedSeconds = 40,
+                BlockedAttemptCount = 1,
+            },
+        };
+        var sink = new RecordingCloudEventSink();
+        var producer = new CloudDailySummaryProducer(sessions, sink, new RecordingLogger(), time);
+
+        (await producer.TryPublishAsync()).Should().BeTrue();
+
+        var payload = sink.Enqueued.Should().ContainSingle().Subject.Payload;
+        payload.GetProperty("timeZoneId").GetString().Should().Be("Asia/Bangkok");
+        payload.GetProperty("activeSeconds").GetInt32().Should().Be(86_400);
+        payload.GetProperty("studySeconds").GetInt32().Should().Be(86_400);
+        payload.GetProperty("monitoredSeconds").GetInt32().Should().Be(610);
+        payload.GetProperty("monitoringEligibleSeconds").GetInt32().Should().Be(610);
+        payload.GetProperty("focusedSeconds").GetInt32().Should().Be(520);
+        payload.GetProperty("coveragePercent").GetDouble().Should().Be(100.0);
+    }
+
     private static DailyStudySummary Summary(DateOnly localDate) => new()
     {
         LocalDate = localDate,

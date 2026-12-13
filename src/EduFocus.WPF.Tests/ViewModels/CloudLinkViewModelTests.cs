@@ -388,7 +388,8 @@ public sealed class CloudLinkViewModelTests
 
         await sut.RefreshAsync();
 
-        sut.PendingEventsText.Should().Contain("4");
+        sut.PendingEventsText.Should().Contain("3 sự kiện chờ gửi");
+        sut.PendingEventsText.Should().Contain("1 lỗi bị từ chối");
         sut.PendingEventsText.Should().Contain("không kiểm tra được");
     }
 
