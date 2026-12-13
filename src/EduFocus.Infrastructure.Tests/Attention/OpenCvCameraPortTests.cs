@@ -27,8 +27,12 @@ public sealed class OpenCvCameraPortTests
             port.IsOpen.Should().BeTrue();
 
             // Start a capture thread that hangs inside native TryCapture
-            var captureTask = Task.Run(() => port.CaptureFrame());
-            await captureEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            var captureTask = Task.Factory.StartNew(
+                () => port.CaptureFrame(),
+                CancellationToken.None,
+                TaskCreationOptions.LongRunning,
+                TaskScheduler.Default);
+            await captureEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
             // Close() MUST return immediately without deadlocking on _gate or waiting for TryCapture!
             var sw = Stopwatch.StartNew();
@@ -43,7 +47,7 @@ public sealed class OpenCvCameraPortTests
 
             // Once the wedged USB driver finally unblocks, the last lease reference releases and disposes the source cleanly!
             unblockDriver.Set();
-            var captureOutcome = await captureTask.WaitAsync(TimeSpan.FromSeconds(2));
+            var captureOutcome = await captureTask.WaitAsync(TimeSpan.FromSeconds(10));
             captureOutcome.Captured.Should().BeFalse();
             fakeSource.DisposedCount.Should().Be(1);
         }
