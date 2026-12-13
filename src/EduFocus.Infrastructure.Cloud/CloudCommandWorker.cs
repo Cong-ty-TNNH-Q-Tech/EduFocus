@@ -207,7 +207,23 @@ public sealed class CloudCommandWorker : IDisposable
         if (_disposed || _stopped)
             return;
 
-        RefreshPollFilterIfChanged();
+        CancellationTokenSource? toCancel;
+        lock (_lifecycleLock)
+        {
+            toCancel = _inFlightPollCts;
+        }
+
+        if (toCancel is not null)
+        {
+            try
+            {
+                toCancel.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }
+
         WakeSignalBestEffort();
     }
 

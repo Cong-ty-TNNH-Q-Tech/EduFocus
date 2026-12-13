@@ -88,12 +88,18 @@ public static class ServiceHealthProbe
         if (scmState != ServiceRunning)
             return (ExitNotRunning, Describe(scmState));
 
-        if (serviceInfo is null || serviceInfo.Health == ServiceHealthState.Healthy)
+        if (serviceInfo is null)
+            return (ExitDegraded, "running (control pipe unreachable)");
+
+        if (serviceInfo.Health == ServiceHealthState.Healthy)
             return (ExitHealthy, "running");
 
-        var label = serviceInfo.Health == ServiceHealthState.ProtectionFailed
-            ? "running (protection failed)"
-            : "running (degraded)";
+        var label = serviceInfo.Health switch
+        {
+            ServiceHealthState.ProtectionFailed => "running (protection failed)",
+            ServiceHealthState.Starting => "running (starting)",
+            _ => "running (degraded)",
+        };
         return (ExitDegraded, label);
     }
 

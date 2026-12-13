@@ -286,7 +286,8 @@ public sealed class ServiceControlServer : IAsyncDisposable
         {
             try
             {
-                if (!_verifier.IsAllowed(pipe, out var reason))
+                var access = _verifier.Verify(pipe, out var reason);
+                if (access == PipeClientAccess.Denied)
                 {
                     _logger.Warning(
                         LogCategories.Security,
@@ -341,6 +342,21 @@ public sealed class ServiceControlServer : IAsyncDisposable
                         ServiceControlResponse.Failure(
                             ServiceControlErrorCode.InternalError,
                             "Yêu cầu điều khiển không hợp lệ."),
+                        requestTimeout.Token).ConfigureAwait(false);
+                    return;
+                }
+
+                if (access == PipeClientAccess.ReadOnlyHealth
+                    && request.Command is not (ServiceControlCommand.Ping or ServiceControlCommand.Status))
+                {
+                    _logger.Warning(
+                        LogCategories.Security,
+                        $"Rejected mutating service control command '{request.Command}' from read-only diagnostic client.");
+                    await TryWriteAsync(
+                        pipe,
+                        ServiceControlResponse.Failure(
+                            ServiceControlErrorCode.Unauthorized,
+                            "Tiến trình kiểm tra sức khỏe chỉ được phép truy vấn trạng thái dịch vụ."),
                         requestTimeout.Token).ConfigureAwait(false);
                     return;
                 }

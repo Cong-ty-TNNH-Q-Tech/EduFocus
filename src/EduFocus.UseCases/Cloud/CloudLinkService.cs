@@ -108,6 +108,7 @@ public sealed class CloudLinkService : ICloudLinkUseCase
                     "Liên kết cloud đã bị thu hồi hoặc xóa trên máy chủ. Hãy ghép nối lại nếu vẫn muốn nhận thông báo.",
                     now);
                 await _links.UpdateAsync(link, cancellationToken).ConfigureAwait(false);
+                _onLinkChanged?.Invoke();
                 await WriteAuditAsync(
                         AuditActor.System,
                         AuditEventType.CloudLinkRevoked,
@@ -180,6 +181,7 @@ public sealed class CloudLinkService : ICloudLinkUseCase
         var now = UtcNow(link);
         link.RevokeConsent(now);
         await _links.UpdateAsync(link, cancellationToken).ConfigureAwait(false);
+        _onLinkChanged?.Invoke();
 
         await WriteAuditAsync(
                 AuditActor.Parent,
@@ -540,6 +542,7 @@ public sealed class CloudLinkService : ICloudLinkUseCase
 
         link.Unlink(now);
         await _links.UpdateAsync(link, cancellationToken).ConfigureAwait(false);
+        _onLinkChanged?.Invoke();
 
         await WriteAuditAsync(
                 AuditActor.Parent,
@@ -660,6 +663,7 @@ public sealed class CloudLinkService : ICloudLinkUseCase
                     await ClearCloudOutboxAsync(cancellationToken).ConfigureAwait(false);
                     link.Unlink(now);
                     await _links.UpdateAsync(link, cancellationToken).ConfigureAwait(false);
+                    _onLinkChanged?.Invoke();
                     return RemoteSnapshot.Empty;
 
                 default:
@@ -679,6 +683,7 @@ public sealed class CloudLinkService : ICloudLinkUseCase
             await ClearCloudOutboxAsync(cancellationToken).ConfigureAwait(false);
             link.Unlink(now);
             await _links.UpdateAsync(link, cancellationToken).ConfigureAwait(false);
+            _onLinkChanged?.Invoke();
             await WriteAuditAsync(
                     AuditActor.System,
                     AuditEventType.CloudLinkRevoked,

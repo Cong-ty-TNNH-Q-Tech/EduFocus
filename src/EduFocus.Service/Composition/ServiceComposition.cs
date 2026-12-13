@@ -183,7 +183,10 @@ public static class ServiceComposition
         services.AddSingleton<IPipeClientVerifier>(provider =>
         {
             var options = provider.GetRequiredService<ServiceControlServerOptions>();
-            return new ExpectedProcessPipeClientVerifier(options.ExpectedClientImagePath!);
+            var diagnosticImagePath = Path.Combine(
+                AppContext.BaseDirectory,
+                ServiceIdentity.ServiceExecutableName);
+            return new ExpectedProcessPipeClientVerifier(options.ExpectedClientImagePath!, diagnosticImagePath);
         });
         services.AddSingleton<IServiceControlHandler>(provider => new ServiceCommandHandler(
             provider.GetRequiredService<IProtectionUseCase>(),
