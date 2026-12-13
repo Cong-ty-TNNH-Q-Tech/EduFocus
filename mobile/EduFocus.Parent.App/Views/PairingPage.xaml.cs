@@ -260,6 +260,7 @@ public partial class PairingPage : ContentPage, IQueryAttributable
         _completingPairing = true;
         try
         {
+            WssPushService.Stop();
             ServiceHelper.GetService<SessionExpiryService>().Reset();
             ServiceHelper.GetService<PushNotificationDedupe>().Clear();
             ServiceHelper.GetService<LiveSnapshotViewModel>().ResetAllState();

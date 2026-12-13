@@ -38,37 +38,67 @@ public sealed class PushStreamClient(
         while (!cancellationToken.IsCancellationRequested)
         {
             using var socket = new ClientWebSocket();
-            var streamGeneration = appState.LinkGeneration;
+            var snapshot = appState.GetLinkSnapshot();
+            var streamGeneration = snapshot.LinkGeneration;
             try
             {
-                if (!appState.IsLinked
-                    || string.IsNullOrWhiteSpace(appState.CloudBaseUrl))
+                if (snapshot.IsTransitioning)
+                {
+                    await Task.Delay(InitialRetryDelay, cancellationToken);
+                    continue;
+                }
+
+                if (!snapshot.IsLinked
+                    || string.IsNullOrWhiteSpace(snapshot.CloudBaseUrl))
                 {
                     if (!await restorer.RestoreAsync(cancellationToken))
                         return;
+
+                    snapshot = appState.GetLinkSnapshot();
                 }
 
-                if (!appState.IsLinked
-                    || string.IsNullOrWhiteSpace(appState.CloudBaseUrl))
+                if (snapshot.IsTransitioning
+                    || !snapshot.IsLinked
+                    || string.IsNullOrWhiteSpace(snapshot.CloudBaseUrl))
                 {
                     await Task.Delay(MissingStateDelay, cancellationToken);
                     continue;
                 }
 
-                streamGeneration = appState.LinkGeneration;
+                streamGeneration = snapshot.LinkGeneration;
+                var targetBaseUrl = snapshot.CloudBaseUrl;
                 var token = await tokenStore.GetTokenAsync(cancellationToken);
                 if (string.IsNullOrWhiteSpace(token))
                 {
+                    if (appState.IsLinkTransitioning)
+                    {
+                        await Task.Delay(InitialRetryDelay, cancellationToken);
+                        continue;
+                    }
+
                     if (!await restorer.RestoreAsync(cancellationToken))
                         return;
 
-                    streamGeneration = appState.LinkGeneration;
+                    snapshot = appState.GetLinkSnapshot();
+                    streamGeneration = snapshot.LinkGeneration;
+                    targetBaseUrl = snapshot.CloudBaseUrl;
                     token = await tokenStore.GetTokenAsync(cancellationToken);
-                    if (string.IsNullOrWhiteSpace(token))
+                    if (string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(targetBaseUrl))
                     {
                         await Task.Delay(MissingStateDelay, cancellationToken);
                         continue;
                     }
+                }
+
+                // Re-verify atomic link snapshot after reading SecureStorage so a concurrent
+                // re-pairing to another server can never leak the new token to the old URL (#217).
+                var postTokenSnapshot = appState.GetLinkSnapshot();
+                if (postTokenSnapshot.IsTransitioning
+                    || !postTokenSnapshot.IsLinked
+                    || postTokenSnapshot.LinkGeneration != streamGeneration
+                    || !string.Equals(postTokenSnapshot.CloudBaseUrl, targetBaseUrl, StringComparison.Ordinal))
+                {
+                    continue;
                 }
 
                 socket.Options.SetRequestHeader("Authorization", $"Bearer {token}");
@@ -78,7 +108,7 @@ public sealed class PushStreamClient(
                 using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 connectCts.CancelAfter(ConnectTimeout);
                 await socket.ConnectAsync(
-                    BuildStreamUri(appState.CloudBaseUrl),
+                    BuildStreamUri(targetBaseUrl),
                     connectCts.Token);
 
                 var connectedAt = DateTimeOffset.UtcNow;

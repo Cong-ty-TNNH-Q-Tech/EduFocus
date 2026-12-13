@@ -24,11 +24,7 @@ public sealed class SessionExpiryService(
     public async Task ClearLocalAsync(CancellationToken cancellationToken = default)
     {
         await tokenStore.ClearAsync(cancellationToken);
-        appState.IsLinked = false;
-        appState.FamilyId = null;
-        appState.DeviceId = null;
-        appState.TimeZone = null;
-        appState.DesktopName = null;
+        appState.CommitUnlinked();
         settings.ClearLink();
         cache.Clear();
     }
@@ -53,14 +49,21 @@ public sealed class SessionExpiryService(
     /// <see cref="AppState.LinkGeneration"/> so a newly claimed pairing can never
     /// be wiped by an earlier session-expiry task (#169).
     /// </summary>
-    public async Task<long> PrepareForLinkTransitionAsync(CancellationToken cancellationToken = default)
+    public Task<long> PrepareForLinkTransitionAsync(CancellationToken cancellationToken = default) =>
+        PrepareForLinkTransitionAsync(markTransitioning: false, cancellationToken);
+
+    public async Task<long> PrepareForLinkTransitionAsync(
+        bool markTransitioning,
+        CancellationToken cancellationToken = default)
     {
         CancelInFlightClear();
         await _mutex.WaitAsync(cancellationToken);
         try
         {
             _expiredGeneration = null;
-            return appState.AdvanceLinkGeneration();
+            return markTransitioning
+                ? appState.BeginLinkTransition()
+                : appState.AdvanceLinkGeneration();
         }
         finally
         {
@@ -85,13 +88,14 @@ public sealed class SessionExpiryService(
         CancellationTokenSource? clearCts = null;
         try
         {
-            if (appState.LinkGeneration != targetGeneration)
+            var snapshot = appState.GetLinkSnapshot();
+            if (snapshot.IsTransitioning || snapshot.LinkGeneration != targetGeneration)
                 return;
 
             if (_expiredGeneration == targetGeneration)
                 return;
 
-            if (!appState.IsLinked && expectedGeneration is not null)
+            if (!snapshot.IsLinked && expectedGeneration is not null)
                 return;
 
             clearCts = new CancellationTokenSource();

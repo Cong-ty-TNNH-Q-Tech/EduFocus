@@ -177,15 +177,16 @@ public sealed class PairingService(
                 PairingFailure.Network);
         }
 
-        // Synchronize with SessionExpiryService before writing the new token so
-        // an in-flight or late 401 from an earlier link can never wipe this claim (#169).
+        // Synchronize with SessionExpiryService and mark the link as transitioning
+        // BEFORE writing the new token so concurrent HTTP/WSS background workers
+        // never send the new token to the previous server URL or self-wipe on 401 (#169, #217).
         if (sessionExpiry is not null)
         {
-            await sessionExpiry.PrepareForLinkTransitionAsync(cancellationToken);
+            await sessionExpiry.PrepareForLinkTransitionAsync(markTransitioning: true, cancellationToken);
         }
         else
         {
-            appState.AdvanceLinkGeneration();
+            appState.BeginLinkTransition();
         }
 
         // The server has committed the claim; store the new token before the
@@ -196,10 +197,12 @@ public sealed class PairingService(
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
+            appState.EndLinkTransition();
             throw;
         }
         catch (Exception)
         {
+            appState.EndLinkTransition();
             throw new PairingException(
                 "Đã ghép nối nhưng chưa lưu được mã truy cập trên máy này. Hãy nhờ máy tính tạo mã mới.",
                 PairingFailure.Configuration);
@@ -208,13 +211,6 @@ public sealed class PairingService(
         // Cached reports belong to the previous family; drop them before the
         // new link becomes visible to the screens.
         cache.Clear();
-
-        appState.CloudBaseUrl = normalizedUrl;
-        appState.IsLinked = true;
-        appState.FamilyId = response.FamilyId;
-        appState.DeviceId = response.DeviceId;
-        appState.TimeZone = response.TimeZoneId;
-        appState.DesktopName = response.DesktopName;
 
         settings.CloudBaseUrl = normalizedUrl;
         settings.FamilyId = response.FamilyId;
@@ -227,6 +223,13 @@ public sealed class PairingService(
         settings.PushWebSocketEnabled = false;
         settings.QuietHoursOnboardingDone = false;
         settings.NotificationsLastSeenUtc = null;
+
+        appState.CommitLinkTransition(
+            normalizedUrl,
+            response.FamilyId,
+            response.DeviceId,
+            response.TimeZoneId,
+            response.DesktopName);
 
         // Retire the replaced device only now that the new link is active.
         // Uses the old token explicitly so the new link is never touched; if
@@ -269,11 +272,11 @@ public sealed class PairingService(
             // cached family data regardless of network reachability.
             if (sessionExpiry is not null)
             {
-                await sessionExpiry.PrepareForLinkTransitionAsync(cancellationToken);
+                await sessionExpiry.PrepareForLinkTransitionAsync(markTransitioning: true, cancellationToken);
             }
             else
             {
-                appState.AdvanceLinkGeneration();
+                appState.BeginLinkTransition();
             }
 
             await ClearLocalLinkAsync(cancellationToken);
@@ -455,14 +458,16 @@ public sealed class PairingService(
 
     private async Task ClearLocalLinkAsync(CancellationToken cancellationToken)
     {
-        await tokenStore.ClearAsync(cancellationToken);
-        appState.IsLinked = false;
-        appState.FamilyId = null;
-        appState.DeviceId = null;
-        appState.TimeZone = null;
-        appState.DesktopName = null;
-        settings.ClearLink();
-        cache.Clear();
+        try
+        {
+            await tokenStore.ClearAsync(cancellationToken);
+        }
+        finally
+        {
+            appState.CommitUnlinked();
+            settings.ClearLink();
+            cache.Clear();
+        }
     }
 
     private async Task<string?> TryReadTokenAsync(CancellationToken cancellationToken)

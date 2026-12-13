@@ -20,6 +20,10 @@ public sealed class LinkStateRestorer(
 {
     public async Task<bool> RestoreAsync(CancellationToken cancellationToken = default)
     {
+        var initialSnapshot = appState.GetLinkSnapshot();
+        if (initialSnapshot.IsTransitioning)
+            return initialSnapshot.IsLinked;
+
         settings.RemoveLegacyPushToken();
         await SyncPendingRevokeFlagAsync(cancellationToken);
 
@@ -34,29 +38,37 @@ public sealed class LinkStateRestorer(
         }
         catch (Exception)
         {
+            var afterFailure = appState.GetLinkSnapshot();
+            if (afterFailure.IsTransitioning || afterFailure.LinkGeneration != initialSnapshot.LinkGeneration)
+                return afterFailure.IsLinked;
+
             await ResetAsync(cancellationToken);
             return false;
         }
 
+        var currentSnapshot = appState.GetLinkSnapshot();
+        if (currentSnapshot.IsTransitioning || currentSnapshot.LinkGeneration != initialSnapshot.LinkGeneration)
+            return currentSnapshot.IsLinked;
+
         var cloudBaseUrl = settings.CloudBaseUrl;
         var familyId = settings.FamilyId;
         var deviceId = settings.DeviceId;
-
-        appState.CloudBaseUrl = cloudBaseUrl;
 
         if (!string.IsNullOrWhiteSpace(token)
             && !string.IsNullOrWhiteSpace(cloudBaseUrl)
             && familyId is not null
             && deviceId is not null)
         {
-            appState.IsLinked = true;
-            appState.FamilyId = familyId;
-            appState.DeviceId = deviceId;
-            appState.TimeZone = settings.TimeZoneId;
-            appState.DesktopName = settings.DesktopName;
+            appState.CommitLinkTransition(
+                cloudBaseUrl,
+                familyId.Value,
+                deviceId.Value,
+                settings.TimeZoneId,
+                settings.DesktopName);
             return true;
         }
 
+        appState.CloudBaseUrl = cloudBaseUrl;
         await ResetAsync(cancellationToken);
         return false;
     }
@@ -78,12 +90,7 @@ public sealed class LinkStateRestorer(
 
         settings.ClearLink();
         cache.Clear();
-        appState.CloudBaseUrl = settings.CloudBaseUrl;
-        appState.IsLinked = false;
-        appState.FamilyId = null;
-        appState.DeviceId = null;
-        appState.TimeZone = null;
-        appState.DesktopName = null;
+        appState.CommitUnlinked(settings.CloudBaseUrl, updateCloudBaseUrl: true);
     }
 
     private async Task SyncPendingRevokeFlagAsync(CancellationToken cancellationToken)

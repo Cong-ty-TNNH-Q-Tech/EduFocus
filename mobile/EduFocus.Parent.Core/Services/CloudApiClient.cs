@@ -286,24 +286,22 @@ public sealed class CloudApiClient(
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutCts.CancelAfter(effectiveTimeout);
         var effectiveToken = timeoutCts.Token;
-        var observedGeneration = authenticated
-            ? (long?)appState.LinkGeneration
-            : null;
 
         try
         {
-            using var request = await CreateRequestAsync(
+            var prepared = await CreateRequestAsync(
                 HttpMethod.Get,
                 relativePath,
                 body: null,
                 authenticated,
                 effectiveToken);
+            using var request = prepared.Request;
             using var response = await client
                 .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, effectiveToken);
 
             if (!response.IsSuccessStatusCode)
             {
-                throw await CreateExceptionAsync(response, effectiveToken, observedGeneration);
+                throw await CreateExceptionAsync(response, effectiveToken, prepared.ObservedGeneration);
             }
 
             if (response.Content.Headers.ContentLength is { } contentLen
@@ -364,13 +362,10 @@ public sealed class CloudApiClient(
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutCts.CancelAfter(effectiveTimeout);
         var effectiveToken = timeoutCts.Token;
-        var observedGeneration = authenticated && bearerToken is null
-            ? (long?)appState.LinkGeneration
-            : null;
 
         try
         {
-            using var request = await CreateRequestAsync(
+            var prepared = await CreateRequestAsync(
                 method,
                 relativePath,
                 body,
@@ -378,12 +373,13 @@ public sealed class CloudApiClient(
                 effectiveToken,
                 cloudBaseUrl,
                 bearerToken);
+            using var request = prepared.Request;
             using var response = await client
                 .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, effectiveToken);
 
             if (!response.IsSuccessStatusCode)
             {
-                throw await CreateExceptionAsync(response, effectiveToken, observedGeneration);
+                throw await CreateExceptionAsync(response, effectiveToken, prepared.ObservedGeneration);
             }
 
             if (response.StatusCode == HttpStatusCode.NoContent || response.Content.Headers.ContentLength == 0)
@@ -441,13 +437,10 @@ public sealed class CloudApiClient(
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeoutCts.CancelAfter(effectiveTimeout);
         var effectiveToken = timeoutCts.Token;
-        var observedGeneration = authenticated && bearerToken is null
-            ? (long?)appState.LinkGeneration
-            : null;
 
         try
         {
-            using var request = await CreateRequestAsync(
+            var prepared = await CreateRequestAsync(
                 method,
                 relativePath,
                 body,
@@ -455,12 +448,13 @@ public sealed class CloudApiClient(
                 effectiveToken,
                 cloudBaseUrl,
                 bearerToken);
+            using var request = prepared.Request;
             using var response = await client
                 .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, effectiveToken);
 
             if (!response.IsSuccessStatusCode)
             {
-                throw await CreateExceptionAsync(response, effectiveToken, observedGeneration);
+                throw await CreateExceptionAsync(response, effectiveToken, prepared.ObservedGeneration);
             }
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && timeoutCts.IsCancellationRequested)
@@ -471,7 +465,7 @@ public sealed class CloudApiClient(
         }
     }
 
-    private async Task<HttpRequestMessage> CreateRequestAsync(
+    private async Task<PreparedRequest> CreateRequestAsync(
         HttpMethod method,
         string relativePath,
         object? body,
@@ -481,40 +475,85 @@ public sealed class CloudApiClient(
         string? bearerToken = null)
     {
         var baseUri = cloudBaseUrl;
+        string? snapshotBaseUrl = null;
+        long? observedGeneration = null;
+
         if (baseUri is null)
         {
-            if (string.IsNullOrWhiteSpace(appState.CloudBaseUrl)
-                || !Uri.TryCreate(appState.CloudBaseUrl, UriKind.Absolute, out var appBaseUri))
+            var snapshot = appState.GetLinkSnapshot();
+            if (authenticated && snapshot.IsTransitioning)
+            {
+                throw new CloudApiException(
+                    0,
+                    "link_transitioning",
+                    "Đang chuyển đổi liên kết máy chủ. Vui lòng thử lại.");
+            }
+
+            if (string.IsNullOrWhiteSpace(snapshot.CloudBaseUrl)
+                || !Uri.TryCreate(snapshot.CloudBaseUrl, UriKind.Absolute, out var appBaseUri))
             {
                 throw new CloudApiException(0, "cloud_not_linked", "Máy chưa được ghép nối với cloud.");
             }
 
             baseUri = appBaseUri;
+            snapshotBaseUrl = snapshot.CloudBaseUrl;
+            if (authenticated && bearerToken is null)
+            {
+                observedGeneration = snapshot.LinkGeneration;
+            }
+        }
+        else if (authenticated && bearerToken is null)
+        {
+            observedGeneration = appState.LinkGeneration;
         }
 
         var request = new HttpRequestMessage(method, ResolveEndpointUri(baseUri, relativePath));
-        if (body is not null)
+        try
         {
-            request.Content = JsonContent.Create(body, options: ApiJson.Options);
-        }
-
-        if (authenticated)
-        {
-            var token = bearerToken ?? await tokenStore.GetTokenAsync(cancellationToken);
-            if (string.IsNullOrWhiteSpace(token))
+            if (body is not null)
             {
-                throw new CloudApiException(
-                    0,
-                    "missing_token",
-                    "Chưa có mã truy cập cloud. Hãy ghép nối lại.",
-                    linkGeneration: appState.LinkGeneration);
+                request.Content = JsonContent.Create(body, options: ApiJson.Options);
             }
 
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        }
+            if (authenticated)
+            {
+                var token = bearerToken ?? await tokenStore.GetTokenAsync(cancellationToken);
+                if (cloudBaseUrl is null && bearerToken is null)
+                {
+                    var postTokenSnapshot = appState.GetLinkSnapshot();
+                    if (postTokenSnapshot.IsTransitioning
+                        || postTokenSnapshot.LinkGeneration != observedGeneration
+                        || !string.Equals(postTokenSnapshot.CloudBaseUrl, snapshotBaseUrl, StringComparison.Ordinal))
+                    {
+                        throw new CloudApiException(
+                            0,
+                            "link_transitioning",
+                            "Đang chuyển đổi liên kết máy chủ. Vui lòng thử lại.");
+                    }
+                }
 
-        return request;
+                if (string.IsNullOrWhiteSpace(token))
+                {
+                    throw new CloudApiException(
+                        0,
+                        "missing_token",
+                        "Chưa có mã truy cập cloud. Hãy ghép nối lại.",
+                        linkGeneration: observedGeneration);
+                }
+
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            }
+
+            return new PreparedRequest(request, observedGeneration);
+        }
+        catch
+        {
+            request.Dispose();
+            throw;
+        }
     }
+
+    private readonly record struct PreparedRequest(HttpRequestMessage Request, long? ObservedGeneration);
 
     public static Uri ResolveEndpointUri(Uri baseUri, string relativePath)
     {
