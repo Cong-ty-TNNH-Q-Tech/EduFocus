@@ -64,7 +64,14 @@ public sealed class CameraFrame : IDisposable
     public ReadOnlySpan<byte> Pixels =>
         _pixels ?? throw new ObjectDisposedException(nameof(CameraFrame));
 
-    public void Dispose() => _pixels = null;
+    public void Dispose()
+    {
+        var buffer = Interlocked.Exchange(ref _pixels, null);
+        if (buffer is not null)
+        {
+            System.Security.Cryptography.CryptographicOperations.ZeroMemory(buffer);
+        }
+    }
 }
 
 /// <summary>

@@ -15,6 +15,10 @@ public sealed class OpenCvCameraSnapshotEncoder : ICameraSnapshotEncoderPort
     public const int MaxWidth = 640;
     public const int MaxHeight = 480;
     public const int JpegQuality = 72;
+    public const int MaxWebcamJpegBytes = 95 * 1024;
+
+    private static readonly int[] QualityLadder = [72, 56, 42, 30, 20];
+    private static readonly double[] ScaleLadder = [1.0, 0.75, 0.55];
 
     public WebcamSnapshotJpegResult EncodeFrameToJpeg(CameraFrame frame)
     {
@@ -33,16 +37,28 @@ public sealed class OpenCvCameraSnapshotEncoder : ICameraSnapshotEncoderPort
         try
         {
             using var source = Mat.FromPixelData(frame.Height, frame.Width, MatType.CV_8UC3, buffer);
-            var (targetWidth, targetHeight) = ComputeTargetDimensions(frame.Width, frame.Height);
+            var (baseWidth, baseHeight) = ComputeTargetDimensions(frame.Width, frame.Height);
 
-            if (targetWidth != frame.Width || targetHeight != frame.Height)
+            foreach (var scaleFactor in ScaleLadder)
             {
-                using var resized = new Mat();
-                Cv2.Resize(source, resized, new Size(targetWidth, targetHeight), 0, 0, InterpolationFlags.Area);
-                return EncodeMat(resized, targetWidth, targetHeight);
+                var targetWidth = Math.Max(1, (int)Math.Round(baseWidth * scaleFactor));
+                var targetHeight = Math.Max(1, (int)Math.Round(baseHeight * scaleFactor));
+
+                if (targetWidth != frame.Width || targetHeight != frame.Height)
+                {
+                    using var resized = new Mat();
+                    Cv2.Resize(source, resized, new Size(targetWidth, targetHeight), 0, 0, InterpolationFlags.Area);
+                    if (TryEncodeWithinBudget(resized, MaxWebcamJpegBytes, out var resizedJpeg))
+                        return WebcamSnapshotJpegResult.Captured(resizedJpeg, targetWidth, targetHeight);
+                }
+                else
+                {
+                    if (TryEncodeWithinBudget(source, MaxWebcamJpegBytes, out var directJpeg))
+                        return WebcamSnapshotJpegResult.Captured(directJpeg, targetWidth, targetHeight);
+                }
             }
 
-            return EncodeMat(source, frame.Width, frame.Height);
+            return WebcamSnapshotJpegResult.Failed();
         }
         catch
         {
@@ -54,18 +70,28 @@ public sealed class OpenCvCameraSnapshotEncoder : ICameraSnapshotEncoderPort
         }
     }
 
-    private static WebcamSnapshotJpegResult EncodeMat(Mat mat, int width, int height)
+    private static bool TryEncodeWithinBudget(Mat mat, int maxBytes, out byte[] jpegBytes)
     {
-        Cv2.ImEncode(
-            ".jpg",
-            mat,
-            out var jpegBytes,
-            new ImageEncodingParam(ImwriteFlags.JpegQuality, JpegQuality));
+        foreach (var quality in QualityLadder)
+        {
+            Cv2.ImEncode(
+                ".jpg",
+                mat,
+                out var candidate,
+                new ImageEncodingParam(ImwriteFlags.JpegQuality, quality));
 
-        if (jpegBytes is null || jpegBytes.Length == 0)
-            return WebcamSnapshotJpegResult.Failed();
+            if (candidate is { Length: > 0 } && candidate.Length <= maxBytes)
+            {
+                jpegBytes = candidate;
+                return true;
+            }
 
-        return WebcamSnapshotJpegResult.Captured(jpegBytes, width, height);
+            if (candidate is { Length: > 0 })
+                CryptographicOperations.ZeroMemory(candidate);
+        }
+
+        jpegBytes = [];
+        return false;
     }
 
     internal static (int Width, int Height) ComputeTargetDimensions(int width, int height)

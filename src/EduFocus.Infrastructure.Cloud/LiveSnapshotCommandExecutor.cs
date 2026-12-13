@@ -308,27 +308,73 @@ public sealed class LiveSnapshotCommandExecutor : ILiveSnapshotCommandExecutor
             }
 
             var capturedAtOffset = new DateTimeOffset(DateTime.SpecifyKind(nowUtc, DateTimeKind.Utc));
-            var envelope = SnapshotEnvelopeCrypto.EncryptManifest(
-                command.Id,
-                capturedAtOffset,
-                MapCaptureMode(requestedMode),
-                screenStatus,
-                hasScreenImage ? screenJpeg.AsSpan() : ReadOnlySpan<byte>.Empty,
-                screenWidth,
-                screenHeight,
-                webcamStatus,
-                hasWebcamImage ? webcamJpeg.AsSpan() : ReadOnlySpan<byte>.Empty,
-                webcamWidth,
-                webcamHeight,
-                recipientPublicKey,
-                familyId,
-                desktopDeviceId,
-                command.RequestedByDeviceId,
-                command.ExpiresAtUtc.ToUnixTimeSeconds());
+            byte[] envelope;
+            try
+            {
+                envelope = SnapshotEnvelopeCrypto.EncryptManifest(
+                    command.Id,
+                    capturedAtOffset,
+                    MapCaptureMode(requestedMode),
+                    screenStatus,
+                    hasScreenImage ? screenJpeg.AsSpan() : ReadOnlySpan<byte>.Empty,
+                    screenWidth,
+                    screenHeight,
+                    webcamStatus,
+                    hasWebcamImage ? webcamJpeg.AsSpan() : ReadOnlySpan<byte>.Empty,
+                    webcamWidth,
+                    webcamHeight,
+                    recipientPublicKey,
+                    familyId,
+                    desktopDeviceId,
+                    command.RequestedByDeviceId,
+                    command.ExpiresAtUtc.ToUnixTimeSeconds());
 
-            await _sync
-                .UploadEncryptedSnapshotAsync(baseUrl, link.DesktopToken, command.Id, envelope, cancellationToken)
-                .ConfigureAwait(false);
+                await _sync
+                    .UploadEncryptedSnapshotAsync(baseUrl, link.DesktopToken, command.Id, envelope, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                // Screen and/or webcam hardware has ALREADY been activated (e.g. webcam LED blinked).
+                // Always notify the student and write a local AuditLog before returning/propagating (#233).
+                NotifyStudentBestEffort(new StudentSnapshotNotice(
+                    command.Id,
+                    nowUtc,
+                    requestedMode,
+                    hasScreenImage,
+                    hasWebcamImage,
+                    recipientDisplayName));
+
+                await WriteAuditAsync(
+                        AuditEventType.RemoteSnapshotRejected,
+                        "Activated local snapshot sensor(s) in RAM, zeroed buffers, and aborted because E2EE packaging or upload failed.",
+                        nowUtc,
+                        new
+                        {
+                            commandId = command.Id,
+                            requestedByDeviceId = command.RequestedByDeviceId,
+                            requestedByName = recipientDisplayName,
+                            mode = requestedMode.ToString(),
+                            screenCaptured = hasScreenImage,
+                            webcamCaptured = hasWebcamImage,
+                            reason = SnapshotCommandResultCodes.CaptureFailed,
+                            errorType = ex.GetType().Name,
+                        },
+                        CancellationToken.None)
+                    .ConfigureAwait(false);
+
+                if (ex is OperationCanceledException && cancellationToken.IsCancellationRequested)
+                    throw;
+
+                _logger.Warning(
+                    LogCategories.Cloud,
+                    $"E2EE live snapshot packaging or upload failed after capture ({ex.GetType().Name}).");
+
+                return new CloudRemoteCommandResult(
+                    CloudRemoteCommandOutcome.Failed,
+                    SnapshotCommandResultCodes.CaptureFailed,
+                    "Không thể mã hóa hoặc tải ảnh xem nhanh lên máy chủ.");
+            }
 
             await WriteAuditAsync(
                     AuditEventType.RemoteSnapshotCaptured,

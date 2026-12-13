@@ -22,6 +22,10 @@ public sealed class WindowsScreenSnapshotCapturer : IScreenSnapshotPort
     public const int MaxWidth = 1280;
     public const int MaxHeight = 720;
     public const long JpegQuality = 70L;
+    public const int MaxScreenJpegBytes = 240 * 1024;
+
+    private static readonly long[] QualityLadder = [70L, 55L, 42L, 30L, 22L];
+    private static readonly double[] ScaleLadder = [1.0, 0.78, 0.60];
 
     private static readonly ImageCodecInfo? JpegCodec = Array.Find(
         ImageCodecInfo.GetImageEncoders(),
@@ -57,24 +61,7 @@ public sealed class WindowsScreenSnapshotCapturer : IScreenSnapshotPort
 
             cancellationToken.ThrowIfCancellationRequested();
 
-            var (targetWidth, targetHeight) = ComputeTargetDimensions(bounds.Width, bounds.Height);
-            if (targetWidth != bounds.Width || targetHeight != bounds.Height)
-            {
-                using var scaledBitmap = new Bitmap(targetWidth, targetHeight, PixelFormat.Format24bppRgb);
-                using (var scaledGraphics = Graphics.FromImage(scaledBitmap))
-                {
-                    scaledGraphics.CompositingMode = CompositingMode.SourceCopy;
-                    scaledGraphics.CompositingQuality = CompositingQuality.HighSpeed;
-                    scaledGraphics.InterpolationMode = InterpolationMode.Bilinear;
-                    scaledGraphics.SmoothingMode = SmoothingMode.HighSpeed;
-                    scaledGraphics.PixelOffsetMode = PixelOffsetMode.HighSpeed;
-                    scaledGraphics.DrawImage(fullBitmap, 0, 0, targetWidth, targetHeight);
-                }
-
-                return EncodeJpeg(scaledBitmap, targetWidth, targetHeight);
-            }
-
-            return EncodeJpeg(fullBitmap, bounds.Width, bounds.Height);
+            return EncodeAdaptiveJpeg(fullBitmap, MaxWidth, MaxHeight, MaxScreenJpegBytes);
         }
         catch (OperationCanceledException)
         {
@@ -91,7 +78,76 @@ public sealed class WindowsScreenSnapshotCapturer : IScreenSnapshotPort
         }
     }
 
-    private static ScreenSnapshotCaptureResult EncodeJpeg(Bitmap bitmap, int width, int height)
+    public static ScreenSnapshotCaptureResult EncodeAdaptiveJpeg(
+        Bitmap sourceBitmap,
+        int maxWidth = MaxWidth,
+        int maxHeight = MaxHeight,
+        int maxBytes = MaxScreenJpegBytes)
+    {
+        ArgumentNullException.ThrowIfNull(sourceBitmap);
+        if (sourceBitmap.Width <= 0 || sourceBitmap.Height <= 0 || maxBytes <= 0)
+            return ScreenSnapshotCaptureResult.Failed();
+
+        var (baseWidth, baseHeight) = ComputeTargetDimensions(sourceBitmap.Width, sourceBitmap.Height, maxWidth, maxHeight);
+
+        foreach (var scaleFactor in ScaleLadder)
+        {
+            var targetWidth = Math.Max(1, (int)Math.Round(baseWidth * scaleFactor));
+            var targetHeight = Math.Max(1, (int)Math.Round(baseHeight * scaleFactor));
+
+            if (targetWidth != sourceBitmap.Width || targetHeight != sourceBitmap.Height)
+            {
+                using var scaledBitmap = new Bitmap(targetWidth, targetHeight, PixelFormat.Format24bppRgb);
+                using (var scaledGraphics = Graphics.FromImage(scaledBitmap))
+                {
+                    scaledGraphics.CompositingMode = CompositingMode.SourceCopy;
+                    scaledGraphics.CompositingQuality = CompositingQuality.HighSpeed;
+                    scaledGraphics.InterpolationMode = InterpolationMode.Bilinear;
+                    scaledGraphics.SmoothingMode = SmoothingMode.HighSpeed;
+                    scaledGraphics.PixelOffsetMode = PixelOffsetMode.HighSpeed;
+                    scaledGraphics.DrawImage(sourceBitmap, 0, 0, targetWidth, targetHeight);
+                }
+
+                if (TryEncodeWithinBudget(scaledBitmap, maxBytes, out var scaledJpeg))
+                {
+                    return ScreenSnapshotCaptureResult.Captured(scaledJpeg, targetWidth, targetHeight);
+                }
+            }
+            else
+            {
+                if (TryEncodeWithinBudget(sourceBitmap, maxBytes, out var directJpeg))
+                {
+                    return ScreenSnapshotCaptureResult.Captured(directJpeg, targetWidth, targetHeight);
+                }
+            }
+        }
+
+        return ScreenSnapshotCaptureResult.Failed();
+    }
+
+    private static bool TryEncodeWithinBudget(Bitmap bitmap, int maxBytes, out byte[] jpegBytes)
+    {
+        foreach (var quality in QualityLadder)
+        {
+            var candidate = EncodeSingleJpeg(bitmap, quality);
+            if (candidate.Length > 0 && candidate.Length <= maxBytes)
+            {
+                jpegBytes = candidate;
+                return true;
+            }
+
+            if (candidate.Length > 0)
+                CryptographicOperations.ZeroMemory(candidate);
+
+            if (JpegCodec is null)
+                break;
+        }
+
+        jpegBytes = [];
+        return false;
+    }
+
+    private static byte[] EncodeSingleJpeg(Bitmap bitmap, long quality)
     {
         using var stream = new MemoryStream(capacity: 96 * 1024);
         try
@@ -99,7 +155,7 @@ public sealed class WindowsScreenSnapshotCapturer : IScreenSnapshotPort
             if (JpegCodec is not null)
             {
                 using var encoderParams = new EncoderParameters(1);
-                using var qualityParam = new EncoderParameter(Encoder.Quality, JpegQuality);
+                using var qualityParam = new EncoderParameter(Encoder.Quality, quality);
                 encoderParams.Param[0] = qualityParam;
                 bitmap.Save(stream, JpegCodec, encoderParams);
             }
@@ -108,10 +164,7 @@ public sealed class WindowsScreenSnapshotCapturer : IScreenSnapshotPort
                 bitmap.Save(stream, ImageFormat.Jpeg);
             }
 
-            var jpegBytes = ExtractAndZeroStreamBytes(stream);
-            return jpegBytes.Length > 0
-                ? ScreenSnapshotCaptureResult.Captured(jpegBytes, width, height)
-                : ScreenSnapshotCaptureResult.Failed();
+            return ExtractAndZeroStreamBytes(stream);
         }
         finally
         {
@@ -146,12 +199,16 @@ public sealed class WindowsScreenSnapshotCapturer : IScreenSnapshotPort
         return new Rectangle(0, 0, MaxWidth, MaxHeight);
     }
 
-    public static (int Width, int Height) ComputeTargetDimensions(int width, int height)
+    public static (int Width, int Height) ComputeTargetDimensions(
+        int width,
+        int height,
+        int maxWidth = MaxWidth,
+        int maxHeight = MaxHeight)
     {
-        if (width <= MaxWidth && height <= MaxHeight)
+        if (width <= maxWidth && height <= maxHeight)
             return (width, height);
 
-        var scale = Math.Min((double)MaxWidth / width, (double)MaxHeight / height);
+        var scale = Math.Min((double)maxWidth / width, (double)maxHeight / height);
         var targetWidth = Math.Max(1, (int)Math.Round(width * scale));
         var targetHeight = Math.Max(1, (int)Math.Round(height * scale));
         return (targetWidth, targetHeight);
