@@ -604,7 +604,7 @@ public sealed partial class RemoteControlViewModel(
         try
         {
             var current = await data.CreateCommandAsync(new CreateCommandRequest(kind, targetDeviceId));
-            if (!appState.IsLinked || appState.FamilyId != familyId)
+            if (!IsCurrentTargetDesktop(familyId, targetDeviceId))
                 return;
 
             var attempt = 0;
@@ -617,7 +617,7 @@ public sealed partial class RemoteControlViewModel(
                     : "Đang gửi lệnh…";
 
                 await _delay(CommandPollInterval, CancellationToken.None);
-                if (!appState.IsLinked || appState.FamilyId != familyId)
+                if (!IsCurrentTargetDesktop(familyId, targetDeviceId))
                     return;
 
                 try
@@ -639,7 +639,7 @@ public sealed partial class RemoteControlViewModel(
                 }
             }
 
-            if (!appState.IsLinked || appState.FamilyId != familyId)
+            if (!IsCurrentTargetDesktop(familyId, targetDeviceId))
                 return;
 
             switch (current.Status)
@@ -750,7 +750,7 @@ public sealed partial class RemoteControlViewModel(
         try
         {
             var refreshed = await data.GetProtectionStateAsync(targetDeviceId);
-            if (!appState.IsLinked || appState.FamilyId != expectedFamilyId)
+            if (!IsCurrentTargetDesktop(expectedFamilyId, targetDeviceId))
                 return;
 
             if (refreshed is not null)
@@ -780,6 +780,9 @@ public sealed partial class RemoteControlViewModel(
         {
         }
 
+        if (!IsCurrentTargetDesktop(expectedFamilyId, targetDeviceId))
+            return;
+
         var fallback = new ProtectionStateDto(
             targetDeviceId,
             DesktopDisplayName,
@@ -794,6 +797,12 @@ public sealed partial class RemoteControlViewModel(
         cache.SaveProtectionState(fallback);
         ApplyProtectionState(fallback, zone, now, isFromCache: false);
     }
+
+    private bool IsCurrentTargetDesktop(Guid? expectedFamilyId, Guid targetDeviceId) =>
+        appState.IsLinked
+        && appState.FamilyId == expectedFamilyId
+        && TargetDesktopDeviceId == targetDeviceId
+        && (AvailableDesktops.Count == 0 || AvailableDesktops.Any(d => d.Id == targetDeviceId));
 
     private void ApplyProtectionState(
         ProtectionStateDto state,

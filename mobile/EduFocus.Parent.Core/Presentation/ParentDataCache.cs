@@ -39,78 +39,101 @@ public sealed class ParentDataCache(
     public const int MaxCachedDailyDays = 35;
 
     private static readonly TimeSpan DefaultProtectionMaxAge = TimeSpan.FromHours(24);
+    private readonly object _sync = new();
     private readonly TimeSpan _maxAge = maxAge ?? TimeSpan.FromDays(7);
     private readonly TimeSpan _protectionMaxAge = maxAge is { } custom && custom < DefaultProtectionMaxAge
         ? custom
         : DefaultProtectionMaxAge;
 
-    public void SaveDaily(IReadOnlyList<DailySummaryDto> days) =>
-        Save(DailyKey, new DailyCacheEntry(Now(), NormalizeDailyWindow(days)));
+    public void SaveDaily(IReadOnlyList<DailySummaryDto> days)
+    {
+        lock (_sync)
+        {
+            Save(DailyKey, new DailyCacheEntry(Now(), NormalizeDailyWindow(days)));
+        }
+    }
 
     public void MergeDaily(IReadOnlyList<DailySummaryDto> days)
     {
-        var merged = new Dictionary<DateOnly, DailySummaryDto>();
-        var existing = Read<DailyCacheEntry>(DailyKey);
-        if (existing is not null && IsFresh(existing.SavedAtUtc))
+        lock (_sync)
         {
-            foreach (var day in existing.Days)
-                merged[day.LocalDate] = day;
-        }
-
-        foreach (var day in days)
-        {
-            if (!merged.TryGetValue(day.LocalDate, out var current)
-                || day.GeneratedAtUtc >= current.GeneratedAtUtc)
+            var merged = new Dictionary<DateOnly, DailySummaryDto>();
+            var existing = Read<DailyCacheEntry>(DailyKey);
+            if (existing is not null && IsFresh(existing.SavedAtUtc))
             {
-                merged[day.LocalDate] = day;
+                foreach (var day in existing.Days)
+                    merged[day.LocalDate] = day;
             }
-        }
 
-        Save(DailyKey, new DailyCacheEntry(Now(), NormalizeDailyWindow(merged.Values)));
+            foreach (var day in days)
+            {
+                if (!merged.TryGetValue(day.LocalDate, out var current)
+                    || day.GeneratedAtUtc >= current.GeneratedAtUtc)
+                {
+                    merged[day.LocalDate] = day;
+                }
+            }
+
+            Save(DailyKey, new DailyCacheEntry(Now(), NormalizeDailyWindow(merged.Values)));
+        }
     }
 
     public bool TryGetDaily(out IReadOnlyList<DailySummaryDto> days, out DateTimeOffset savedAt)
     {
-        days = [];
-        savedAt = default;
-        var entry = Read<DailyCacheEntry>(DailyKey);
-        if (entry is null || !IsFresh(entry.SavedAtUtc))
-            return false;
+        lock (_sync)
+        {
+            days = [];
+            savedAt = default;
+            var entry = Read<DailyCacheEntry>(DailyKey);
+            if (entry is null || !IsFresh(entry.SavedAtUtc))
+                return false;
 
-        days = entry.Days;
-        savedAt = entry.SavedAtUtc;
-        return true;
+            days = entry.Days;
+            savedAt = entry.SavedAtUtc;
+            return true;
+        }
     }
 
-    public void SaveNotifications(NotificationListResponse page) =>
-        Save(NotificationsKey, new NotificationsCacheEntry(Now(), page.Items.ToList(), page.NextBefore));
+    public void SaveNotifications(NotificationListResponse page)
+    {
+        lock (_sync)
+        {
+            Save(NotificationsKey, new NotificationsCacheEntry(Now(), page.Items.ToList(), page.NextBefore));
+        }
+    }
 
     public bool TryGetNotifications(out NotificationListResponse page, out DateTimeOffset savedAt)
     {
-        page = new NotificationListResponse([], null);
-        savedAt = default;
-        var entry = Read<NotificationsCacheEntry>(NotificationsKey);
-        if (entry is null || !IsFresh(entry.SavedAtUtc))
-            return false;
+        lock (_sync)
+        {
+            page = new NotificationListResponse([], null);
+            savedAt = default;
+            var entry = Read<NotificationsCacheEntry>(NotificationsKey);
+            if (entry is null || !IsFresh(entry.SavedAtUtc))
+                return false;
 
-        page = new NotificationListResponse(entry.Items, entry.NextBefore);
-        savedAt = entry.SavedAtUtc;
-        return true;
+            page = new NotificationListResponse(entry.Items, entry.NextBefore);
+            savedAt = entry.SavedAtUtc;
+            return true;
+        }
     }
 
     public void SaveProtectionState(ProtectionStateDto state)
     {
         ArgumentNullException.ThrowIfNull(state);
-        var entry = new ProtectionCacheEntry(Now(), state);
-        Save(ProtectionKey, entry);
-        if (state.DeviceId != Guid.Empty)
+        lock (_sync)
         {
-            Save(DeviceProtectionKey(state.DeviceId), entry);
-            var indexedIds = Read<List<Guid>>(ProtectionDevicesIndexKey) ?? [];
-            if (!indexedIds.Contains(state.DeviceId))
+            var entry = new ProtectionCacheEntry(Now(), state);
+            Save(ProtectionKey, entry);
+            if (state.DeviceId != Guid.Empty)
             {
-                indexedIds.Add(state.DeviceId);
-                Save(ProtectionDevicesIndexKey, indexedIds);
+                Save(DeviceProtectionKey(state.DeviceId), entry);
+                var indexedIds = Read<List<Guid>>(ProtectionDevicesIndexKey) ?? [];
+                if (!indexedIds.Contains(state.DeviceId))
+                {
+                    indexedIds.Add(state.DeviceId);
+                    Save(ProtectionDevicesIndexKey, indexedIds);
+                }
             }
         }
     }
@@ -123,69 +146,78 @@ public sealed class ParentDataCache(
         out ProtectionStateDto? state,
         out DateTimeOffset savedAt)
     {
-        state = null;
-        savedAt = default;
-
-        if (deviceId is { } id && id != Guid.Empty)
+        lock (_sync)
         {
-            var deviceEntry = Read<ProtectionCacheEntry>(DeviceProtectionKey(id));
-            if (deviceEntry?.State is not null && Now() - deviceEntry.SavedAtUtc <= _protectionMaxAge)
+            state = null;
+            savedAt = default;
+
+            if (deviceId is { } id && id != Guid.Empty)
             {
-                state = deviceEntry.State;
-                savedAt = deviceEntry.SavedAtUtc;
-                return true;
+                var deviceEntry = Read<ProtectionCacheEntry>(DeviceProtectionKey(id));
+                if (deviceEntry?.State is not null && Now() - deviceEntry.SavedAtUtc <= _protectionMaxAge)
+                {
+                    state = deviceEntry.State;
+                    savedAt = deviceEntry.SavedAtUtc;
+                    return true;
+                }
+
+                var fallbackEntry = Read<ProtectionCacheEntry>(ProtectionKey);
+                if (fallbackEntry?.State is not null
+                    && fallbackEntry.State.DeviceId == id
+                    && Now() - fallbackEntry.SavedAtUtc <= _protectionMaxAge)
+                {
+                    state = fallbackEntry.State;
+                    savedAt = fallbackEntry.SavedAtUtc;
+                    return true;
+                }
+
+                return false;
             }
 
-            var fallbackEntry = Read<ProtectionCacheEntry>(ProtectionKey);
-            if (fallbackEntry?.State is not null
-                && fallbackEntry.State.DeviceId == id
-                && Now() - fallbackEntry.SavedAtUtc <= _protectionMaxAge)
-            {
-                state = fallbackEntry.State;
-                savedAt = fallbackEntry.SavedAtUtc;
-                return true;
-            }
+            var entry = Read<ProtectionCacheEntry>(ProtectionKey);
+            if (entry?.State is null || Now() - entry.SavedAtUtc > _protectionMaxAge)
+                return false;
 
-            return false;
+            state = entry.State;
+            savedAt = entry.SavedAtUtc;
+            return true;
         }
-
-        var entry = Read<ProtectionCacheEntry>(ProtectionKey);
-        if (entry?.State is null || Now() - entry.SavedAtUtc > _protectionMaxAge)
-            return false;
-
-        state = entry.State;
-        savedAt = entry.SavedAtUtc;
-        return true;
     }
 
     public void RemoveProtectionState(Guid? deviceId = null)
     {
-        if (deviceId is { } id && id != Guid.Empty)
+        lock (_sync)
         {
-            store.Remove(DeviceProtectionKey(id));
-            var defaultEntry = Read<ProtectionCacheEntry>(ProtectionKey);
-            if (defaultEntry?.State?.DeviceId == id)
+            if (deviceId is { } id && id != Guid.Empty)
             {
-                store.Remove(ProtectionKey);
+                store.Remove(DeviceProtectionKey(id));
+                var defaultEntry = Read<ProtectionCacheEntry>(ProtectionKey);
+                if (defaultEntry?.State?.DeviceId == id)
+                {
+                    store.Remove(ProtectionKey);
+                }
+
+                var indexedIds = Read<List<Guid>>(ProtectionDevicesIndexKey);
+                if (indexedIds is not null && indexedIds.Remove(id))
+                {
+                    Save(ProtectionDevicesIndexKey, indexedIds);
+                }
+
+                return;
             }
 
-            var indexedIds = Read<List<Guid>>(ProtectionDevicesIndexKey);
-            if (indexedIds is not null && indexedIds.Remove(id))
-            {
-                Save(ProtectionDevicesIndexKey, indexedIds);
-            }
-
-            return;
+            ClearAllProtectionStates();
         }
-
-        ClearAllProtectionStates();
     }
 
     public void Clear()
     {
-        store.Remove(DailyKey);
-        store.Remove(NotificationsKey);
-        ClearAllProtectionStates();
+        lock (_sync)
+        {
+            store.Remove(DailyKey);
+            store.Remove(NotificationsKey);
+            ClearAllProtectionStates();
+        }
     }
 
     private void ClearAllProtectionStates()

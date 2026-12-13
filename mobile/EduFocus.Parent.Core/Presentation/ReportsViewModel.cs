@@ -85,7 +85,11 @@ public sealed partial class ReportsViewModel(
         if ((IsLoading || IsRefreshing) && focusDate is null && IsDisplayedFamilyCurrent())
             return;
 
-        await LoadCoreAsync(refresh: false, focusDate, cancellationToken);
+        await LoadCoreAsync(
+            refresh: false,
+            focusDate,
+            explicitFocusDate: focusDate is not null,
+            cancellationToken);
     }
 
     [RelayCommand(AllowConcurrentExecutions = true)]
@@ -105,7 +109,11 @@ public sealed partial class ReportsViewModel(
         }
 
         SelectedRangeDays = normalized;
-        await LoadCoreAsync(refresh: false, _selectedDate, cancellationToken);
+        await LoadCoreAsync(
+            refresh: false,
+            focusDate: IsDisplayedFamilyCurrent() ? _selectedDate : null,
+            explicitFocusDate: false,
+            cancellationToken);
     }
 
     [RelayCommand]
@@ -113,14 +121,19 @@ public sealed partial class ReportsViewModel(
     {
         // RefreshView sets IsRefreshing before it invokes this command, so a
         // guard on IsRefreshing would swallow every pull-to-refresh and leave
-        // the spinner stuck. Only an in-flight full load blocks a refresh.
-        if (IsLoading)
+        // the spinner stuck. Only an in-flight full load FOR THE CURRENT FAMILY
+        // blocks a refresh (#236).
+        if (IsLoading && IsDisplayedFamilyCurrent())
         {
             IsRefreshing = false;
             return;
         }
 
-        await LoadCoreAsync(refresh: true, _selectedDate, CancellationToken.None);
+        await LoadCoreAsync(
+            refresh: true,
+            focusDate: IsDisplayedFamilyCurrent() ? _selectedDate : null,
+            explicitFocusDate: false,
+            CancellationToken.None);
     }
 
     [RelayCommand]
@@ -145,7 +158,11 @@ public sealed partial class ReportsViewModel(
         HasSelection = true;
     }
 
-    private async Task LoadCoreAsync(bool refresh, DateOnly? focusDate, CancellationToken cancellationToken)
+    private async Task LoadCoreAsync(
+        bool refresh,
+        DateOnly? focusDate,
+        bool explicitFocusDate,
+        CancellationToken cancellationToken)
     {
         var generation = ++_loadGeneration;
         if (focusDate is not null)
@@ -180,9 +197,10 @@ public sealed partial class ReportsViewModel(
             if (!appState.IsLinked)
             {
                 _displayedFamilyId = null;
+                _selectedDate = null;
                 IsShowingCachedData = false;
                 CachedBannerText = string.Empty;
-                ApplyDays([], from, today, focusDate);
+                ApplyDays([], from, today, focusDate: null);
                 ApplySessions([], from, today);
                 return;
             }
@@ -191,6 +209,12 @@ public sealed partial class ReportsViewModel(
             if (_displayedFamilyId != familyId)
             {
                 _displayedFamilyId = familyId;
+                if (!explicitFocusDate)
+                {
+                    _selectedDate = null;
+                    focusDate = null;
+                }
+
                 IsShowingCachedData = false;
                 CachedBannerText = string.Empty;
                 ApplyDays([], from, today, focusDate: null);

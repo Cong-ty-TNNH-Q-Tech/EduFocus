@@ -174,7 +174,8 @@
                             IsVisible="{Binding ShowServerOptionsToggle}"
                             IsEnabled="{Binding IsNotBusy}"
                             Style="{StaticResource GhostButton}"
-                            HorizontalOptions="Start"
+                            HorizontalOptions="Fill"
+                            LineBreakMode="WordWrap"
                             FontSize="12.5"
                             AutomationId="ToggleCloudServerOptionsButton"
                             SemanticProperties.Description="Hiển thị hoặc ẩn tùy chọn địa chỉ máy chủ Cloud Relay" />
