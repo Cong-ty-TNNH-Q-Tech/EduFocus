@@ -663,6 +663,44 @@ public sealed class StudySessionRepositoryTests
         finalSettings.EnableYawnDetection.Should().BeFalse();
     }
 
+    [Fact]
+    public async Task Targeted_InterruptSessionAsync_with_note_preserves_concurrent_counters_and_latest_heartbeat()
+    {
+        await using var db = new TempDatabase();
+        await db.CreateInitializer().InitializeAsync();
+
+        var sessionRepo = new SqliteStudySessionRepository(db.ContextFactory);
+        var session = StudySession.Start(Now, new DateOnly(2026, 10, 29), SessionTrigger.Manual, monitoringEnabled: true);
+        await sessionRepo.AddAsync(session);
+
+        // Service/shutdown reads active session snapshot BEFORE final counter flushes complete:
+        var staleSnapshot = (await sessionRepo.GetActiveAsync())!;
+        staleSnapshot.StudySeconds.Should().Be(0);
+
+        // Concurrent counter & heartbeat increments land in SQLite:
+        (await sessionRepo.RecordHeartbeatAsync(session.Id, Now.AddSeconds(20), activeSeconds: 20)).Should().BeTrue();
+        (await sessionRepo.AddActivitySecondsAsync(session.Id, ActivityCategory.Study, 18, 2, 10, 20, Now.AddSeconds(20))).Should().BeTrue();
+        (await sessionRepo.AddAttentionSecondsAsync(session.Id, AttentionState.Focused, 14, 0.90, Now.AddSeconds(21))).Should().BeTrue();
+        (await sessionRepo.AddAttentionSecondsAsync(session.Id, AttentionState.Drowsy, 6, 0.85, Now.AddSeconds(22))).Should().BeTrue();
+        (await sessionRepo.IncrementYawnCountAsync(session.Id, Now.AddSeconds(23), count: 2)).Should().BeTrue();
+        (await sessionRepo.AddGazeDistractedSecondsAsync(session.Id, seconds: 9, Now.AddSeconds(24))).Should().BeTrue();
+
+        // Interrupting with note via targeted ExecuteUpdateAsync preserves 100% of flushed counters and heartbeat:
+        (await sessionRepo.InterruptSessionAsync(staleSnapshot.Id, "ServiceStopped", Now.AddSeconds(25))).Should().BeTrue();
+
+        var interrupted = await ReadSessionAsync(db, session.Id.Value);
+        interrupted.Status.Should().Be(StudySessionStatus.Interrupted);
+        interrupted.Note.Should().Be("ServiceStopped");
+        interrupted.EndedAtUtc.Should().Be(Now.AddSeconds(20));
+        interrupted.ActiveSeconds.Should().Be(20);
+        interrupted.StudySeconds.Should().Be(18);
+        interrupted.FocusedSeconds.Should().Be(14);
+        interrupted.DrowsySeconds.Should().Be(6);
+        interrupted.YawnCount.Should().Be(2);
+        interrupted.GazeDistractedSeconds.Should().Be(9);
+        interrupted.UpdatedAtUtc.Should().Be(Now.AddSeconds(25));
+    }
+
     private static StudySession BuildSession(
         DateTime startedAtUtc,
         DateOnly localDate,

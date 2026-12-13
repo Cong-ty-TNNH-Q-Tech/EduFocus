@@ -128,4 +128,68 @@ public sealed class AppSettingsRepositoryTests
         events[0].PeakMar.Should().BeApproximately(0.74, 1e-5);
         events[0].GazeOffsetRatio.Should().BeApproximately(0.12, 1e-5);
     }
+
+    [Fact]
+    public async Task Targeted_AppSettings_updates_preserve_concurrent_protection_gaze_calibration_camera_and_schedule_state()
+    {
+        await using var db = new TempDatabase();
+        await db.CreateInitializer().InitializeAsync();
+
+        var repo = new SqliteAppSettingsRepository(db.ContextFactory);
+        var initial = AppSettings.CreateDefault(Now);
+        await repo.AddAsync(initial);
+
+        // UI reads stale snapshot before Service enables schedule protection:
+        var uiSnapshotBeforeServiceEnable = (await repo.GetAsync())!;
+        uiSnapshotBeforeServiceEnable.ProtectionEnabled.Should().BeFalse();
+
+        // Service turns protection ON (Schedule):
+        (await repo.SetProtectionEnabledAsync(Domain.Enums.ProtectionSource.Schedule, Now.AddSeconds(5))).Should().BeTrue();
+
+        // UI finishes 3.5s gaze calibration, selects camera, and saves privacy settings using targeted updates:
+        (await repo.UpdateGazeCalibrationAsync(0.18, -0.09, Now.AddSeconds(6))).Should().BeTrue();
+        (await repo.UpdateCameraDeviceAsync("  usb-hd-webcam  ", Now.AddSeconds(7))).Should().BeTrue();
+
+        var privacy = new EduFocus.Ports.DTOs.PrivacySettings(
+            MonitoringEnabled: true,
+            MonitorOnlyDuringClasses: true,
+            DistractionThresholdSeconds: 14,
+            AbsenceThresholdSeconds: 22,
+            SampleIntervalSeconds: 10,
+            CameraDeviceId: "usb-hd-webcam",
+            ActivityRetentionDays: 15,
+            EventRetentionDays: 60,
+            SessionRetentionDays: 180,
+            StartWithWindows: true,
+            UpdateCheckEnabled: true,
+            Theme: Domain.Enums.AppTheme.Light,
+            Language: Domain.Enums.AppLanguage.En,
+            EnableEyeGazeTracking: true,
+            EnableYawnDetection: true,
+            AllowNoteTakingDownGaze: true);
+        (await repo.UpdatePrivacySettingsAsync(privacy, Now.AddSeconds(8))).Should().BeTrue();
+
+        // Service clamps schedule override & enables schedule without clobbering UI calibration/privacy:
+        (await repo.SetScheduleEnabledAsync(true, Now.AddSeconds(9))).Should().BeTrue();
+        (await repo.SetScheduleOverrideUntilAsync(Now.AddMinutes(30), Now.AddSeconds(10))).Should().BeTrue();
+
+        var stored = (await repo.GetAsync())!;
+        stored.ProtectionEnabled.Should().BeTrue("UI calibration and privacy saves must never reset Service-owned ProtectionEnabled");
+        stored.ProtectionSource.Should().Be(Domain.Enums.ProtectionSource.Schedule);
+        stored.GazeCalibrationOffsetX.Should().BeApproximately(0.18, 1e-5);
+        stored.GazeCalibrationOffsetY.Should().BeApproximately(-0.09, 1e-5);
+        stored.CameraDeviceId.Should().Be("usb-hd-webcam");
+        stored.DistractionThresholdSeconds.Should().Be(14);
+        stored.AllowNoteTakingDownGaze.Should().BeTrue();
+        stored.Theme.Should().Be(Domain.Enums.AppTheme.Light);
+        stored.ScheduleEnabled.Should().BeTrue();
+        stored.ScheduleOverrideUntilUtc.Should().Be(Now.AddMinutes(30));
+
+        // Clean shutdown marker only touches LastCleanShutdownAtUtc:
+        (await repo.RecordCleanShutdownAsync(Now.AddSeconds(15))).Should().BeTrue();
+        var afterCleanShutdown = (await repo.GetAsync())!;
+        afterCleanShutdown.LastCleanShutdownAtUtc.Should().Be(Now.AddSeconds(15));
+        afterCleanShutdown.GazeCalibrationOffsetX.Should().BeApproximately(0.18, 1e-5);
+        afterCleanShutdown.DistractionThresholdSeconds.Should().Be(14);
+    }
 }
