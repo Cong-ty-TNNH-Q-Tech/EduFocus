@@ -26,12 +26,24 @@ public static class InstallerShutdownSignal
         try
         {
             var security = BuildRestrictedSecurity();
-            var eventHandle = EventWaitHandleAcl.Create(
-                initialState: false,
-                mode: EventResetMode.ManualReset,
-                name: eventName,
-                createdNew: out _,
-                eventSecurity: security);
+            EventWaitHandle eventHandle;
+            try
+            {
+                eventHandle = EventWaitHandleAcl.Create(
+                    initialState: false,
+                    mode: EventResetMode.ManualReset,
+                    name: eventName,
+                    createdNew: out _,
+                    eventSecurity: security);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // Another EduFocus process (UI or watchdog) already created the
+                // kernel event with Synchronize-only rights for the standard user.
+                eventHandle = EventWaitHandleAcl.OpenExisting(
+                    eventName,
+                    EventWaitHandleRights.Synchronize);
+            }
 
             return new ListenerSubscription(eventHandle, onShutdownSignaled);
         }

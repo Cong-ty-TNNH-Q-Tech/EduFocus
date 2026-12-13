@@ -23,17 +23,23 @@ public sealed class WatchdogHost
     private readonly WatchdogOptions _options;
     private readonly WatchdogRuntimeFiles _files;
     private readonly IAppLogger _logger;
+    private readonly string _installerShutdownEventName;
+    private int _installerShutdownSignaled;
 
     public WatchdogHost(
         IWatchdogUseCase watchdog,
         WatchdogOptions options,
         WatchdogRuntimeFiles files,
-        IAppLogger logger)
+        IAppLogger logger,
+        string installerShutdownEventName = WatchdogNames.InstallerShutdownEvent)
     {
         _watchdog = watchdog ?? throw new ArgumentNullException(nameof(watchdog));
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _files = files ?? throw new ArgumentNullException(nameof(files));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _installerShutdownEventName = string.IsNullOrWhiteSpace(installerShutdownEventName)
+            ? WatchdogNames.InstallerShutdownEvent
+            : installerShutdownEventName;
     }
 
     /// <summary>Runs until the watchdog should stop; returns when this instance is done.</summary>
@@ -65,7 +71,21 @@ public sealed class WatchdogHost
             }
 
             _files.TryDelete(_files.StopRequestPath);
+            Volatile.Write(ref _installerShutdownSignaled, 0);
             using var stopEvent = TryCreateStopEvent();
+            using var installerShutdownListener = InstallerShutdownSignal.TryCreateListener(
+                () =>
+                {
+                    Volatile.Write(ref _installerShutdownSignaled, 1);
+                    try
+                    {
+                        stopEvent?.Set();
+                    }
+                    catch (ObjectDisposedException)
+                    {
+                    }
+                },
+                _installerShutdownEventName);
             _files.WriteWatchdogPid(Environment.ProcessId);
 
             await RunLoopAsync(loginStart, stopEvent);
@@ -214,6 +234,9 @@ public sealed class WatchdogHost
 
     private bool IsStopRequested(EventWaitHandle? stopEvent)
     {
+        if (Volatile.Read(ref _installerShutdownSignaled) != 0)
+            return true;
+
         if (stopEvent?.WaitOne(0) == true)
             return true;
 

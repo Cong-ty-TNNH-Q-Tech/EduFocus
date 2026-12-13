@@ -85,9 +85,13 @@
       <ComponentRef Id="AppShortcutStartMenu"/>
     </Feature>
 
+    <!-- Signals Global\EduFocus_Installer_Shutdown and Global\EduFocus_Watchdog_Stop
+         directly from 64-bit Windows PowerShell without invoking any pre-upgrade
+         EduFocus.exe on disk before InstallFiles (which on pre-#226 versions would
+         not recognize the installer-shutdown flag in Session 0) (#226, #230). -->
     <CustomAction Id="SignalInstallerShutdown"
-                  FileRef="MainExeFile"
-                  ExeCommand="--installer-shutdown --wait-ms 5000"
+                  Directory="System64Folder"
+                  ExeCommand="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -WindowStyle Hidden -Command &quot;$ErrorActionPreference='SilentlyContinue'; foreach($n in @('Global\EduFocus_Installer_Shutdown','Global\EduFocus_Watchdog_Stop')){ try{ $h=[System.Threading.EventWaitHandle]::OpenExisting($n); [void]$h.Set(); $h.Dispose() }catch{} }; $rt=Join-Path $env:ProgramData 'EduFocus\runtime'; if(Test-Path -LiteralPath $rt){ Set-Content -LiteralPath (Join-Path $rt 'watchdog.stop') -Value 'installer' -Force }; Get-Process -Name 'EduFocus' | ForEach-Object { [void]$_.WaitForExit(4500) }&quot;"
                   Execute="deferred"
                   Impersonate="no"
                   Return="ignore"/>
@@ -136,8 +140,8 @@
 
     <InstallExecuteSequence>
       <Custom Action="SignalInstallerShutdown"
-              After="InstallInitialize"
-              Condition="Installed"/>
+              Before="RemoveExistingProducts"
+              Condition="Installed OR WIX_UPGRADE_DETECTED"/>
       <Custom Action="PrepareDataDirectory"
               After="InstallFiles"
               Condition='NOT REMOVE~="ALL"'/>
