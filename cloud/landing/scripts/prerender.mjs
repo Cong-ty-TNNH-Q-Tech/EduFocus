@@ -13,26 +13,61 @@ if (!viTemplate.includes('<!--app-html-->') || !enTemplate.includes('<!--app-htm
   throw new Error('Missing <!--app-html--> placeholder in built HTML templates.');
 }
 
-const routes = [
-  { locale: 'vi', template: viTemplate, appId: undefined, out: 'dist/index.html' },
-  { locale: 'vi', template: viTemplate, appId: 'privacy', out: 'dist/privacy/index.html' },
-  { locale: 'vi', template: viTemplate, appId: 'privacy', out: 'dist/dpia/index.html' },
-  { locale: 'vi', template: viTemplate, appId: 'privacy', out: 'dist/security/index.html' },
-  { locale: 'vi', template: viTemplate, appId: 'architecture', out: 'dist/architecture/index.html' },
-  { locale: 'en', template: enTemplate, appId: undefined, out: 'dist/en/index.html' },
-  { locale: 'en', template: enTemplate, appId: 'privacy', out: 'dist/en/privacy/index.html' },
-  { locale: 'en', template: enTemplate, appId: 'privacy', out: 'dist/en/dpia/index.html' },
-  { locale: 'en', template: enTemplate, appId: 'privacy', out: 'dist/en/security/index.html' },
-  { locale: 'en', template: enTemplate, appId: 'architecture', out: 'dist/en/architecture/index.html' },
+const routeDefinitions = [
+  { slug: undefined, appId: undefined },
+  { slug: 'privacy', appId: 'privacy' },
+  { slug: 'dpia', appId: 'privacy' },
+  { slug: 'security', appId: 'privacy' },
+  { slug: 'architecture', appId: 'architecture' },
+  { slug: 'plans', appId: 'plans' },
+  { slug: 'features', appId: 'features' },
+  { slug: 'authors', appId: 'authors' },
+  { slug: 'faq', appId: 'faq' },
 ];
+
+const routes = [];
+for (const def of routeDefinitions) {
+  const viPath = def.slug ? `/${def.slug}/` : '/';
+  const enPath = def.slug ? `/en/${def.slug}/` : '/en/';
+  routes.push({
+    locale: 'vi',
+    template: viTemplate,
+    slug: def.slug,
+    appId: def.appId,
+    canonicalPath: viPath,
+    viPath,
+    enPath,
+    out: def.slug ? `dist/${def.slug}/index.html` : 'dist/index.html',
+  });
+  routes.push({
+    locale: 'en',
+    template: enTemplate,
+    slug: def.slug,
+    appId: def.appId,
+    canonicalPath: enPath,
+    viPath,
+    enPath,
+    out: def.slug ? `dist/en/${def.slug}/index.html` : 'dist/en/index.html',
+  });
+}
+
+function applyRouteSeoLinks(html, { canonicalPath, viPath, enPath }) {
+  return html
+    .replace(/<link rel="canonical" href="[^"]*"\s*\/?>/, `<link rel="canonical" href="${canonicalPath}" />`)
+    .replace(/<link rel="alternate" hreflang="vi" href="[^"]*"\s*\/?>/, `<link rel="alternate" hreflang="vi" href="${viPath}" />`)
+    .replace(/<link rel="alternate" hreflang="en" href="[^"]*"\s*\/?>/, `<link rel="alternate" hreflang="en" href="${enPath}" />`)
+    .replace(/<link rel="alternate" hreflang="x-default" href="[^"]*"\s*\/?>/, `<link rel="alternate" hreflang="x-default" href="${viPath}" />`)
+    .replace(/<meta property="og:url" content="[^"]*"\s*\/?>/, `<meta property="og:url" content="${canonicalPath}" />`);
+}
 
 for (const route of routes) {
   const outPath = resolve(rootDir, route.out);
   await mkdir(dirname(outPath), { recursive: true });
-  const appHtml = renderPage(route.locale, route.appId);
-  const rendered = route.template.replace('<!--app-html-->', appHtml);
+  const appHtml = renderPage(route.locale, route.appId, route.slug);
+  const withAppHtml = route.template.replace('<!--app-html-->', appHtml);
+  const rendered = applyRouteSeoLinks(withAppHtml, route);
   await writeFile(outPath, rendered, 'utf8');
 }
 
 await rm(resolve(rootDir, '.ssr-temp'), { recursive: true, force: true });
-console.log('Pre-rendered /, /en/, and internal compliance/architecture static routes successfully.');
+console.log(`Pre-rendered ${routes.length} bilingual static routes successfully.`);

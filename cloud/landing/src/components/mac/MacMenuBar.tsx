@@ -30,6 +30,8 @@ export type ActiveSurfaceKind = MacAppId | 'finder' | 'trash' | null;
 
 export interface MacMenuBarProps {
   readonly locale: Locale;
+  readonly viLocaleHref?: string;
+  readonly enLocaleHref?: string;
   readonly theme: LandingTheme;
   readonly menuBar: MacLocaleData['menuBar'];
   readonly apps: readonly MacAppDefinition[];
@@ -66,6 +68,8 @@ type OpenDropdown = 'system' | 'file' | 'view' | 'window' | 'control' | null;
 
 export function MacMenuBar({
   locale,
+  viLocaleHref = '/',
+  enLocaleHref = '/en/',
   theme,
   menuBar,
   apps,
@@ -718,7 +722,7 @@ export function MacMenuBar({
           className="mac-segmented inline-flex shrink-0 items-center whitespace-nowrap rounded-md p-0.5 text-[10px] font-bold"
         >
           <a
-            href="/"
+            href={viLocaleHref}
             onClick={handleLocaleClick('vi')}
             aria-current={locale === 'vi' ? 'page' : undefined}
             className={`shrink-0 whitespace-nowrap rounded-[4px] px-1.5 py-0.5 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
@@ -728,7 +732,7 @@ export function MacMenuBar({
             VI
           </a>
           <a
-            href="/en/"
+            href={enLocaleHref}
             onClick={handleLocaleClick('en')}
             aria-current={locale === 'en' ? 'page' : undefined}
             className={`shrink-0 whitespace-nowrap rounded-[4px] px-1.5 py-0.5 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${

@@ -19,23 +19,20 @@ if [ -n "$PUBLIC_URL" ]; then
         if [ -f "$SITE_DST/robots.txt" ]; then
             sed -i "s|^Sitemap: /sitemap.xml$|Sitemap: ${PUBLIC_URL}/sitemap.xml|g" "$SITE_DST/robots.txt"
         fi
-        for html in "$SITE_DST/index.html" "$SITE_DST/en/index.html"; do
-            if [ -f "$html" ]; then
-                sed -i \
-                    -e "s|rel=\"canonical\" href=\"/\"|rel=\"canonical\" href=\"${PUBLIC_URL}/\"|g" \
-                    -e "s|rel=\"canonical\" href=\"/en/\"|rel=\"canonical\" href=\"${PUBLIC_URL}/en/\"|g" \
-                    -e "s|hreflang=\"vi\" href=\"/\"|hreflang=\"vi\" href=\"${PUBLIC_URL}/\"|g" \
-                    -e "s|hreflang=\"en\" href=\"/en/\"|hreflang=\"en\" href=\"${PUBLIC_URL}/en/\"|g" \
-                    -e "s|hreflang=\"x-default\" href=\"/\"|hreflang=\"x-default\" href=\"${PUBLIC_URL}/\"|g" \
-                    -e "s|property=\"og:url\" content=\"/\"|property=\"og:url\" content=\"${PUBLIC_URL}/\"|g" \
-                    -e "s|property=\"og:url\" content=\"/en/\"|property=\"og:url\" content=\"${PUBLIC_URL}/en/\"|g" \
-                    -e "s|property=\"og:image\" content=\"/assets/og-card.png\"|property=\"og:image\" content=\"${PUBLIC_URL}/assets/og-card.png\"|g" \
-                    -e "s|name=\"twitter:image\" content=\"/assets/og-card.png\"|name=\"twitter:image\" content=\"${PUBLIC_URL}/assets/og-card.png\"|g" \
-                    "$html"
-            fi
+        find "$SITE_DST" -type f -name '*.html' | while IFS= read -r html; do
+            sed -i \
+                -e "s|rel=\"canonical\" href=\"/|rel=\"canonical\" href=\"${PUBLIC_URL}/|g" \
+                -e "s|hreflang=\"vi\" href=\"/|hreflang=\"vi\" href=\"${PUBLIC_URL}/|g" \
+                -e "s|hreflang=\"en\" href=\"/|hreflang=\"en\" href=\"${PUBLIC_URL}/|g" \
+                -e "s|hreflang=\"x-default\" href=\"/|hreflang=\"x-default\" href=\"${PUBLIC_URL}/|g" \
+                -e "s|property=\"og:url\" content=\"/|property=\"og:url\" content=\"${PUBLIC_URL}/|g" \
+                -e "s|property=\"og:image\" content=\"/assets/og-card.png\"|property=\"og:image\" content=\"${PUBLIC_URL}/assets/og-card.png\"|g" \
+                -e "s|name=\"twitter:image\" content=\"/assets/og-card.png\"|name=\"twitter:image\" content=\"${PUBLIC_URL}/assets/og-card.png\"|g" \
+                "$html"
+            gzip -9 -f -c "$html" > "${html}.gz"
         done
 
-        for f in "$SITE_DST/index.html" "$SITE_DST/en/index.html" "$SITE_DST/sitemap.xml" "$SITE_DST/robots.txt"; do
+        for f in "$SITE_DST/sitemap.xml" "$SITE_DST/robots.txt"; do
             if [ -f "$f" ]; then
                 gzip -9 -f -c "$f" > "${f}.gz"
             fi

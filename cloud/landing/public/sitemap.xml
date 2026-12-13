@@ -3,7 +3,7 @@
         xmlns:xhtml="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://edufocus.local/</loc>
-    <lastmod>2026-12-11</lastmod>
+    <lastmod>2026-12-13</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
     <xhtml:link rel="alternate" hreflang="vi" href="https://edufocus.local/" />
@@ -12,11 +12,65 @@
   </url>
   <url>
     <loc>https://edufocus.local/en/</loc>
-    <lastmod>2026-12-11</lastmod>
+    <lastmod>2026-12-13</lastmod>
     <changefreq>weekly</changefreq>
-    <priority>0.8</priority>
+    <priority>0.9</priority>
     <xhtml:link rel="alternate" hreflang="vi" href="https://edufocus.local/" />
     <xhtml:link rel="alternate" hreflang="en" href="https://edufocus.local/en/" />
     <xhtml:link rel="alternate" hreflang="x-default" href="https://edufocus.local/" />
+  </url>
+  <url>
+    <loc>https://edufocus.local/features/</loc>
+    <lastmod>2026-12-13</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+    <xhtml:link rel="alternate" hreflang="vi" href="https://edufocus.local/features/" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://edufocus.local/en/features/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://edufocus.local/features/" />
+  </url>
+  <url>
+    <loc>https://edufocus.local/authors/</loc>
+    <lastmod>2026-12-13</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+    <xhtml:link rel="alternate" hreflang="vi" href="https://edufocus.local/authors/" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://edufocus.local/en/authors/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://edufocus.local/authors/" />
+  </url>
+  <url>
+    <loc>https://edufocus.local/architecture/</loc>
+    <lastmod>2026-12-13</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+    <xhtml:link rel="alternate" hreflang="vi" href="https://edufocus.local/architecture/" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://edufocus.local/en/architecture/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://edufocus.local/architecture/" />
+  </url>
+  <url>
+    <loc>https://edufocus.local/plans/</loc>
+    <lastmod>2026-12-13</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+    <xhtml:link rel="alternate" hreflang="vi" href="https://edufocus.local/plans/" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://edufocus.local/en/plans/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://edufocus.local/plans/" />
+  </url>
+  <url>
+    <loc>https://edufocus.local/privacy/</loc>
+    <lastmod>2026-12-13</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+    <xhtml:link rel="alternate" hreflang="vi" href="https://edufocus.local/privacy/" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://edufocus.local/en/privacy/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://edufocus.local/privacy/" />
+  </url>
+  <url>
+    <loc>https://edufocus.local/faq/</loc>
+    <lastmod>2026-12-13</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
+    <xhtml:link rel="alternate" hreflang="vi" href="https://edufocus.local/faq/" />
+    <xhtml:link rel="alternate" hreflang="en" href="https://edufocus.local/en/faq/" />
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://edufocus.local/faq/" />
   </url>
 </urlset>

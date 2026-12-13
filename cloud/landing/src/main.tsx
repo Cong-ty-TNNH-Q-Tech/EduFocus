@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot, hydrateRoot } from 'react-dom/client';
-import { App } from './App';
+import { App, extractKnownRouteSlug, parseRouteOrHashAppId } from './App';
 import type { Locale } from './data/macDesktopData';
 import './styles/index.css';
 
@@ -18,9 +18,15 @@ function resolveInitialLocale(): Locale {
 const rootElement = document.getElementById('root');
 if (rootElement) {
   const initialLocale = resolveInitialLocale();
+  const initialAppId = parseRouteOrHashAppId(window.location.pathname, '') ?? undefined;
+  const initialRouteSlug = extractKnownRouteSlug(window.location.pathname) ?? undefined;
   const appNode = (
     <StrictMode>
-      <App initialLocale={initialLocale} />
+      <App
+        initialLocale={initialLocale}
+        initialAppId={initialAppId}
+        initialRouteSlug={initialRouteSlug}
+      />
     </StrictMode>
   );
 

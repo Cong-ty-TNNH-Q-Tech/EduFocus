@@ -30,9 +30,23 @@ import { JuryFaqAppView } from './components/apps/JuryFaqAppView';
 import { MacFinderView } from './components/apps/MacFinderView';
 import { MacTrashView } from './components/apps/MacTrashView';
 
+export const KNOWN_ROUTE_SLUGS = [
+  'privacy',
+  'dpia',
+  'security',
+  'architecture',
+  'plans',
+  'features',
+  'authors',
+  'faq',
+] as const;
+
+export type LandingRouteSlug = (typeof KNOWN_ROUTE_SLUGS)[number];
+
 export interface AppProps {
   readonly initialLocale?: Locale;
   readonly initialAppId?: MacAppId;
+  readonly initialRouteSlug?: LandingRouteSlug;
 }
 
 const WALLPAPER_CLASS_MAP: Record<MacWallpaperId, string> = {
@@ -48,6 +62,27 @@ const WALLPAPER_ORDER: readonly MacWallpaperId[] = [
   'monterey',
   'midnight',
 ];
+
+export function extractKnownRouteSlug(pathname: string): LandingRouteSlug | null {
+  const normalizedPath = pathname
+    .replace(/^\/en(?=\/|$)/i, '')
+    .replace(/^\/+|\/+$/g, '')
+    .toLowerCase();
+  if ((KNOWN_ROUTE_SLUGS as readonly string[]).includes(normalizedPath)) {
+    return normalizedPath as LandingRouteSlug;
+  }
+  return null;
+}
+
+export function buildLocalizedRoutePath(
+  targetLocale: Locale,
+  routeSlug?: LandingRouteSlug | null,
+): string {
+  if (routeSlug) {
+    return targetLocale === 'en' ? `/en/${routeSlug}/` : `/${routeSlug}/`;
+  }
+  return targetLocale === 'en' ? '/en/' : '/';
+}
 
 export function parseRouteOrHashAppId(pathname: string, hash: string): MacAppId | null {
   const cleanedHash = hash.replace(/^#/, '').trim().toLowerCase();
@@ -91,8 +126,9 @@ function resolveContextZone(x: number, y: number): ContextZone {
   return `${row}${col}` as ContextZone;
 }
 
-export function App({ initialLocale = 'vi', initialAppId }: AppProps) {
+export function App({ initialLocale = 'vi', initialAppId, initialRouteSlug }: AppProps) {
   const [locale, setLocale] = useState<Locale>(initialLocale);
+  const [routeSlug, setRouteSlug] = useState<LandingRouteSlug | null>(initialRouteSlug ?? null);
   const { theme, setTheme, toggleTheme } = useLandingTheme();
 
   // Clean MacBook Desktop on boot (unless deep-linked via /privacy, /dpia, /security, /architecture, etc.)
@@ -374,14 +410,19 @@ export function App({ initialLocale = 'vi', initialAppId }: AppProps) {
       if (next === locale) {
         return;
       }
+      const nextSlug =
+        typeof window !== 'undefined'
+          ? (extractKnownRouteSlug(window.location.pathname) ?? routeSlug)
+          : routeSlug;
       setLocale(next);
+      setRouteSlug(nextSlug);
       if (typeof window !== 'undefined') {
-        const targetPath = next === 'en' ? '/en/' : '/';
+        const targetPath = buildLocalizedRoutePath(next, nextSlug);
         const hash = window.location.hash ?? '';
         window.history.replaceState(null, '', `${targetPath}${hash}`);
       }
     },
-    [locale],
+    [locale, routeSlug],
   );
 
   const renderFocusedWindow = () => {
@@ -532,6 +573,8 @@ export function App({ initialLocale = 'vi', initialAppId }: AppProps) {
 
       <MacMenuBar
         locale={locale}
+        viLocaleHref={buildLocalizedRoutePath('vi', routeSlug)}
+        enLocaleHref={buildLocalizedRoutePath('en', routeSlug)}
         theme={theme}
         menuBar={content.menuBar}
         apps={content.apps}
