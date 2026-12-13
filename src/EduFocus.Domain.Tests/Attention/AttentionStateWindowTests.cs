@@ -105,4 +105,26 @@ public class AttentionStateWindowTests
             create.Should().Throw<ArgumentOutOfRangeException>();
         }
     }
+
+    [Theory]
+    [InlineData(AttentionReasons.EyesClosedSustained)]
+    [InlineData(AttentionReasons.PerclosHigh)]
+    [InlineData(AttentionReasons.FrequentYawning)]
+    public void Observe_PreWindowedTemporalDrowsiness_BypassesMajorityDelayWhileRecordingInHistory(string reason)
+    {
+        var window = new AttentionStateWindow(TimeSpan.FromSeconds(6), minimumSamples: 3, majorityShare: 0.6);
+
+        // 4 prior Focused samples at 1 Hz (mimicking first 2s of PerclosSlidingWindow before DrowsyAfterSeconds triggers):
+        window.Observe(Classification(RawAttentionState.Focused, 0.9f, AttentionReasons.Frontal), Start);
+        window.Observe(Classification(RawAttentionState.Focused, 0.9f, AttentionReasons.Frontal), Start.AddSeconds(1));
+        window.Observe(Classification(RawAttentionState.Focused, 0.9f, AttentionReasons.Frontal), Start.AddSeconds(2));
+        window.Observe(Classification(RawAttentionState.Focused, 0.9f, AttentionReasons.Frontal), Start.AddSeconds(3));
+
+        // As soon as PerclosSlidingWindow / YawnEventTracker emits temporal Drowsy, AttentionStateWindow passes it immediately!
+        var drowsy = Classification(RawAttentionState.Drowsy, 0.92f, reason);
+        var observed = window.Observe(drowsy, Start.AddSeconds(4));
+
+        observed.Should().BeSameAs(drowsy);
+        window.SampleCount.Should().Be(5);
+    }
 }

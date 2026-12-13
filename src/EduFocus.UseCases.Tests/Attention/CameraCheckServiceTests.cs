@@ -333,6 +333,59 @@ public sealed class CameraCheckServiceTests
             .State.Should().Be(RawAttentionState.Focused);
     }
 
+    [Fact]
+    public async Task Stage2_iris_gaze_calibration_combines_head_pose_and_iris_offsets_for_side_and_high_mounted_webcams()
+    {
+        var stage2OffCenterFace = new FaceObservation(
+            CameraAvailable: true,
+            FacePresent: true,
+            FaceCount: 1,
+            Confidence: 0.95f,
+            X: 180,
+            Y: 100,
+            Width: 200,
+            Height: 200,
+            RightEye: new Landmark(230, 170),
+            LeftEye: new Landmark(330, 170),
+            Nose: new Landmark(280, 210),
+            RightMouth: new Landmark(245, 255),
+            LeftMouth: new Landmark(315, 255),
+            EyeCount: 2,
+            HeadYawRatio: 0.36,
+            HeadPitchRatio: 0.40,
+            LandmarksAvailable: true,
+            EyeAspectRatio: 0.29,
+            GazeHorizontalRatio: 0.05,
+            GazeVerticalRatio: -0.02,
+            GazeReliable: true,
+            SignedHeadYawRatio: 0.36,
+            SignedHeadPitchRatio: -0.40);
+
+        AttentionClassifier.Classify(stage2OffCenterFace, luminance: 120.0, new AttentionThresholds())
+            .State.Should().Be(RawAttentionState.Distracted);
+
+        var harness = new Harness();
+        harness.Analyzer.DefaultResult = new AttentionFrameResult(stage2OffCenterFace, 120.0, 2, Error: null);
+        for (var i = 0; i < 8; i++)
+        {
+            harness.Camera.CaptureResults.Enqueue(CameraCaptureResult.Success(Frame()));
+        }
+
+        var cal = await harness.Service.CalibrateGazeCenterAsync();
+        cal.Succeeded.Should().BeTrue();
+        cal.OffsetX.Should().BeApproximately(0.05 + (0.36 / 1.35), 1e-3);
+        cal.OffsetY.Should().BeApproximately(-0.02 + (-0.40 / 1.25), 1e-3);
+
+        var calibratedThresholds = new AttentionThresholds
+        {
+            GazeCalibrationOffsetX = cal.OffsetX,
+            GazeCalibrationOffsetY = cal.OffsetY,
+        };
+
+        var classified = AttentionClassifier.Classify(stage2OffCenterFace, luminance: 120.0, calibratedThresholds);
+        classified.State.Should().Be(RawAttentionState.Focused);
+    }
+
     private static CameraFrame Frame() => new(1, 1, [1, 2, 3]);
 
     private sealed class Harness

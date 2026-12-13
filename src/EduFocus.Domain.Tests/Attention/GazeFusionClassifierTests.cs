@@ -162,4 +162,40 @@ public sealed class GazeFusionClassifierTests
 
         blinkingGaze.Reliable.Should().BeFalse();
     }
+
+    [Fact]
+    public void Calibrated_side_and_tall_monitor_webcam_with_large_head_pitch_and_yaw_stays_focused_at_screen_center()
+    {
+        // External webcam mounted high and to the side: signedYaw = +0.36 (> 0.30), signedPitch = -0.40 (|pitch| > 0.35),
+        // iris gazeX = +0.05, gazeY = -0.02 while student looks directly at screen center.
+        var obs = CreateGazeObservation(signedYaw: 0.36, signedPitch: -0.40, gazeX: 0.05, gazeY: -0.02);
+
+        AttentionClassifier.Classify(obs, luminance: 120, DefaultThresholds)
+            .State.Should().Be(RawAttentionState.Distracted);
+
+        var combinedNeutralX = 0.05 + (0.36 / DefaultThresholds.GazeHorizontalWeight);
+        var combinedNeutralY = -0.02 + (-0.40 / DefaultThresholds.GazeVerticalWeight);
+        var cal = GazeAndFatigueMetrics.ComputeCalibrationOffset(
+        [
+            (combinedNeutralX, combinedNeutralY, true),
+            (combinedNeutralX, combinedNeutralY, true),
+            (combinedNeutralX, combinedNeutralY, true),
+        ]);
+
+        cal.Succeeded.Should().BeTrue();
+        var calibrated = DefaultThresholds with
+        {
+            GazeCalibrationOffsetX = cal.OffsetX,
+            GazeCalibrationOffsetY = cal.OffsetY,
+        };
+
+        var result = AttentionClassifier.Classify(obs, luminance: 120, calibrated);
+        result.State.Should().Be(RawAttentionState.Focused);
+
+        // Looking strongly down at phone below the calibrated monitor still triggers GazeDownOffScreen!
+        var phoneDownObs = CreateGazeObservation(signedYaw: 0.36, signedPitch: 0.05, gazeX: 0.05, gazeY: 0.12);
+        var phoneResult = AttentionClassifier.Classify(phoneDownObs, luminance: 120, calibrated);
+        phoneResult.State.Should().Be(RawAttentionState.Distracted);
+        phoneResult.Reason.Should().Be(AttentionReasons.GazeDownOffScreen);
+    }
 }
