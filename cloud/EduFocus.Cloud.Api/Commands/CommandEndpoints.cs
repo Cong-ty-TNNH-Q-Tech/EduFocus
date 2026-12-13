@@ -380,7 +380,7 @@ public static class CommandEndpoints
 
         foreach (var candidate in active)
         {
-            if (candidate.ExpiresAtUtc <= now)
+            if (IsCommandOverdue(candidate, now))
             {
                 MarkExpired(db, candidate, now);
                 if (candidate.Kind == EntityCommandKind.CaptureSnapshot)
@@ -642,7 +642,7 @@ public static class CommandEndpoints
         }
 
         var now = timeProvider.GetUtcNow();
-        if (!IsTerminal(command.Status) && command.ExpiresAtUtc <= now)
+        if (!IsTerminal(command.Status) && IsCommandOverdue(command, now))
         {
             if (await TryExpireCommandAtomicallyAsync(db, command, now, cancellationToken))
             {
@@ -663,16 +663,49 @@ public static class CommandEndpoints
         return Results.Ok(ToDto(command, now));
     }
 
+    public static readonly TimeSpan SnapshotPayloadResultGrace = TimeSpan.FromSeconds(15);
+
+    public static bool IsCommandOverdue(RemoteCommand command, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+
+        if (command.ExpiresAtUtc > now)
+            return false;
+
+        // Keep command.ExpiresAtUtc immutable (bound into AES-256-GCM AAD), while granting a short
+        // 15s grace window once PUT /v1/snapshots/{id}/blob has set PayloadReadyAtUtc so Desktop's
+        // immediate follow-up POST /v1/commands/{id}/result never races a concurrent poll (#233).
+        if (command.Kind == EntityCommandKind.CaptureSnapshot
+            && command.PayloadReadyAtUtc is { } payloadReadyAt
+            && now < payloadReadyAt + SnapshotPayloadResultGrace)
+        {
+            return false;
+        }
+
+        return true;
+    }
+
     public static async Task<bool> TryExpireCommandAtomicallyAsync(
         CloudDbContext db,
         RemoteCommand command,
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
+        if (!IsCommandOverdue(command, now))
+            return false;
+
+        var graceCutoff = now - SnapshotPayloadResultGrace;
+        await using var transaction = db.Database.CurrentTransaction is null
+            ? await db.BeginImmediateTransactionAsync(cancellationToken)
+            : null;
+
         var updated = await db.Commands
             .Where(c => c.Id == command.Id
                 && (c.Status == EntityCommandStatus.Pending || c.Status == EntityCommandStatus.Delivered)
-                && c.ExpiresAtUtc <= now)
+                && c.ExpiresAtUtc <= now
+                && (c.Kind != EntityCommandKind.CaptureSnapshot
+                    || c.PayloadReadyAtUtc == null
+                    || c.PayloadReadyAtUtc <= graceCutoff))
             .ExecuteUpdateAsync(
                 setters => setters
                     .SetProperty(c => c.Status, EntityCommandStatus.Expired)
@@ -703,6 +736,12 @@ public static class CommandEndpoints
                 desktopDeviceId = command.DesktopDeviceId,
                 kind = WireName(command.Kind),
             }));
+
+        if (transaction is not null)
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
 
         return true;
     }

@@ -356,11 +356,15 @@ public sealed class CloudMaintenanceService(
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
+        var graceCutoff = now - CommandEndpoints.SnapshotPayloadResultGrace;
         var overdue = await db.Commands
             .AsNoTracking()
             .Where(c => (c.Status == RemoteCommandStatus.Pending
                     || c.Status == RemoteCommandStatus.Delivered)
-                && c.ExpiresAtUtc <= now)
+                && c.ExpiresAtUtc <= now
+                && (c.Kind != RemoteCommandKind.CaptureSnapshot
+                    || c.PayloadReadyAtUtc == null
+                    || c.PayloadReadyAtUtc <= graceCutoff))
             .ToListAsync(cancellationToken);
         if (overdue.Count == 0)
         {
