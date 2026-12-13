@@ -15,6 +15,13 @@ public interface ICloudSyncPort
         CloudPairingRequest request,
         CancellationToken cancellationToken = default);
 
+    Task<CloudPairingSession> CreatePairingSessionAsync(
+        Uri cloudBaseUrl,
+        CloudPairingRequest request,
+        string? existingDesktopToken,
+        CancellationToken cancellationToken = default) =>
+        CreatePairingSessionAsync(cloudBaseUrl, request, cancellationToken);
+
     Task<CloudPairingSessionStatus> GetPairingSessionStatusAsync(
         Uri cloudBaseUrl,
         Guid sessionId,

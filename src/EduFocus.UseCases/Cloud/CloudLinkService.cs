@@ -239,11 +239,41 @@ public sealed class CloudLinkService : ICloudLinkUseCase
             desktopName,
             platform,
             string.IsNullOrEmpty(appVersion) ? null : appVersion,
-            ResolveTimeZoneId(options.TimeZoneId));
+            ResolveTimeZoneId(options.TimeZoneId),
+            ComputeInstallationId(link.Id.Value));
 
-        var session = await _sync
-            .CreatePairingSessionAsync(baseUrl!, request, cancellationToken)
-            .ConfigureAwait(false);
+        var normalizedBaseUrl = baseUrl!.ToString().TrimEnd('/');
+        var attachingAdditionalPhone = link.IsLinked
+            && !string.IsNullOrEmpty(link.DesktopToken)
+            && TryGetBaseUrl(link, out var currentBaseUrl)
+            && string.Equals(
+                currentBaseUrl.ToString().TrimEnd('/'),
+                normalizedBaseUrl,
+                StringComparison.OrdinalIgnoreCase);
+
+        CloudPairingSession session;
+        if (attachingAdditionalPhone)
+        {
+            try
+            {
+                session = await _sync
+                    .CreatePairingSessionAsync(baseUrl!, request, link.DesktopToken, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (CloudSyncException ex) when (ex.Code is CloudErrorCodes.Unauthorized or CloudErrorCodes.NotFound)
+            {
+                attachingAdditionalPhone = false;
+                session = await _sync
+                    .CreatePairingSessionAsync(baseUrl!, request, existingDesktopToken: null, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+        }
+        else
+        {
+            session = await _sync
+                .CreatePairingSessionAsync(baseUrl!, request, cancellationToken)
+                .ConfigureAwait(false);
+        }
 
         if (session.SessionId == Guid.Empty
             || string.IsNullOrWhiteSpace(session.Code)
@@ -255,17 +285,29 @@ public sealed class CloudLinkService : ICloudLinkUseCase
                 "Máy chủ cloud trả về phiên ghép nối không hợp lệ.");
         }
 
-        // A new pairing starts a new link; queued events belong to the old one
-        // and must never be uploaded into a different family.
-        await ClearCloudOutboxAsync(cancellationToken).ConfigureAwait(false);
+        if (attachingAdditionalPhone && string.Equals(session.DesktopToken, link.DesktopToken, StringComparison.Ordinal))
+        {
+            link.BeginAdditionalPhonePairing(
+                session.SessionId,
+                session.Code,
+                session.ExpiresAtUtc,
+                now);
+        }
+        else
+        {
+            // A new pairing starts a new link; queued events belong to the old one
+            // and must never be uploaded into a different family.
+            await ClearCloudOutboxAsync(cancellationToken).ConfigureAwait(false);
 
-        link.BeginPairing(
-            baseUrl!.ToString().TrimEnd('/'),
-            session.SessionId,
-            session.Code,
-            session.DesktopToken,
-            session.ExpiresAtUtc,
-            now);
+            link.BeginPairing(
+                normalizedBaseUrl,
+                session.SessionId,
+                session.Code,
+                session.DesktopToken,
+                session.ExpiresAtUtc,
+                now);
+        }
+
         await _links.UpdateAsync(link, cancellationToken).ConfigureAwait(false);
         _onLinkChanged?.Invoke();
 
@@ -595,7 +637,7 @@ public sealed class CloudLinkService : ICloudLinkUseCase
 
                     var isParentAuthenticated = _authorizer.IsAuthenticated;
                     var latest = await _links.GetAsync(cancellationToken).ConfigureAwait(false);
-                    if (latest is { IsLinked: true } && latest.DesktopToken == token)
+                    if (latest is { IsLinked: true, PairingSessionId: null } && latest.DesktopToken == token)
                     {
                         link = latest;
                     }
@@ -660,6 +702,14 @@ public sealed class CloudLinkService : ICloudLinkUseCase
 
                 case CloudPairingStatus.Expired:
                 case CloudPairingStatus.Cancelled:
+                    if (link.IsLinked)
+                    {
+                        link.ClearActivePairing(now);
+                        await _links.UpdateAsync(link, cancellationToken).ConfigureAwait(false);
+                        _onLinkChanged?.Invoke();
+                        break;
+                    }
+
                     await ClearCloudOutboxAsync(cancellationToken).ConfigureAwait(false);
                     link.Unlink(now);
                     await _links.UpdateAsync(link, cancellationToken).ConfigureAwait(false);
@@ -802,6 +852,13 @@ public sealed class CloudLinkService : ICloudLinkUseCase
             && !string.IsNullOrWhiteSpace(iana)
                 ? iana
                 : local.Id;
+    }
+
+    private static string ComputeInstallationId(Guid cloudLinkId)
+    {
+        var machine = Environment.MachineName?.Trim().ToUpperInvariant() ?? "WINDOWS";
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes($"edufocus-desktop-install:{cloudLinkId:D}:{machine}"));
+        return Convert.ToHexStringLower(bytes);
     }
 
     private static string PairingPayload(string cloudBaseUrl, Guid sessionId, string code)

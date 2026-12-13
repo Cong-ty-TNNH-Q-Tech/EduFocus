@@ -34,6 +34,9 @@ public sealed class FamilyEntitlementEvaluator(
     IOptions<BillingOptions> options,
     TimeProvider timeProvider) : IFamilyEntitlementEvaluator
 {
+    public const string PairingInstallationAnchorAction = "PairingInstallationAnchor";
+    public const string TrialInheritedAnchorAction = "TrialInheritedAnchor";
+
     private readonly BillingOptions _options = options.Value;
 
     public async Task<FamilySubscriptionStatusDto?> EvaluateFamilyAsync(
@@ -52,27 +55,39 @@ public sealed class FamilyEntitlementEvaluator(
             .AsNoTracking()
             .FirstOrDefaultAsync(s => s.FamilyId == familyId, cancellationToken);
 
+        if (subscription is null)
+        {
+            var inheritedTrialStartUtc = await db.CloudAuditLogs
+                .AsNoTracking()
+                .Where(a => a.FamilyId == familyId && a.Action == TrialInheritedAnchorAction)
+                .OrderBy(a => a.CreatedAtUtc)
+                .Select(a => (DateTimeOffset?)a.CreatedAtUtc)
+                .FirstOrDefaultAsync(cancellationToken);
+            var effectiveTrialStartUtc = inheritedTrialStartUtc is { } anchorUtc && anchorUtc < family.CreatedAtUtc
+                ? anchorUtc
+                : family.CreatedAtUtc;
+
+            return EvaluateAutomaticTrial(family.Id, effectiveTrialStartUtc, timeProvider.GetUtcNow());
+        }
+
         SubscriptionPlan? plan = null;
         SchoolSeatAllocation? allocation = null;
         SchoolOrganization? school = null;
 
-        if (subscription is not null)
-        {
-            plan = await db.SubscriptionPlans
-                .AsNoTracking()
-                .FirstOrDefaultAsync(p => p.Code == subscription.PlanCode, cancellationToken);
+        plan = await db.SubscriptionPlans
+            .AsNoTracking()
+            .FirstOrDefaultAsync(p => p.Code == subscription.PlanCode, cancellationToken);
 
-            if (subscription.SchoolSeatAllocationId is { } allocationId)
+        if (subscription.SchoolSeatAllocationId is { } allocationId)
+        {
+            allocation = await db.SchoolSeatAllocations
+                .AsNoTracking()
+                .FirstOrDefaultAsync(a => a.Id == allocationId, cancellationToken);
+            if (allocation is not null)
             {
-                allocation = await db.SchoolSeatAllocations
+                school = await db.SchoolOrganizations
                     .AsNoTracking()
-                    .FirstOrDefaultAsync(a => a.Id == allocationId, cancellationToken);
-                if (allocation is not null)
-                {
-                    school = await db.SchoolOrganizations
-                        .AsNoTracking()
-                        .FirstOrDefaultAsync(o => o.Id == allocation.SchoolOrganizationId, cancellationToken);
-                }
+                    .FirstOrDefaultAsync(o => o.Id == allocation.SchoolOrganizationId, cancellationToken);
             }
         }
 
@@ -100,7 +115,7 @@ public sealed class FamilyEntitlementEvaluator(
 
         if (subscription is null)
         {
-            return EvaluateAutomaticTrial(family, nowUtc);
+            return EvaluateAutomaticTrial(family.Id, family.CreatedAtUtc, nowUtc);
         }
 
         var planEntitlements = ParseEntitlements(plan?.EntitlementsJson);
@@ -191,19 +206,22 @@ public sealed class FamilyEntitlementEvaluator(
             nowUtc);
     }
 
-    private FamilySubscriptionStatusDto EvaluateAutomaticTrial(Family family, DateTimeOffset nowUtc)
+    private FamilySubscriptionStatusDto EvaluateAutomaticTrial(
+        Guid familyId,
+        DateTimeOffset trialStartUtc,
+        DateTimeOffset nowUtc)
     {
         if (_options.TrialDays <= 0)
         {
             return new FamilySubscriptionStatusDto(
-                family.Id,
+                familyId,
                 SubscriptionPlanCodes.ExpiredUnlicensed,
                 "Chưa kích hoạt gói",
                 SubscriptionStatusCode.Expired,
                 SubscriptionSourceCode.Trial,
-                family.CreatedAtUtc,
-                family.CreatedAtUtc,
-                family.CreatedAtUtc,
+                trialStartUtc,
+                trialStartUtc,
+                trialStartUtc,
                 null,
                 null,
                 [],
@@ -212,18 +230,18 @@ public sealed class FamilyEntitlementEvaluator(
                 nowUtc);
         }
 
-        var trialEnd = family.CreatedAtUtc.AddDays(_options.TrialDays);
+        var trialEnd = trialStartUtc.AddDays(_options.TrialDays);
         var graceEnd = trialEnd.AddHours(_options.GracePeriodHours);
 
         if (nowUtc <= trialEnd)
         {
             return new FamilySubscriptionStatusDto(
-                family.Id,
+                familyId,
                 SubscriptionPlanCodes.TrialFamily,
                 $"Dùng thử {_options.TrialDays} ngày",
                 SubscriptionStatusCode.Trialing,
                 SubscriptionSourceCode.Trial,
-                family.CreatedAtUtc,
+                trialStartUtc,
                 trialEnd,
                 graceEnd,
                 null,
@@ -237,12 +255,12 @@ public sealed class FamilyEntitlementEvaluator(
         if (nowUtc <= graceEnd)
         {
             return new FamilySubscriptionStatusDto(
-                family.Id,
+                familyId,
                 SubscriptionPlanCodes.TrialFamily,
                 $"Dùng thử {_options.TrialDays} ngày (ân hạn)",
                 SubscriptionStatusCode.GracePeriod,
                 SubscriptionSourceCode.Trial,
-                family.CreatedAtUtc,
+                trialStartUtc,
                 trialEnd,
                 graceEnd,
                 null,
@@ -254,12 +272,12 @@ public sealed class FamilyEntitlementEvaluator(
         }
 
         return new FamilySubscriptionStatusDto(
-            family.Id,
+            familyId,
             SubscriptionPlanCodes.ExpiredUnlicensed,
             "Hết hạn dùng thử",
             SubscriptionStatusCode.Expired,
             SubscriptionSourceCode.Trial,
-            family.CreatedAtUtc,
+            trialStartUtc,
             trialEnd,
             graceEnd,
             null,

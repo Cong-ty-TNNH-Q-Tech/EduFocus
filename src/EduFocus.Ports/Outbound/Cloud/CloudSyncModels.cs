@@ -30,7 +30,8 @@ public sealed record CloudPairingRequest(
     string DesktopName,
     string Platform,
     string? AppVersion,
-    string? TimeZoneId);
+    string? TimeZoneId,
+    string? InstallationId = null);
 
 public sealed record CloudPairingSession(
     Guid SessionId,

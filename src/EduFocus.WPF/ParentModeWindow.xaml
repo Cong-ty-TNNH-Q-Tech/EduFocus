@@ -1949,10 +1949,17 @@
                                                         IsEnabled="{Binding CloudLink.IsLinked}" />
                                                 <Button Content="Làm mới trạng thái"
                                                         Style="{StaticResource SecondaryButton}"
+                                                        Margin="0,0,8,0"
                                                         AutomationProperties.AutomationId="CloudRefreshStatusButton"
                                                         AutomationProperties.Name="Làm mới trạng thái ghép nối cloud"
                                                         Command="{Binding CloudLink.RefreshStatusCommand}"
                                                         IsEnabled="{Binding CloudLink.IsNotBusy}" />
+                                                <Button Content="Thêm điện thoại phụ huynh"
+                                                        Style="{StaticResource SoftButton}"
+                                                        AutomationProperties.AutomationId="CloudAddAdditionalPhoneButton"
+                                                        AutomationProperties.Name="Tạo mã ghép nối thêm điện thoại phụ huynh"
+                                                        Command="{Binding CloudLink.CreateNewPairingCommand}"
+                                                        IsEnabled="{Binding CloudLink.CanCreateNewPairing}" />
                                             </WrapPanel>
 
                                             <Border Height="1" Background="{StaticResource BorderBrush}" Margin="0,18,0,0" />

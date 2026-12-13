@@ -238,6 +238,42 @@ public sealed class CloudLink
         Touch(nowUtc);
     }
 
+    public void BeginAdditionalPhonePairing(
+        Guid sessionId,
+        string pairingCode,
+        DateTime expiresAtUtc,
+        DateTime nowUtc)
+    {
+        Guard.NotNullOrWhiteSpace(pairingCode, nameof(pairingCode));
+        Guard.MaxLength(pairingCode, MaxPairingCodeLength, nameof(pairingCode));
+        Guard.Utc(expiresAtUtc, nameof(expiresAtUtc));
+        Guard.Utc(nowUtc, nameof(nowUtc));
+
+        if (!HasConsent || !IsLinked)
+            throw new InvalidOperationException("Cloud link must be paired and consented before adding another phone.");
+        if (sessionId == Guid.Empty)
+            throw new ArgumentException("Pairing session id is required.", nameof(sessionId));
+        if (HasActivePairing(nowUtc))
+            throw new InvalidOperationException("A pairing session is already active.");
+        if (expiresAtUtc <= nowUtc)
+            throw new ArgumentException("Pairing expiry must be in the future.", nameof(expiresAtUtc));
+
+        PairingSessionId = sessionId;
+        PairingCode = pairingCode.Trim().ToUpperInvariant();
+        PairingExpiresAtUtc = expiresAtUtc;
+        LastError = null;
+        Touch(nowUtc);
+    }
+
+    public void ClearActivePairing(DateTime nowUtc)
+    {
+        Guard.Utc(nowUtc, nameof(nowUtc));
+        PairingSessionId = null;
+        PairingCode = null;
+        PairingExpiresAtUtc = null;
+        Touch(nowUtc);
+    }
+
     public void CompletePairing(
         Guid familyId,
         Guid desktopDeviceId,
@@ -259,9 +295,12 @@ public sealed class CloudLink
             ? ConsentVersion ?? PrivacyNoticeVersion.Current
             : NormalizeConsentVersion(activitySharingConsentVersion, nameof(activitySharingConsentVersion));
 
+        var preservingExistingFamily = IsLinked && FamilyId == familyId && DesktopDeviceId == desktopDeviceId;
         FamilyId = familyId;
         DesktopDeviceId = desktopDeviceId;
-        LinkedAtUtc = linkedAtUtc;
+        LinkedAtUtc = preservingExistingFamily && LinkedAtUtc is not null
+            ? LinkedAtUtc
+            : linkedAtUtc;
         if (ActivitySharingConsentAtUtc is null)
         {
             ActivitySharingConsentAtUtc = linkedAtUtc;

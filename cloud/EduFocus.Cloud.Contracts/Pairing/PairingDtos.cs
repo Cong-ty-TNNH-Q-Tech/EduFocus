@@ -12,7 +12,8 @@ public sealed record CreatePairingSessionRequest(
     string DesktopName,
     string Platform,
     string? AppVersion = null,
-    string? TimeZoneId = null);
+    string? TimeZoneId = null,
+    string? InstallationId = null);
 
 public sealed record PairingSessionResponse(
     Guid SessionId,

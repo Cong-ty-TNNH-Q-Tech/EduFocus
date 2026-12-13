@@ -108,11 +108,11 @@ public sealed partial class CloudLinkViewModel : ObservableObject
     public bool CanEnable => ConsentAccepted && !IsBusy;
 
     public bool CanCreateNewPairing =>
-        IsCloudEnabled && !IsLinked && !HasActivePairing && !IsBusy;
+        IsCloudEnabled && !HasActivePairing && !IsBusy;
 
     public bool ShowEnablePanel => !IsCloudEnabled;
 
-    public bool ShowPairingPanel => IsCloudEnabled && !IsLinked;
+    public bool ShowPairingPanel => IsCloudEnabled && (!IsLinked || HasPairingMaterial);
 
     public bool ShowLinkedPanel => IsLinked;
 
@@ -299,7 +299,7 @@ public sealed partial class CloudLinkViewModel : ObservableObject
         if (_pairingExpiresAtUtc is not null)
             UpdatePairingState();
 
-        if (!IsCloudEnabled || IsLinked || _refreshing || IsBusy)
+        if (!IsCloudEnabled || (IsLinked && !HasActivePairing) || _refreshing || IsBusy)
             return;
 
         var now = _timeProvider.GetUtcNow();
@@ -644,7 +644,7 @@ public sealed partial class CloudLinkViewModel : ObservableObject
                 return;
 
             IsCloudEnabled = true;
-            IsLinked = false;
+            IsLinked = snapshot.IsLinked;
             ConsentAccepted = true;
             CloudBaseUrl = pairing.CloudBaseUrl;
             ApplyPairing(pairing);

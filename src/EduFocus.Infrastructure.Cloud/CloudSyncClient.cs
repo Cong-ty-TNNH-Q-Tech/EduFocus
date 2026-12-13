@@ -51,9 +51,16 @@ public sealed class CloudSyncClient : ICloudSyncPort
         _userAgent = userAgent;
     }
 
+    public Task<CloudPairingSession> CreatePairingSessionAsync(
+        Uri cloudBaseUrl,
+        CloudPairingRequest request,
+        CancellationToken cancellationToken = default) =>
+        CreatePairingSessionAsync(cloudBaseUrl, request, existingDesktopToken: null, cancellationToken);
+
     public async Task<CloudPairingSession> CreatePairingSessionAsync(
         Uri cloudBaseUrl,
         CloudPairingRequest request,
+        string? existingDesktopToken,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(cloudBaseUrl);
@@ -63,13 +70,14 @@ public sealed class CloudSyncClient : ICloudSyncPort
             request.DesktopName,
             request.Platform,
             request.AppVersion,
-            request.TimeZoneId);
+            request.TimeZoneId,
+            request.InstallationId);
 
         var dto = await SendAndReadAsync<PairingSessionResponse>(
                 HttpMethod.Post,
                 BuildUri(cloudBaseUrl, "v1/pairing/sessions"),
                 payload,
-                desktopToken: null,
+                desktopToken: string.IsNullOrWhiteSpace(existingDesktopToken) ? null : existingDesktopToken.Trim(),
                 cancellationToken)
             .ConfigureAwait(false);
 

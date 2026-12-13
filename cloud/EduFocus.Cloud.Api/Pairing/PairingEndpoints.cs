@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using EduFocus.Cloud.Api.Auth;
+using EduFocus.Cloud.Api.Billing;
 using EduFocus.Cloud.Api.Common;
 using EduFocus.Cloud.Api.Options;
 using EduFocus.Cloud.Api.RateLimiting;
@@ -19,6 +20,7 @@ public static class PairingEndpoints
     private const int PairingLifetimeMinutes = 10;
     private const int MaxClaimAttempts = 5;
     private const int MaxCodeAttempts = 5;
+    private const int MaxInstallationIdLength = 128;
 
     public static IEndpointRouteBuilder MapPairingEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -43,6 +45,8 @@ public static class PairingEndpoints
         HttpContext httpContext,
         CloudDbContext db,
         PairingCodeHasher codeHasher,
+        IFamilyEntitlementEvaluator entitlementEvaluator,
+        TimeProvider timeProvider,
         IOptions<CloudApiOptions> apiOptions,
         CancellationToken cancellationToken)
     {
@@ -88,12 +92,48 @@ public static class PairingEndpoints
             return ApiResults.InvalidRequest("Phiên bản ứng dụng không hợp lệ.");
         }
 
+        var installationId = request.InstallationId?.Trim();
+        if (installationId is not null
+            && (installationId.Length > MaxInstallationIdLength || installationId.Any(char.IsControl)))
+        {
+            return ApiResults.InvalidRequest("Mã cài đặt thiết bị không hợp lệ.");
+        }
+
         if (!TimeZones.TryNormalize(request.TimeZoneId, out var timeZoneId))
         {
             return ApiResults.InvalidTimeZone();
         }
 
-        var now = DateTimeOffset.UtcNow;
+        var authHeader = httpContext.Request.Headers.Authorization.ToString();
+        if (!string.IsNullOrWhiteSpace(authHeader) && httpContext.User.Identity?.IsAuthenticated != true)
+        {
+            return ApiResults.Error(
+                StatusCodes.Status401Unauthorized,
+                "unauthorized",
+                "Thiết bị chưa được xác thực.");
+        }
+
+        var now = timeProvider.GetUtcNow();
+        var cloudBaseUrl = apiOptions.Value.PublicBaseUrl.TrimEnd('/');
+
+        if (httpContext.User.Identity?.IsAuthenticated == true)
+        {
+            return await CreateSessionForExistingFamilyAsync(
+                httpContext,
+                db,
+                codeHasher,
+                entitlementEvaluator,
+                desktopName,
+                platform,
+                appVersion,
+                authHeader,
+                cloudBaseUrl,
+                now,
+                cancellationToken);
+        }
+
+        await using var transaction = await db.BeginImmediateTransactionAsync(cancellationToken);
+
         var family = new Family
         {
             Id = Guid.NewGuid(),
@@ -142,6 +182,45 @@ public static class PairingEndpoints
             TimeZoneId = timeZoneId,
             UpdatedAtUtc = now,
         });
+
+        if (!string.IsNullOrWhiteSpace(installationId))
+        {
+            var anchorHash = codeHasher.Hash("trial-anchor:" + installationId);
+            var anchorJson = JsonSerializer.Serialize(new { anchor = anchorHash }, ApiJson.Options);
+            var earliestAnchorUtc = await db.CloudAuditLogs
+                .AsNoTracking()
+                .Where(a => a.Action == FamilyEntitlementEvaluator.PairingInstallationAnchorAction
+                    && a.MetadataJson == anchorJson)
+                .OrderBy(a => a.CreatedAtUtc)
+                .Select(a => (DateTimeOffset?)a.CreatedAtUtc)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (earliestAnchorUtc is { } firstSeenAtUtc && firstSeenAtUtc < now)
+            {
+                db.CloudAuditLogs.Add(new CloudAuditLog
+                {
+                    Id = Guid.NewGuid(),
+                    FamilyId = family.Id,
+                    ActorDeviceId = desktop.Id,
+                    Action = FamilyEntitlementEvaluator.TrialInheritedAnchorAction,
+                    MetadataJson = "{}",
+                    CreatedAtUtc = firstSeenAtUtc,
+                });
+            }
+            else
+            {
+                db.CloudAuditLogs.Add(new CloudAuditLog
+                {
+                    Id = Guid.NewGuid(),
+                    FamilyId = null,
+                    ActorDeviceId = null,
+                    Action = FamilyEntitlementEvaluator.PairingInstallationAnchorAction,
+                    MetadataJson = anchorJson,
+                    CreatedAtUtc = now,
+                });
+            }
+        }
+
         db.CloudAuditLogs.Add(CloudAudit.Create(
             family.Id,
             desktop.Id,
@@ -149,21 +228,9 @@ public static class PairingEndpoints
             now,
             new { sessionId = session.Id }));
 
-        for (var attempt = 0; ; attempt++)
-        {
-            try
-            {
-                await db.SaveChangesAsync(cancellationToken);
-                break;
-            }
-            catch (DbUpdateException) when (attempt < MaxCodeAttempts - 1)
-            {
-                code = PairingCode.Create();
-                session.CodeHash = codeHasher.Hash(code);
-            }
-        }
+        await SaveWithCodeCollisionRetryAsync(db, codeHasher, session, () => code = PairingCode.Create(), () => code, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
-        var cloudBaseUrl = apiOptions.Value.PublicBaseUrl.TrimEnd('/');
         var pairingUri = PairingUri.Build(cloudBaseUrl, session.Id, code);
 
         return Results.Ok(new PairingSessionResponse(
@@ -175,10 +242,230 @@ public static class PairingEndpoints
             cloudBaseUrl));
     }
 
+    private static async Task<IResult> CreateSessionForExistingFamilyAsync(
+        HttpContext httpContext,
+        CloudDbContext db,
+        PairingCodeHasher codeHasher,
+        IFamilyEntitlementEvaluator entitlementEvaluator,
+        string desktopName,
+        string platform,
+        string? appVersion,
+        string authHeader,
+        string cloudBaseUrl,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var existingFamilyId = httpContext.User.FamilyId();
+        var callerDeviceId = httpContext.User.DeviceId();
+        var callerKind = httpContext.User.DeviceKind();
+
+        if (callerKind == DeviceKind.Mobile
+            && !httpContext.User.HasClaim(DeviceScopes.ClaimType, DeviceScopes.FamilyAdmin))
+        {
+            return ApiResults.Forbidden("Chỉ ứng dụng phụ huynh có quyền quản trị gia đình mới được thêm máy tính học sinh.");
+        }
+
+        await using var transaction = await db.BeginImmediateTransactionAsync(cancellationToken);
+
+        var family = await db.Families
+            .AsNoTracking()
+            .FirstOrDefaultAsync(f => f.Id == existingFamilyId && f.DeletedAtUtc == null, cancellationToken);
+        if (family is null)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return ApiResults.Error(
+                StatusCodes.Status401Unauthorized,
+                "unauthorized",
+                "Gia đình không tồn tại hoặc đã bị xóa.");
+        }
+
+        var entitlement = await entitlementEvaluator.EvaluateFamilyAsync(existingFamilyId, cancellationToken);
+
+        if (callerKind == DeviceKind.Desktop)
+        {
+            var desktop = await db.Devices
+                .FirstOrDefaultAsync(
+                    d => d.Id == callerDeviceId
+                        && d.FamilyId == existingFamilyId
+                        && d.Kind == DeviceKind.Desktop
+                        && d.RevokedAtUtc == null,
+                    cancellationToken);
+            if (desktop is null)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return ApiResults.Error(
+                    StatusCodes.Status401Unauthorized,
+                    "unauthorized",
+                    "Thiết bị máy tính đã bị thu hồi.");
+            }
+
+            var activeMobileCount = await db.Devices
+                .CountAsync(
+                    d => d.FamilyId == existingFamilyId
+                        && d.Kind == DeviceKind.Mobile
+                        && d.RevokedAtUtc == null,
+                    cancellationToken);
+            if (entitlement is not null && activeMobileCount >= entitlement.MaxMobileDevices)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return ApiResults.Error(
+                    StatusCodes.Status409Conflict,
+                    "device_limit_reached",
+                    $"Gói hiện tại chỉ hỗ trợ tối đa {entitlement.MaxMobileDevices} điện thoại phụ huynh. Hãy thu hồi thiết bị cũ hoặc nâng cấp gói.");
+            }
+
+            desktop.DisplayName = desktopName;
+            desktop.Platform = platform;
+            if (!string.IsNullOrWhiteSpace(appVersion))
+            {
+                desktop.AppVersion = appVersion;
+            }
+
+            desktop.LastSeenAtUtc = now;
+
+            await db.PairingSessions
+                .Where(s => s.DesktopDeviceId == desktop.Id && s.ClaimedAtUtc == null && s.ExpiresAtUtc > now)
+                .ExecuteUpdateAsync(
+                    setters => setters.SetProperty(s => s.ExpiresAtUtc, now),
+                    cancellationToken);
+
+            var code = PairingCode.Create();
+            var session = new PairingSession
+            {
+                Id = Guid.NewGuid(),
+                FamilyId = existingFamilyId,
+                DesktopDeviceId = desktop.Id,
+                CodeHash = codeHasher.Hash(code),
+                CreatedAtUtc = now,
+                ExpiresAtUtc = now.AddMinutes(PairingLifetimeMinutes),
+            };
+            db.PairingSessions.Add(session);
+            db.CloudAuditLogs.Add(CloudAudit.Create(
+                existingFamilyId,
+                desktop.Id,
+                "PairingCreated",
+                now,
+                new { sessionId = session.Id, attachedExistingFamily = true }));
+
+            await SaveWithCodeCollisionRetryAsync(db, codeHasher, session, () => code = PairingCode.Create(), () => code, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+
+            var existingBearerToken = authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
+                ? authHeader["Bearer ".Length..].Trim()
+                : string.Empty;
+            var pairingUri = PairingUri.Build(cloudBaseUrl, session.Id, code);
+
+            return Results.Ok(new PairingSessionResponse(
+                session.Id,
+                code,
+                pairingUri,
+                session.ExpiresAtUtc,
+                existingBearerToken,
+                cloudBaseUrl));
+        }
+        else
+        {
+            var activeDesktopCount = await db.Devices
+                .CountAsync(
+                    d => d.FamilyId == existingFamilyId
+                        && d.Kind == DeviceKind.Desktop
+                        && d.RevokedAtUtc == null,
+                    cancellationToken);
+            if (entitlement is not null && activeDesktopCount >= entitlement.MaxDesktopDevices)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return ApiResults.Error(
+                    StatusCodes.Status409Conflict,
+                    "device_limit_reached",
+                    $"Gói hiện tại chỉ hỗ trợ tối đa {entitlement.MaxDesktopDevices} máy tính học sinh. Hãy thu hồi máy tính cũ hoặc nâng cấp gói.");
+            }
+
+            var newDesktop = new Device
+            {
+                Id = Guid.NewGuid(),
+                FamilyId = existingFamilyId,
+                Kind = DeviceKind.Desktop,
+                DisplayName = desktopName,
+                Platform = platform,
+                AppVersion = appVersion,
+                CreatedAtUtc = now,
+                LastSeenAtUtc = now,
+            };
+            var (desktopToken, desktopTokenHash) = DeviceTokenService.Create(DeviceKind.Desktop);
+            var desktopTokenEntity = new DeviceToken
+            {
+                Id = Guid.NewGuid(),
+                DeviceId = newDesktop.Id,
+                TokenHash = desktopTokenHash,
+                Scopes = DeviceScopes.Desktop,
+                CreatedAtUtc = now,
+            };
+            var code = PairingCode.Create();
+            var session = new PairingSession
+            {
+                Id = Guid.NewGuid(),
+                FamilyId = existingFamilyId,
+                DesktopDeviceId = newDesktop.Id,
+                CodeHash = codeHasher.Hash(code),
+                CreatedAtUtc = now,
+                ExpiresAtUtc = now.AddMinutes(PairingLifetimeMinutes),
+                ClaimedAtUtc = now,
+                ClaimedByDeviceId = callerDeviceId,
+            };
+
+            db.Devices.Add(newDesktop);
+            db.DeviceTokens.Add(desktopTokenEntity);
+            db.PairingSessions.Add(session);
+            db.CloudAuditLogs.Add(CloudAudit.Create(
+                existingFamilyId,
+                callerDeviceId,
+                "PairingCreated",
+                now,
+                new { sessionId = session.Id, desktopDeviceId = newDesktop.Id, attachedExistingFamily = true }));
+
+            await SaveWithCodeCollisionRetryAsync(db, codeHasher, session, () => code = PairingCode.Create(), () => code, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+
+            var pairingUri = PairingUri.Build(cloudBaseUrl, session.Id, code);
+            return Results.Ok(new PairingSessionResponse(
+                session.Id,
+                code,
+                pairingUri,
+                session.ExpiresAtUtc,
+                desktopToken,
+                cloudBaseUrl));
+        }
+    }
+
+    private static async Task SaveWithCodeCollisionRetryAsync(
+        CloudDbContext db,
+        PairingCodeHasher codeHasher,
+        PairingSession session,
+        Action regenerateCode,
+        Func<string> currentCode,
+        CancellationToken cancellationToken)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken);
+                break;
+            }
+            catch (DbUpdateException) when (attempt < MaxCodeAttempts - 1)
+            {
+                regenerateCode();
+                session.CodeHash = codeHasher.Hash(currentCode());
+            }
+        }
+    }
+
     private static async Task<IResult> ClaimAsync(
         HttpContext httpContext,
         CloudDbContext db,
         PairingCodeHasher codeHasher,
+        IFamilyEntitlementEvaluator entitlementEvaluator,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
         if (!httpContext.Request.HasJsonContentType())
@@ -233,7 +520,16 @@ public static class PairingEndpoints
             return ApiResults.InvalidTimeZone();
         }
 
-        var now = DateTimeOffset.UtcNow;
+        var authHeader = httpContext.Request.Headers.Authorization.ToString();
+        if (!string.IsNullOrWhiteSpace(authHeader) && httpContext.User.Identity?.IsAuthenticated != true)
+        {
+            return ApiResults.Error(
+                StatusCodes.Status401Unauthorized,
+                "unauthorized",
+                "Thiết bị chưa được xác thực.");
+        }
+
+        var now = timeProvider.GetUtcNow();
         var codeHash = codeHasher.Hash(normalizedCode);
         var legacyCodeHash = PairingCode.Hash(normalizedCode);
         PairingSession? session;
@@ -276,6 +572,8 @@ public static class PairingEndpoints
             return ApiResults.PairingUnavailable();
         }
 
+        await using var transaction = await db.BeginImmediateTransactionAsync(cancellationToken);
+
         var desktop = await db.Devices
             .AsNoTracking()
             .FirstOrDefaultAsync(d => d.Id == session.DesktopDeviceId, cancellationToken);
@@ -284,7 +582,131 @@ public static class PairingEndpoints
             .FirstOrDefaultAsync(f => f.Id == session.FamilyId, cancellationToken);
         if (desktop is null || desktop.RevokedAtUtc is not null || family is null || family.DeletedAtUtc is not null)
         {
+            await transaction.RollbackAsync(cancellationToken);
             return ApiResults.PairingUnavailable();
+        }
+
+        // If an already-authenticated parent phone (family:admin) claims a brand-new standalone
+        // Desktop pairing session, adopt that Desktop into the parent's existing Family while
+        // enforcing MaxDesktopDevices on the existing Family.
+        if (httpContext.User.Identity?.IsAuthenticated == true
+            && httpContext.User.DeviceKind() == DeviceKind.Mobile
+            && httpContext.User.HasClaim(DeviceScopes.ClaimType, DeviceScopes.FamilyAdmin))
+        {
+            var callerFamilyId = httpContext.User.FamilyId();
+            var callerMobileId = httpContext.User.DeviceId();
+            if (callerFamilyId != family.Id)
+            {
+                var callerFamily = await db.Families
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(f => f.Id == callerFamilyId && f.DeletedAtUtc == null, cancellationToken);
+                var shellHasMobiles = await db.Devices
+                    .AnyAsync(d => d.FamilyId == family.Id && d.Kind == DeviceKind.Mobile, cancellationToken);
+                var shellHasSubscription = await db.FamilySubscriptions
+                    .AnyAsync(s => s.FamilyId == family.Id, cancellationToken);
+
+                if (callerFamily is not null && !shellHasMobiles && !shellHasSubscription)
+                {
+                    var callerEntitlement = await entitlementEvaluator.EvaluateFamilyAsync(callerFamilyId, cancellationToken);
+                    var activeDesktopsInCallerFamily = await db.Devices
+                        .CountAsync(
+                            d => d.FamilyId == callerFamilyId
+                                && d.Kind == DeviceKind.Desktop
+                                && d.RevokedAtUtc == null,
+                            cancellationToken);
+                    if (callerEntitlement is not null && activeDesktopsInCallerFamily >= callerEntitlement.MaxDesktopDevices)
+                    {
+                        await transaction.RollbackAsync(cancellationToken);
+                        return ApiResults.Error(
+                            StatusCodes.Status409Conflict,
+                            "device_limit_reached",
+                            $"Gói hiện tại chỉ hỗ trợ tối đa {callerEntitlement.MaxDesktopDevices} máy tính học sinh. Hãy thu hồi máy tính cũ hoặc nâng cấp gói.");
+                    }
+
+                    var adopted = await db.PairingSessions
+                        .Where(s => s.Id == session.Id
+                            && s.ClaimedAtUtc == null
+                            && s.ExpiresAtUtc > now
+                            && s.AttemptCount < MaxClaimAttempts)
+                        .ExecuteUpdateAsync(
+                            setters => setters
+                                .SetProperty(s => s.FamilyId, callerFamilyId)
+                                .SetProperty(s => s.ClaimedAtUtc, now)
+                                .SetProperty(s => s.ClaimedByDeviceId, callerMobileId),
+                            cancellationToken);
+                    if (adopted == 0)
+                    {
+                        await transaction.RollbackAsync(cancellationToken);
+                        return ApiResults.PairingUnavailable();
+                    }
+
+                    await db.Devices
+                        .Where(d => d.Id == desktop.Id && d.FamilyId == family.Id)
+                        .ExecuteUpdateAsync(
+                            setters => setters.SetProperty(d => d.FamilyId, callerFamilyId),
+                            cancellationToken);
+                    await db.Families
+                        .Where(f => f.Id == family.Id && f.DeletedAtUtc == null)
+                        .ExecuteUpdateAsync(
+                            setters => setters.SetProperty(f => f.DeletedAtUtc, now),
+                            cancellationToken);
+
+                    db.CloudAuditLogs.Add(CloudAudit.Create(
+                        callerFamilyId,
+                        callerMobileId,
+                        "PairingClaimed",
+                        now,
+                        new { sessionId = session.Id, desktopDeviceId = desktop.Id, adoptedIntoExistingFamily = true }));
+                    await db.SaveChangesAsync(cancellationToken);
+                    await transaction.CommitAsync(cancellationToken);
+
+                    var existingMobileBearer = authHeader.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
+                        ? authHeader["Bearer ".Length..].Trim()
+                        : string.Empty;
+
+                    return Results.Ok(new ClaimPairingResponse(
+                        existingMobileBearer,
+                        callerFamilyId,
+                        callerMobileId,
+                        desktop.DisplayName,
+                        callerFamily.TimeZoneId,
+                        now));
+                }
+            }
+        }
+
+        var entitlement = await entitlementEvaluator.EvaluateFamilyAsync(family.Id, cancellationToken);
+        if (entitlement is not null)
+        {
+            var activeMobileCount = await db.Devices
+                .CountAsync(
+                    d => d.FamilyId == family.Id
+                        && d.Kind == DeviceKind.Mobile
+                        && d.RevokedAtUtc == null,
+                    cancellationToken);
+            if (activeMobileCount >= entitlement.MaxMobileDevices)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return ApiResults.Error(
+                    StatusCodes.Status409Conflict,
+                    "device_limit_reached",
+                    $"Gói hiện tại chỉ hỗ trợ tối đa {entitlement.MaxMobileDevices} điện thoại phụ huynh. Hãy thu hồi thiết bị cũ hoặc nâng cấp gói.");
+            }
+
+            var activeDesktopCount = await db.Devices
+                .CountAsync(
+                    d => d.FamilyId == family.Id
+                        && d.Kind == DeviceKind.Desktop
+                        && d.RevokedAtUtc == null,
+                    cancellationToken);
+            if (activeDesktopCount > entitlement.MaxDesktopDevices)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return ApiResults.Error(
+                    StatusCodes.Status409Conflict,
+                    "device_limit_reached",
+                    $"Gói hiện tại chỉ hỗ trợ tối đa {entitlement.MaxDesktopDevices} máy tính học sinh. Hãy thu hồi máy tính cũ hoặc nâng cấp gói.");
+            }
         }
 
         var mobile = new Device
@@ -308,7 +730,6 @@ public static class PairingEndpoints
             CreatedAtUtc = now,
         };
 
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         db.Devices.Add(mobile);
         db.DeviceTokens.Add(mobileTokenEntity);
         db.CloudAuditLogs.Add(CloudAudit.Create(
@@ -350,6 +771,7 @@ public static class PairingEndpoints
         Guid sessionId,
         CloudDbContext db,
         HttpContext httpContext,
+        TimeProvider timeProvider,
         CancellationToken cancellationToken)
     {
         var deviceId = httpContext.User.DeviceId();
@@ -373,7 +795,7 @@ public static class PairingEndpoints
                 .FirstOrDefaultAsync(cancellationToken);
         }
 
-        var now = DateTimeOffset.UtcNow;
+        var now = timeProvider.GetUtcNow();
         var status = session.ClaimedAtUtc is not null
             ? PairingSessionStatus.Claimed
             : session.ExpiresAtUtc <= now
