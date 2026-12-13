@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { X } from 'lucide-react';
+import { LayoutGrid, X } from 'lucide-react';
 import type { MacAppDefinition, MacAppId } from '../../data/macDesktopData';
 import { MacAppIcon } from './MacAppIcon';
 
@@ -46,33 +46,34 @@ export function MacLaunchpadModal({
       role="dialog"
       aria-modal="true"
       aria-label="Launchpad"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-2xl"
+      className="mac-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4"
       onClick={onClose}
     >
       <div
-        className="animate-window-open relative w-full max-w-4xl rounded-3xl border border-white/20 bg-slate-900/75 p-6 shadow-2xl sm:p-10"
+        className="macos-window animate-window-open relative max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-3xl p-6 sm:p-9"
         onClick={(e) => e.stopPropagation()}
       >
         <button
           type="button"
           onClick={onClose}
           aria-label={closeLabel}
-          className="absolute right-4 top-4 inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-white/10 text-slate-200 transition hover:bg-white/20 hover:text-white"
+          className="mac-chip absolute right-4 top-4 inline-flex h-9 w-9 items-center justify-center rounded-full"
         >
           <X className="h-4 w-4" />
         </button>
 
         <div className="mx-auto max-w-2xl text-center">
-          <p className="font-mono text-xs font-semibold tracking-widest text-fuchsia-300">
-            MACOS LAUNCHPAD
-          </p>
-          <h2 className="mt-1.5 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+          <span className="mac-pill-violet inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-mono text-[11px] font-bold tracking-wider">
+            <LayoutGrid className="h-3.5 w-3.5 shrink-0" />
+            <span>MACOS LAUNCHPAD</span>
+          </span>
+          <h2 className="mac-text-primary mt-2.5 text-2xl font-extrabold tracking-tight sm:text-3xl">
             {heading}
           </h2>
-          <p className="mt-2 text-sm text-slate-300">{subheading}</p>
+          <p className="mac-text-secondary mt-1.5 text-sm">{subheading}</p>
         </div>
 
-        <div className="mt-8 grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4">
+        <div className="mt-7 grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:grid-cols-4">
           {apps.map((app) => {
             const isCurrent = app.id === activeAppId;
             return (
@@ -83,10 +84,10 @@ export function MacLaunchpadModal({
                   onSelectApp(app.id);
                   onClose();
                 }}
-                className={`group flex flex-col items-center rounded-2xl border p-4 text-center transition hover:-translate-y-1.5 ${
+                className={`group flex flex-col items-center rounded-2xl p-4 text-center transition hover:-translate-y-1 ${
                   isCurrent
-                    ? 'border-cyan-400/50 bg-indigo-500/25 ring-1 ring-cyan-300/40'
-                    : 'border-white/10 bg-white/5 hover:border-white/25 hover:bg-white/12'
+                    ? 'mac-indigo-card ring-2 ring-blue-500/45'
+                    : 'mac-card hover:border-blue-500/40'
                 }`}
               >
                 <MacAppIcon
@@ -95,10 +96,12 @@ export function MacLaunchpadModal({
                   size="xl"
                   badge={app.badge}
                 />
-                <span className="mt-3 text-sm font-bold text-white group-hover:text-cyan-200">
+                <span className="mac-text-primary mt-3 text-sm font-bold group-hover:text-blue-600">
                   {app.shortName}
                 </span>
-                <span className="mt-1 line-clamp-2 text-xs text-slate-300">{app.subtitle}</span>
+                <span className="mac-text-secondary mt-1 line-clamp-2 text-xs">
+                  {app.subtitle}
+                </span>
               </button>
             );
           })}

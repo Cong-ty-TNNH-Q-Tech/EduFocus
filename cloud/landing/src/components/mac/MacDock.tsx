@@ -28,13 +28,10 @@ function getFisheyeScaleClass(index: number, hoveredIndex: number | null): strin
   }
   const distance = Math.abs(index - hoveredIndex);
   if (distance === 0) {
-    return '-translate-y-3.5 scale-125 z-20';
+    return 'sm:-translate-y-3 sm:scale-120 z-20';
   }
   if (distance === 1) {
-    return '-translate-y-2 scale-110 z-10';
-  }
-  if (distance === 2) {
-    return '-translate-y-1 scale-105';
+    return 'sm:-translate-y-1.5 sm:scale-108 z-10';
   }
   return 'translate-y-0 scale-100';
 }
@@ -67,11 +64,13 @@ export function MacDock({
       aria-label="macOS Application Dock"
       onMouseLeave={() => setHoveredIdx(null)}
       className={`z-40 mx-auto flex w-full max-w-full justify-center px-2 pb-2 pt-1 transition ${
-        isWindowFullscreen ? 'fixed bottom-0 inset-x-0 opacity-0 hover:opacity-100 focus-within:opacity-100' : 'relative'
+        isWindowFullscreen
+          ? 'fixed inset-x-0 bottom-0 opacity-0 focus-within:opacity-100 hover:opacity-100'
+          : 'relative'
       }`}
     >
-      <div className="macos-dock flex max-w-full items-end gap-1.5 rounded-[24px] px-3 pb-1.5 pt-2 sm:gap-2 sm:px-3.5">
-        {/* Index 0: Authentic macOS Finder (Always has active dot in macOS!) */}
+      <div className="macos-dock macos-scroll flex max-w-full items-end gap-1.5 overflow-x-auto rounded-[22px] px-2.5 pb-1.5 pt-2 sm:gap-2 sm:overflow-visible sm:px-3.5">
+        {/* Index 0: Authentic macOS Finder */}
         <button
           type="button"
           onClick={onOpenFinder}
@@ -80,16 +79,14 @@ export function MacDock({
             bouncingId === 'finder' ? 'animate-dock-bounce' : ''
           }`}
         >
-          <span className="pointer-events-none absolute -top-9 z-30 hidden whitespace-nowrap rounded-lg border border-white/20 bg-slate-950/92 px-2.5 py-1 text-[11px] font-medium text-white shadow-xl group-hover:block group-focus-visible:block">
+          <span className="mac-dock-tooltip pointer-events-none absolute -top-10 z-30 hidden whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold group-hover:block group-focus-visible:block">
             Finder
           </span>
           <MacAppIcon appId="finder" size="md" />
           <span
             aria-hidden="true"
             className={`h-1 w-1 rounded-full ${
-              isFinderOpen || focusedSurface === null
-                ? 'bg-white/90 shadow-[0_0_6px_#ffffff]'
-                : 'bg-white/65'
+              isFinderOpen || focusedSurface === null ? 'mac-dock-dot-active' : 'mac-dock-dot opacity-60'
             }`}
           />
         </button>
@@ -102,22 +99,22 @@ export function MacDock({
           aria-pressed={isLaunchpadOpen}
           className={`dock-item-transition group relative flex shrink-0 flex-col items-center gap-1 px-0.5 focus:outline-none ${getFisheyeScaleClass(1, hoveredIdx)}`}
         >
-          <span className="pointer-events-none absolute -top-9 z-30 hidden whitespace-nowrap rounded-lg border border-white/20 bg-slate-950/92 px-2.5 py-1 text-[11px] font-medium text-white shadow-xl group-hover:block group-focus-visible:block">
+          <span className="mac-dock-tooltip pointer-events-none absolute -top-10 z-30 hidden whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold group-hover:block group-focus-visible:block">
             Launchpad · {launchpadLabel}
           </span>
           <MacAppIcon appId="launchpad" size="md" />
           <span
             aria-hidden="true"
             className={`h-1 w-1 rounded-full transition ${
-              isLaunchpadOpen ? 'bg-white shadow-[0_0_6px_#ffffff]' : 'bg-transparent'
+              isLaunchpadOpen ? 'mac-dock-dot-active' : 'bg-transparent'
             }`}
           />
         </button>
 
         {/* Left Glass Divider */}
-        <div aria-hidden="true" className="mx-0.5 mb-2.5 h-10 w-px shrink-0 bg-white/22" />
+        <div aria-hidden="true" className="mac-dock-divider mx-0.5 mb-2.5 h-9 w-px shrink-0" />
 
-        {/* Indices 2..8: All 7 EduFocus Project & Author macOS Applications */}
+        {/* Indices 2..8: All 7 EduFocus Project & Author Applications */}
         {apps.map((app, i) => {
           const dockIdx = i + 2;
           const isOpen = openAppIds.includes(app.id);
@@ -134,9 +131,8 @@ export function MacDock({
                 bouncingId === app.id ? 'animate-dock-bounce' : ''
               }`}
             >
-              {/* macOS Frosted Pill Tooltip above Dock Icon */}
-              <span className="pointer-events-none absolute -top-10 z-30 hidden whitespace-nowrap rounded-lg border border-white/22 bg-slate-950/92 px-2.5 py-1 text-[11px] font-medium text-white shadow-xl group-hover:block group-focus-visible:block">
-                <strong className="text-cyan-300">{app.shortName}</strong> ·{' '}
+              <span className="mac-dock-tooltip pointer-events-none absolute -top-10 z-30 hidden whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-medium group-hover:block group-focus-visible:block">
+                <strong className="mac-accent-indigo font-bold">{app.shortName}</strong> ·{' '}
                 {app.subtitle || tooltipSuffix}
               </span>
 
@@ -147,14 +143,13 @@ export function MacDock({
                 badge={app.badge}
               />
 
-              {/* Authentic macOS Running Indicator Dot (ONLY lit when app is actually open!) */}
               <span
                 aria-hidden="true"
                 className={`h-1 w-1 rounded-full transition ${
                   isFocused
-                    ? 'bg-cyan-300 shadow-[0_0_8px_#67e8f9]'
+                    ? 'mac-dock-dot-active'
                     : isOpen
-                      ? 'bg-white/85'
+                      ? 'mac-dock-dot'
                       : 'bg-transparent'
                 }`}
               />
@@ -162,10 +157,10 @@ export function MacDock({
           );
         })}
 
-        {/* Right Glass Divider (Minimized Windows Stack + Trash, just like real macOS Dock!) */}
-        <div aria-hidden="true" className="mx-0.5 mb-2.5 h-10 w-px shrink-0 bg-white/22" />
+        {/* Right Glass Divider */}
+        <div aria-hidden="true" className="mac-dock-divider mx-0.5 mb-2.5 h-9 w-px shrink-0" />
 
-        {/* Minimized Windows Stack (appears dynamically when user clicks Yellow Minimize 🟡) */}
+        {/* Minimized Windows Stack */}
         {minimizedApps.map((minApp, j) => {
           const idx = apps.length + 2 + j;
           return (
@@ -179,9 +174,9 @@ export function MacDock({
                   ? `Khôi phục cửa sổ ${minApp.shortName}`
                   : `Restore ${minApp.shortName} window`
               }
-              className={`dock-item-transition group relative flex shrink-0 flex-col items-center gap-1 px-0.5 opacity-85 hover:opacity-100 focus:outline-none ${getFisheyeScaleClass(idx, hoveredIdx)}`}
+              className={`dock-item-transition group relative flex shrink-0 flex-col items-center gap-1 px-0.5 opacity-90 hover:opacity-100 focus:outline-none ${getFisheyeScaleClass(idx, hoveredIdx)}`}
             >
-              <span className="pointer-events-none absolute -top-9 z-30 hidden whitespace-nowrap rounded-lg border border-amber-300/30 bg-slate-950/92 px-2.5 py-1 text-[11px] font-medium text-amber-200 shadow-xl group-hover:block">
+              <span className="mac-dock-tooltip pointer-events-none absolute -top-10 z-30 hidden whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold group-hover:block">
                 {isVi ? `Đã thu nhỏ: ${minApp.shortName}` : `Minimized: ${minApp.shortName}`}
               </span>
               <MacAppIcon
@@ -189,7 +184,7 @@ export function MacDock({
                 gradientClass={minApp.gradientClass}
                 size="sm"
               />
-              <span aria-hidden="true" className="h-1 w-1 rounded-full bg-amber-300" />
+              <span aria-hidden="true" className="h-1 w-1 rounded-full bg-amber-500" />
             </button>
           );
         })}
@@ -205,14 +200,14 @@ export function MacDock({
             hoveredIdx,
           )}`}
         >
-          <span className="pointer-events-none absolute -top-9 z-30 hidden whitespace-nowrap rounded-lg border border-white/20 bg-slate-950/92 px-2.5 py-1 text-[11px] font-medium text-white shadow-xl group-hover:block group-focus-visible:block">
+          <span className="mac-dock-tooltip pointer-events-none absolute -top-10 z-30 hidden whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold group-hover:block group-focus-visible:block">
             {isVi ? 'Thùng rác' : 'Trash'}
           </span>
           <MacAppIcon appId="trash" size="md" />
           <span
             aria-hidden="true"
             className={`h-1 w-1 rounded-full ${
-              isTrashOpen ? 'bg-white/90' : 'bg-transparent'
+              isTrashOpen ? 'mac-dock-dot-active' : 'bg-transparent'
             }`}
           />
         </button>

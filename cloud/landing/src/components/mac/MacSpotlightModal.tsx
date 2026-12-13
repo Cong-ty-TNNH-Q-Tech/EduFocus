@@ -132,15 +132,15 @@ export function MacSpotlightModal({
       role="dialog"
       aria-modal="true"
       aria-label="Spotlight Search"
-      className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/65 px-4 pt-20 backdrop-blur-md"
+      className="mac-modal-backdrop fixed inset-0 z-50 flex items-start justify-center px-4 pt-16 sm:pt-20"
       onClick={onClose}
     >
       <div
         className="macos-window animate-window-open w-full max-w-2xl overflow-hidden rounded-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center gap-3 border-b border-white/12 px-4 py-3.5">
-          <Search className="h-5 w-5 shrink-0 text-cyan-300" />
+        <div className="mac-divider flex items-center gap-3 border-b px-4 py-3.5">
+          <Search className="mac-accent-blue h-5 w-5 shrink-0" />
           <input
             ref={inputRef}
             type="search"
@@ -153,13 +153,16 @@ export function MacSpotlightModal({
               }
             }}
             placeholder={data.spotlightPlaceholder}
-            className="w-full bg-transparent text-sm text-white placeholder-slate-400 focus:outline-none sm:text-base"
+            className="mac-text-primary w-full bg-transparent text-sm placeholder:text-slate-400 focus:outline-none sm:text-base"
           />
+          <span className="mac-chip hidden shrink-0 rounded-md px-2 py-0.5 font-mono text-[10px] font-semibold sm:inline-block">
+            ESC
+          </span>
           <button
             type="button"
             onClick={onClose}
             aria-label={locale === 'vi' ? 'Đóng tìm kiếm' : 'Close search'}
-            className="rounded-lg p-1 text-slate-400 transition hover:bg-white/10 hover:text-white"
+            className="mac-chip rounded-lg p-1.5"
           >
             <X className="h-4 w-4" />
           </button>
@@ -167,7 +170,7 @@ export function MacSpotlightModal({
 
         <div className="macos-scroll max-h-96 overflow-y-auto p-2">
           {filtered.length === 0 ? (
-            <p className="px-4 py-8 text-center text-sm text-slate-400">
+            <p className="mac-text-muted px-4 py-8 text-center text-sm">
               {locale === 'vi'
                 ? 'Không tìm thấy mục phù hợp. Hãy thử từ khóa: Đào Duy Hưng, Nguyễn Trường Giang, Ánh mắt, E2EE...'
                 : 'No matching items found. Try: Đào Duy Hưng, Nguyễn Trường Giang, Gaze, E2EE...'}
@@ -182,18 +185,20 @@ export function MacSpotlightModal({
                     onSelectApp(item.appId);
                     onClose();
                   }}
-                  className="group flex items-center gap-3 rounded-xl px-3 py-2.5 text-left transition hover:bg-indigo-500/30"
+                  className="group flex items-center gap-3 rounded-xl px-3 py-2.5 text-left transition hover:bg-blue-600/12"
                 >
                   <MacAppIcon appId={item.appId} gradientClass={item.gradientClass} size="sm" />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-semibold text-white group-hover:text-cyan-200">
+                    <span className="mac-text-primary block truncate text-sm font-semibold">
                       {item.title}
                     </span>
-                    <span className="block truncate text-xs text-slate-300">{item.subtitle}</span>
+                    <span className="mac-text-secondary block truncate text-xs">
+                      {item.subtitle}
+                    </span>
                   </span>
-                  <span className="hidden shrink-0 items-center gap-1 rounded-md border border-white/12 bg-white/6 px-2 py-0.5 text-[10px] font-semibold text-slate-200 sm:inline-flex">
+                  <span className="mac-chip hidden shrink-0 items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-semibold sm:inline-flex">
                     <span>{item.category}</span>
-                    <CornerDownLeft className="h-3 w-3 text-cyan-300" />
+                    <CornerDownLeft className="mac-accent-blue h-3 w-3" />
                   </span>
                 </button>
               ))}

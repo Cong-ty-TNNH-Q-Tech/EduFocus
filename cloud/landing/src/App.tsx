@@ -94,7 +94,8 @@ function resolveContextZone(x: number, y: number): ContextZone {
 export function App({ initialLocale = 'vi', initialAppId }: AppProps) {
   const [locale, setLocale] = useState<Locale>(initialLocale);
   const { theme, setTheme, toggleTheme } = useLandingTheme();
-  // By default on boot: pure clean MacBook Desktop (unless deep-linked via /privacy, /dpia, /security, /architecture, etc.)
+
+  // Clean MacBook Desktop on boot (unless deep-linked via /privacy, /dpia, /security, /architecture, etc.)
   const [openAppIds, setOpenAppIds] = useState<readonly MacAppId[]>(
     initialAppId ? [initialAppId] : [],
   );
@@ -110,7 +111,7 @@ export function App({ initialLocale = 'vi', initialAppId }: AppProps) {
   const [wallpaper, setWallpaper] = useState<MacWallpaperId>('sequoia');
   const [brightness, setBrightness] = useState<MacBrightnessLevel>('full');
   const [focusModeOn, setFocusModeOn] = useState<boolean>(true);
-  const [stageManagerOn, setStageManagerOn] = useState<boolean>(true);
+  const [stageManagerOn, setStageManagerOn] = useState<boolean>(false);
 
   // macOS System Modals
   const [isLaunchpadOpen, setIsLaunchpadOpen] = useState<boolean>(false);
@@ -412,6 +413,7 @@ export function App({ initialLocale = 'vi', initialAppId }: AppProps) {
           onMinimizeWindow={handleMinimizeFocusedWindow}
           onToggleWindowFullscreen={() => setIsWindowFullscreen((prev) => !prev)}
           onOpenLaunchpad={() => setIsLaunchpadOpen(true)}
+          onOpenSpotlight={() => setIsSpotlightOpen(true)}
         >
           <MacFinderView
             locale={locale}
@@ -438,6 +440,7 @@ export function App({ initialLocale = 'vi', initialAppId }: AppProps) {
           onMinimizeWindow={handleMinimizeFocusedWindow}
           onToggleWindowFullscreen={() => setIsWindowFullscreen((prev) => !prev)}
           onOpenLaunchpad={() => setIsLaunchpadOpen(true)}
+          onOpenSpotlight={() => setIsSpotlightOpen(true)}
         >
           <MacTrashView locale={locale} onOpenApp={handleOpenApp} />
         </MacWindow>
@@ -497,6 +500,7 @@ export function App({ initialLocale = 'vi', initialAppId }: AppProps) {
         onMinimizeWindow={handleMinimizeFocusedWindow}
         onToggleWindowFullscreen={() => setIsWindowFullscreen((prev) => !prev)}
         onOpenLaunchpad={() => setIsLaunchpadOpen(true)}
+        onOpenSpotlight={() => setIsSpotlightOpen(true)}
       >
         {bodyNode}
       </MacWindow>
@@ -507,7 +511,7 @@ export function App({ initialLocale = 'vi', initialAppId }: AppProps) {
 
   return (
     <div
-      className={`${wallpaperClass} macos-theme-root relative flex h-screen w-screen flex-col justify-between overflow-hidden select-none text-slate-100`}
+      className={`${wallpaperClass} mac-text-primary relative flex h-screen w-screen flex-col justify-between overflow-hidden select-none`}
     >
       {/* Display Brightness Simulation Overlay (Control Center) */}
       {brightness !== 'full' ? (
@@ -584,6 +588,7 @@ export function App({ initialLocale = 'vi', initialAppId }: AppProps) {
           authors={content.authorsApp.members}
           onOpenApp={handleOpenApp}
           onOpenFinder={handleOpenFinder}
+          onOpenLaunchpad={() => setIsLaunchpadOpen(true)}
           onToggleBrowserFullscreen={handleToggleBrowserFullscreen}
           onContextMenuDesktop={(x, y) => setContextZone(resolveContextZone(x, y))}
           windowElement={renderFocusedWindow()}

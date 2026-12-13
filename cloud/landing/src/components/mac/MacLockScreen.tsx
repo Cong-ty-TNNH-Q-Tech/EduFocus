@@ -68,7 +68,7 @@ export function MacLockScreen({
       aria-modal="true"
       aria-label="macOS Lock Screen"
       onClick={onUnlock}
-      className={`${wallpaperClass} fixed inset-0 z-50 flex cursor-pointer select-none flex-col items-center justify-between py-14 text-center text-white`}
+      className={`${wallpaperClass} macos-lockscreen fixed inset-0 z-50 flex cursor-pointer select-none flex-col items-center justify-between py-14 text-center text-white`}
     >
       {/* Iconic macOS Sonoma / Sequoia Lock Screen Top Clock */}
       <div>
@@ -92,7 +92,7 @@ export function MacLockScreen({
             e.stopPropagation();
             onUnlock();
           }}
-          className="mt-3 inline-flex items-center gap-2 rounded-full border border-white/25 bg-slate-950/45 px-4 py-1.5 text-xs font-medium text-slate-100 backdrop-blur-xl transition hover:bg-white/20"
+          className="mt-3 inline-flex items-center gap-2 rounded-full border border-white/25 bg-slate-950/55 px-4 py-2 text-xs font-medium text-slate-100 backdrop-blur-xl transition hover:bg-white/20"
         >
           <Fingerprint className="h-4 w-4 text-cyan-300" />
           <span>

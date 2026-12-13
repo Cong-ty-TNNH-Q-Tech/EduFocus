@@ -4,6 +4,7 @@ import {
   LayoutGrid,
   Maximize,
   Moon,
+  Palette,
   Sparkles,
   Sun,
   Users,
@@ -86,7 +87,7 @@ export function MacContextMenu({
         role="menu"
         aria-label="Desktop Context Menu"
         onClick={(e) => e.stopPropagation()}
-        className={`macos-popover animate-window-open fixed ${posClass} w-64 rounded-xl p-1.5 text-left text-xs text-slate-100`}
+        className={`macos-popover animate-window-open fixed ${posClass} w-64 rounded-2xl p-1.5 text-left text-xs font-medium`}
       >
         <button
           type="button"
@@ -95,9 +96,9 @@ export function MacContextMenu({
             onOpenApp('overview');
             onClose();
           }}
-          className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 transition hover:bg-blue-500"
+          className="mac-menu-item flex w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5"
         >
-          <Sparkles className="h-3.5 w-3.5 text-cyan-300" />
+          <Sparkles className="mac-accent-cyan h-3.5 w-3.5 shrink-0" />
           <span>{isVi ? 'Mở Tổng quan Đề tài EduFocus' : 'Open EduFocus Overview'}</span>
         </button>
 
@@ -108,9 +109,9 @@ export function MacContextMenu({
             onOpenApp('authors');
             onClose();
           }}
-          className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 transition hover:bg-blue-500"
+          className="mac-menu-item flex w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5"
         >
-          <Users className="h-3.5 w-3.5 text-indigo-300" />
+          <Users className="mac-accent-indigo h-3.5 w-3.5 shrink-0" />
           <span>{isVi ? 'Mở Hồ sơ 2 Học sinh Tác giả' : 'Open 2 Student Authors'}</span>
         </button>
 
@@ -121,9 +122,9 @@ export function MacContextMenu({
             onOpenFinder();
             onClose();
           }}
-          className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 transition hover:bg-blue-500"
+          className="mac-menu-item flex w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5"
         >
-          <FolderOpen className="h-3.5 w-3.5 text-sky-300" />
+          <FolderOpen className="mac-accent-blue h-3.5 w-3.5 shrink-0" />
           <span>{isVi ? 'Mở Thư mục Finder' : 'Open Finder Folder'}</span>
         </button>
 
@@ -134,13 +135,13 @@ export function MacContextMenu({
             onOpenLaunchpad();
             onClose();
           }}
-          className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 transition hover:bg-blue-500"
+          className="mac-menu-item flex w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5"
         >
-          <LayoutGrid className="h-3.5 w-3.5 text-fuchsia-300" />
+          <LayoutGrid className="mac-accent-violet h-3.5 w-3.5 shrink-0" />
           <span>{isVi ? 'Mở Bảng ứng dụng Launchpad' : 'Open Launchpad'}</span>
         </button>
 
-        <div className="my-1 h-px bg-white/12" />
+        <div className="mac-hr my-1 h-px" />
 
         <button
           type="button"
@@ -149,9 +150,9 @@ export function MacContextMenu({
             onToggleBrowserFullscreen();
             onClose();
           }}
-          className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 transition hover:bg-blue-500"
+          className="mac-menu-item flex w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5"
         >
-          <Maximize className="h-3.5 w-3.5 text-emerald-300" />
+          <Maximize className="mac-accent-emerald h-3.5 w-3.5 shrink-0" />
           <span>
             {isBrowserFullscreen
               ? isVi
@@ -170,13 +171,13 @@ export function MacContextMenu({
             onToggleTheme();
             onClose();
           }}
-          className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition hover:bg-blue-500"
+          className="mac-menu-item flex w-full items-center justify-between rounded-xl px-2.5 py-1.5"
         >
           <span className="inline-flex items-center gap-2.5">
             {theme === 'dark' ? (
-              <Sun className="h-3.5 w-3.5 text-amber-300" />
+              <Sun className="mac-accent-amber h-3.5 w-3.5 shrink-0" />
             ) : (
-              <Moon className="h-3.5 w-3.5 text-indigo-300" />
+              <Moon className="mac-accent-indigo h-3.5 w-3.5 shrink-0" />
             )}
             <span>
               {theme === 'dark'
@@ -197,13 +198,16 @@ export function MacContextMenu({
             onCycleWallpaper();
             onClose();
           }}
-          className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 transition hover:bg-blue-500"
+          className="mac-menu-item flex w-full items-center justify-between rounded-xl px-2.5 py-1.5"
         >
-          <span>{isVi ? 'Đổi Hình nền macOS' : 'Switch macOS Wallpaper'}</span>
-          <span className="font-mono text-[10px] capitalize opacity-75">{currentWallpaper}</span>
+          <span className="inline-flex items-center gap-2.5">
+            <Palette className="mac-accent-teal h-3.5 w-3.5 shrink-0" />
+            <span>{isVi ? 'Đổi Hình nền macOS' : 'Switch macOS Wallpaper'}</span>
+          </span>
+          <span className="mac-text-muted font-mono text-[10px] capitalize">{currentWallpaper}</span>
         </button>
 
-        <div className="my-1 h-px bg-white/12" />
+        <div className="mac-hr my-1 h-px" />
 
         <button
           type="button"
@@ -212,9 +216,9 @@ export function MacContextMenu({
             onOpenAboutMac();
             onClose();
           }}
-          className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 transition hover:bg-blue-500"
+          className="mac-menu-item flex w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5"
         >
-          <Info className="h-3.5 w-3.5 text-slate-300" />
+          <Info className="mac-text-muted h-3.5 w-3.5 shrink-0" />
           <span>{isVi ? 'Giới thiệu về MacBook này...' : 'About This MacBook...'}</span>
         </button>
       </div>

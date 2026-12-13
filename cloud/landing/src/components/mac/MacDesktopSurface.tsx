@@ -1,5 +1,13 @@
 import { useEffect, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
-import { Maximize, MousePointerClick, ShieldCheck, Users } from 'lucide-react';
+import {
+  ArrowUpRight,
+  LayoutGrid,
+  Maximize,
+  MousePointerClick,
+  ShieldCheck,
+  Sparkles,
+  Users,
+} from 'lucide-react';
 import type {
   Locale,
   MacAppDefinition,
@@ -24,6 +32,7 @@ export interface MacDesktopSurfaceProps {
   readonly authors: readonly StudentAuthorProfile[];
   readonly onOpenApp: (id: MacAppId) => void;
   readonly onOpenFinder: () => void;
+  readonly onOpenLaunchpad: () => void;
   readonly onToggleBrowserFullscreen: () => void;
   readonly onContextMenuDesktop: (x: number, y: number) => void;
   readonly windowElement: ReactNode | null;
@@ -43,6 +52,7 @@ export function MacDesktopSurface({
   authors,
   onOpenApp,
   onOpenFinder,
+  onOpenLaunchpad,
   onToggleBrowserFullscreen,
   onContextMenuDesktop,
   windowElement,
@@ -87,7 +97,6 @@ export function MacDesktopSurface({
     onContextMenuDesktop(event.clientX, event.clientY);
   };
 
-  // Other open (non-minimized, non-focused) apps for Stage Manager side strip
   const stageApps = apps.filter(
     (a) =>
       openAppIds.includes(a.id) &&
@@ -99,147 +108,215 @@ export function MacDesktopSurface({
     <div
       onContextMenu={handleDesktopRightClick}
       onClick={() => setSelectedDesktopIcon(null)}
-      className="relative flex min-h-0 flex-1 items-stretch justify-between overflow-hidden px-3 py-2.5 sm:px-5 sm:py-3"
+      className="relative flex min-h-0 flex-1 items-stretch justify-center overflow-hidden px-3 py-2 sm:px-5 sm:py-3"
     >
-      {/* Background Layer: Sonoma Desktop Widgets (Left) + macOS Desktop Alias Icons (Right) */}
-      {!isWindowFullscreen ? (
-        <div className="pointer-events-none absolute inset-0 flex justify-between p-3.5 sm:p-5">
-          {/* Top-Left macOS Sonoma Glass Desktop Widgets */}
-          <div className="pointer-events-auto flex w-72 flex-col gap-3 sm:w-80">
-            {/* Widget 1: Sonoma Clock + Project Crest Widget */}
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="macos-widget rounded-3xl p-4"
-            >
-              <div className="flex items-baseline justify-between">
-                <span className="text-4xl font-extralight tracking-tight text-white">
-                  {heroClock}
-                </span>
-                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-200">
-                  <ShieldCheck className="h-3 w-3 text-emerald-300" />
-                  <span>SQLCipher</span>
-                </span>
-              </div>
-              <p className="mt-0.5 text-xs font-medium capitalize text-cyan-200">{heroDate}</p>
-
-              <div className="mt-3 border-t border-white/12 pt-2.5">
-                {!hasVisibleWindow ? (
-                  <h1 className="text-balance text-sm font-extrabold tracking-tight text-white">
-                    {isVi
-                      ? 'EduFocus — Hệ sinh thái Tập trung Học tập Số'
-                      : 'EduFocus — Intelligent Study-Focus Ecosystem'}
-                  </h1>
-                ) : (
-                  <p className="text-balance text-sm font-extrabold tracking-tight text-white">
-                    {isVi
-                      ? 'EduFocus — Hệ sinh thái Tập trung Học tập Số'
-                      : 'EduFocus — Intelligent Study-Focus Ecosystem'}
+      {/* Desktop Home Layer: Automatically recedes cleanly when any App Window opens so zero widgets/icons ever overlap! */}
+      {!isWindowFullscreen && !hasVisibleWindow ? (
+        <div className="macos-scroll mx-auto flex min-h-0 w-full max-w-7xl flex-1 items-start justify-between gap-6 overflow-y-auto py-1 min-[1400px]:max-w-[1440px]">
+          {/* Left / Center Balanced macOS Sequoia Interactive Bento Hub */}
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="mx-auto my-auto flex w-full max-w-4xl flex-col gap-3.5 xl:mx-0"
+          >
+            {/* Top Row: Live Sequoia Clock Widget + Friendly Jury Welcome Card */}
+            <div className="grid grid-cols-1 gap-3.5 md:grid-cols-[248px_minmax(0,1fr)]">
+              {/* Widget 1: macOS Sequoia Clock & Vault Pill */}
+              <div className="macos-widget flex flex-col justify-between rounded-3xl p-5">
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="mac-pill-emerald inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold">
+                      <ShieldCheck className="h-3 w-3 shrink-0" />
+                      <span>SQLCipher</span>
+                    </span>
+                    <span className="mac-text-muted font-mono text-[10px] font-semibold">
+                      macOS v2.8
+                    </span>
+                  </div>
+                  <p className="mac-text-primary mt-3 text-5xl font-light tracking-tight">
+                    {heroClock}
                   </p>
-                )}
-                <p className="mt-1 inline-flex items-center gap-1.5 text-[11px] leading-snug text-slate-200">
-                  <MousePointerClick className="h-3.5 w-3.5 shrink-0 text-cyan-300" />
-                  <span>
-                    {isVi
-                      ? 'Nhấn vào các biểu tượng ứng dụng trên Dock hoặc màn hình phải để mở thông tin'
-                      : 'Click any app icon on the Dock or right Desktop to open a window'}
-                  </span>
-                </p>
+                  <p className="mac-accent-cyan mt-1 text-xs font-semibold capitalize">
+                    {heroDate}
+                  </p>
+                </div>
 
                 {!isBrowserFullscreen ? (
                   <button
                     type="button"
                     onClick={onToggleBrowserFullscreen}
-                    className="mt-2.5 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-cyan-300/35 bg-cyan-500/20 px-3 py-1.5 text-[11px] font-bold text-cyan-100 transition hover:bg-cyan-500/35"
+                    className="mac-chip mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold"
                   >
-                    <Maximize className="h-3.5 w-3.5 text-cyan-200" />
+                    <Maximize className="mac-accent-cyan h-3.5 w-3.5 shrink-0" />
                     <span>
-                      {isVi
-                        ? 'Trải nghiệm Toàn màn hình MacBook (Full Screen)'
-                        : 'Enter True MacBook Full Screen'}
+                      {isVi ? 'Chế độ Toàn màn hình' : 'Enter Full Screen'}
                     </span>
                   </button>
                 ) : null}
               </div>
-            </div>
 
-            {/* Widget 2: Compact 2-Student Author Sonoma Widget */}
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="macos-widget hidden rounded-3xl p-3.5 sm:block"
-            >
-              <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 text-[10px] font-bold tracking-widest text-cyan-300">
-                  <Users className="h-3.5 w-3.5" />
-                  <span>{widgets.teamWidgetTitle}</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => onOpenApp('authors')}
-                  className="text-[11px] font-semibold text-indigo-200 underline-offset-2 hover:text-white hover:underline"
-                >
-                  {isVi ? 'Mở app ↗' : 'Open app ↗'}
-                </button>
-              </div>
-
-              <div className="mt-2.5 space-y-2">
-                {authors.map((member) => (
-                  <button
-                    key={member.id}
-                    type="button"
-                    onClick={() => onOpenApp('authors')}
-                    className="group flex w-full items-center gap-2.5 rounded-2xl border border-white/10 bg-slate-950/45 p-2 text-left transition hover:border-cyan-300/45 hover:bg-white/12"
-                  >
-                    <span
-                      className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-xs font-extrabold text-white shadow ${
-                        member.accent === 'indigo'
-                          ? 'bg-gradient-to-br from-indigo-500 to-blue-600'
-                          : 'bg-gradient-to-br from-teal-500 to-emerald-600'
-                      }`}
-                    >
-                      {member.initials}
+              {/* Widget 2: Welcoming Project Presentation Spotlight */}
+              <div className="macos-widget flex flex-col justify-between rounded-3xl p-5 sm:p-6">
+                <div>
+                  <span className="mac-pill-indigo inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-mono text-[10.5px] font-bold tracking-wide">
+                    <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      {isVi
+                        ? 'ĐỀ TÀI KHOA HỌC KỸ THUẬT & CÔNG NGHỆ GIÁO DỤC'
+                        : 'STEM & EDUCATIONAL TECHNOLOGY RESEARCH'}
                     </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-xs font-bold text-white group-hover:text-cyan-200">
-                        {member.fullName}
-                      </span>
-                      <span className="block font-mono text-[10px] text-cyan-300">
-                        {member.classLabel} {member.className} · {member.birthDate}
-                      </span>
+                  </span>
+
+                  <h1 className="mac-text-primary mt-3 text-balance text-xl font-extrabold tracking-tight sm:text-2xl lg:text-[1.65rem] lg:leading-snug">
+                    {isVi
+                      ? 'EduFocus — Hệ sinh thái Tập trung Học tập Số'
+                      : 'EduFocus — Intelligent Study-Focus Ecosystem'}
+                  </h1>
+
+                  <p className="mac-text-secondary mt-2 inline-flex items-start gap-2 text-xs leading-relaxed sm:text-sm">
+                    <MousePointerClick className="mac-accent-cyan mt-0.5 h-4 w-4 shrink-0" />
+                    <span>
+                      {isVi
+                        ? 'Nhấn vào biểu tượng ứng dụng bất kỳ trên thanh Dock bên dưới hoặc mở nhanh ngay tại đây để khám phá mô phỏng AI, kiến trúc bảo mật và nhóm học sinh thực hiện.'
+                        : 'Click any application icon on the Dock below or launch directly here to explore the live AI simulator, security architecture, and student creators.'}
+                    </span>
+                  </p>
+                </div>
+
+                <div className="mt-4 flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => onOpenApp('overview')}
+                    className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-2.5 text-xs font-bold text-white shadow-md transition hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+                  >
+                    <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      {isVi ? 'Mở Tổng quan & Mô phỏng' : 'Open Overview & Demo'}
                     </span>
                   </button>
-                ))}
+
+                  <button
+                    type="button"
+                    onClick={() => onOpenApp('authors')}
+                    className="mac-chip inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 py-2.5 text-xs font-semibold"
+                  >
+                    <Users className="mac-accent-indigo h-3.5 w-3.5 shrink-0" />
+                    <span>{isVi ? '2 Học sinh Tác giả' : '2 Student Authors'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={onOpenLaunchpad}
+                    className="mac-chip inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 py-2.5 text-xs font-semibold"
+                  >
+                    <LayoutGrid className="mac-accent-violet h-3.5 w-3.5 shrink-0" />
+                    <span>{isVi ? 'Tất cả 7 ứng dụng' : 'All 7 Apps'}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Bottom Row: 2 Student Co-Authors Card + 4 Key Engineering Benchmarks */}
+            <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+              {/* Widget 3: Student Co-Authors Spotlight */}
+              <div className="macos-widget rounded-3xl p-4 sm:p-5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="mac-accent-indigo inline-flex items-center gap-1.5 text-[11px] font-bold tracking-wider uppercase">
+                    <Users className="h-3.5 w-3.5 shrink-0" />
+                    <span>{widgets.teamWidgetTitle}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onOpenApp('authors')}
+                    className="mac-accent-blue inline-flex items-center gap-1 text-xs font-semibold hover:underline"
+                  >
+                    <span>{isVi ? 'Xem hồ sơ' : 'Full profile'}</span>
+                    <ArrowUpRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  {authors.map((member) => (
+                    <button
+                      key={member.id}
+                      type="button"
+                      onClick={() => onOpenApp('authors')}
+                      className="mac-card-soft group flex items-center gap-3 rounded-2xl p-3 text-left transition hover:-translate-y-0.5"
+                    >
+                      <span
+                        className={`macos-squircle inline-flex h-10 w-10 shrink-0 items-center justify-center text-xs font-extrabold text-white ${
+                          member.accent === 'indigo'
+                            ? 'bg-gradient-to-br from-indigo-500 to-blue-600'
+                            : 'bg-gradient-to-br from-teal-500 to-emerald-600'
+                        }`}
+                      >
+                        {member.initials}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="mac-text-primary block truncate text-xs font-bold sm:text-[13px]">
+                          {member.fullName}
+                        </span>
+                        <span className="mac-accent-teal mt-0.5 block font-mono text-[10.5px] font-semibold">
+                          {member.classLabel} {member.className} · {member.birthDate}
+                        </span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Widget 4: 4 Core Engineering & Privacy Metrics */}
+              <div className="macos-widget rounded-3xl p-4 sm:p-5">
+                <p className="mac-accent-teal text-[11px] font-bold tracking-wider uppercase">
+                  {widgets.statsWidgetTitle}
+                </p>
+                <div className="mt-3 grid grid-cols-2 gap-2.5">
+                  {widgets.stats.map((st) => (
+                    <button
+                      key={st.label}
+                      type="button"
+                      onClick={() => onOpenApp('architecture')}
+                      className="mac-card-soft rounded-2xl px-3 py-2.5 text-left transition hover:-translate-y-0.5"
+                    >
+                      <span className="mac-text-primary block font-mono text-sm font-extrabold sm:text-base">
+                        {st.value}
+                      </span>
+                      <span className="mac-text-secondary mt-0.5 block truncate text-[11px] font-medium">
+                        {st.label}
+                      </span>
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           </div>
 
-          {/* Right Side: Authentic macOS Finder Desktop Icons (Macintosh HD + 7 Apps) */}
+          {/* Right Side: Authentic macOS Finder Desktop Alias Icons (shown on wide screens with zero overlap) */}
           <div
             aria-label="macOS Desktop Icons"
             onClick={(e) => e.stopPropagation()}
-            className="pointer-events-auto hidden grid-cols-2 content-start gap-x-2 gap-y-2.5 md:grid"
+            className="hidden shrink-0 grid-cols-2 content-start gap-x-3 gap-y-3 xl:grid"
           >
-            {/* Macintosh HD Drive Icon */}
             <button
               type="button"
               onClick={() => {
                 setSelectedDesktopIcon('macintosh-hd');
                 onOpenFinder();
               }}
-              className="group flex w-22 flex-col items-center gap-1 rounded-xl p-1.5 text-center focus:outline-none"
+              className="group flex w-24 flex-col items-center gap-1.5 rounded-2xl p-1.5 text-center focus:outline-none"
             >
               <span
-                className={`rounded-xl p-1 transition ${
+                className={`rounded-2xl p-1.5 transition ${
                   selectedDesktopIcon === 'macintosh-hd'
-                    ? 'bg-white/22 ring-1 ring-white/40'
-                    : 'group-hover:bg-white/12'
+                    ? 'bg-blue-500/20 ring-2 ring-blue-500'
+                    : 'group-hover:bg-black/10'
                 }`}
               >
                 <MacAppIcon appId="macintosh-hd" size="sm" />
               </span>
               <span
-                className={`rounded px-1.5 py-0.5 text-[11px] font-semibold leading-tight text-white ${
+                className={`rounded-md px-2 py-0.5 text-[11px] font-semibold leading-tight ${
                   selectedDesktopIcon === 'macintosh-hd'
-                    ? 'bg-blue-600'
+                    ? 'bg-blue-600 text-white'
                     : 'macos-icon-label'
                 }`}
               >
@@ -247,7 +324,6 @@ export function MacDesktopSurface({
               </span>
             </button>
 
-            {/* All 7 Project Application Icons on Desktop */}
             {apps.map((app) => {
               const selected = selectedDesktopIcon === app.id;
               return (
@@ -258,13 +334,13 @@ export function MacDesktopSurface({
                     setSelectedDesktopIcon(app.id);
                     onOpenApp(app.id);
                   }}
-                  className="group flex w-22 flex-col items-center gap-1 rounded-xl p-1.5 text-center focus:outline-none"
+                  className="group flex w-24 flex-col items-center gap-1.5 rounded-2xl p-1.5 text-center focus:outline-none"
                 >
                   <span
-                    className={`rounded-xl p-1 transition ${
+                    className={`rounded-2xl p-1.5 transition ${
                       selected
-                        ? 'bg-white/22 ring-1 ring-white/40'
-                        : 'group-hover:bg-white/12'
+                        ? 'bg-blue-500/20 ring-2 ring-blue-500'
+                        : 'group-hover:bg-black/10'
                     }`}
                   >
                     <MacAppIcon
@@ -275,8 +351,8 @@ export function MacDesktopSurface({
                     />
                   </span>
                   <span
-                    className={`line-clamp-2 rounded px-1.5 py-0.5 text-[11px] font-semibold leading-tight text-white ${
-                      selected ? 'bg-blue-600' : 'macos-icon-label'
+                    className={`line-clamp-2 rounded-md px-2 py-0.5 text-[11px] font-semibold leading-tight ${
+                      selected ? 'bg-blue-600 text-white' : 'macos-icon-label'
                     }`}
                   >
                     {app.shortName}
@@ -288,7 +364,7 @@ export function MacDesktopSurface({
         </div>
       ) : null}
 
-      {/* Screen-reader & SEO project summary when no window is open (keeps visual desktop 100% pure!) */}
+      {/* Screen-reader & SEO project summary when no window is open */}
       {!hasVisibleWindow ? (
         <section aria-label="Project Summary" className="sr-only">
           <p>{overviewSeoFallback.lead}</p>
@@ -300,36 +376,35 @@ export function MacDesktopSurface({
         </section>
       ) : null}
 
-      {/* Foreground Layer: Stage Manager Strip (optional) + Active Floating macOS Window */}
+      {/* Foreground Layer: Optional Stage Manager Strip + Crisp Centered macOS Window */}
       {hasVisibleWindow ? (
         <div
           onClick={(e) => e.stopPropagation()}
-          className="relative z-20 mx-auto flex w-full max-w-7xl flex-1 items-center justify-center gap-3 min-[1400px]:max-w-[1440px]"
+          className="relative z-20 mx-auto flex min-h-0 w-full max-w-7xl flex-1 items-center justify-center gap-3.5 min-[1400px]:max-w-[1440px]"
         >
-          {/* macOS Stage Manager Side Strip */}
           {stageManagerOn && !isWindowFullscreen && stageApps.length > 0 ? (
             <aside
               aria-label="Stage Manager"
-              className="hidden w-36 shrink-0 flex-col gap-2.5 lg:flex"
+              className="hidden w-40 shrink-0 flex-col gap-2.5 xl:flex"
             >
               {stageApps.map((stApp) => (
                 <button
                   key={stApp.id}
                   type="button"
                   onClick={() => onOpenApp(stApp.id)}
-                  className="macos-widget group flex flex-col items-start gap-1.5 rounded-2xl p-2.5 text-left transition hover:scale-105 hover:border-cyan-300/50"
+                  className="macos-widget group flex flex-col items-start gap-1.5 rounded-2xl p-3 text-left transition hover:-translate-y-0.5"
                 >
-                  <div className="flex items-center gap-2">
+                  <div className="flex w-full items-center gap-2">
                     <MacAppIcon
                       appId={stApp.id}
                       gradientClass={stApp.gradientClass}
                       size="xs"
                     />
-                    <span className="truncate text-xs font-bold text-white group-hover:text-cyan-200">
+                    <span className="mac-text-primary truncate text-xs font-bold">
                       {stApp.shortName}
                     </span>
                   </div>
-                  <span className="line-clamp-2 text-[10px] text-slate-300">
+                  <span className="mac-text-secondary line-clamp-2 text-[10.5px]">
                     {stApp.subtitle}
                   </span>
                 </button>
@@ -337,7 +412,7 @@ export function MacDesktopSurface({
             </aside>
           ) : null}
 
-          <div className="flex min-w-0 flex-1 items-center justify-center">
+          <div className="flex h-full min-h-0 min-w-0 flex-1 items-center justify-center">
             {windowElement}
           </div>
         </div>

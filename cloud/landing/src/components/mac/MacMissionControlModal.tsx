@@ -34,22 +34,22 @@ export function MacMissionControlModal({
       aria-modal="true"
       aria-label="Mission Control"
       onClick={onClose}
-      className="fixed inset-0 z-50 flex flex-col justify-between bg-slate-950/75 p-6 backdrop-blur-2xl"
+      className="mac-modal-backdrop fixed inset-0 z-50 flex flex-col justify-between p-6"
     >
       {/* Top macOS Spaces Strip */}
       <div
         onClick={(e) => e.stopPropagation()}
-        className="mx-auto flex items-center gap-3 rounded-2xl border border-white/20 bg-slate-900/75 px-4 py-2"
+        className="macos-popover mx-auto flex items-center gap-3 rounded-2xl px-4 py-2"
       >
-        <AppWindow className="h-4 w-4 text-cyan-300" />
-        <span className="text-xs font-bold text-white">
+        <AppWindow className="mac-accent-blue h-4 w-4 shrink-0" />
+        <span className="mac-text-primary text-xs font-bold">
           Desktop 1 — EduFocus MacBook Workspace
         </span>
         <button
           type="button"
           onClick={onClose}
           aria-label="Close Mission Control"
-          className="ml-2 rounded-full bg-white/10 p-1 text-slate-300 hover:bg-white/20 hover:text-white"
+          className="mac-chip ml-2 rounded-full p-1"
         >
           <X className="h-3.5 w-3.5" />
         </button>
@@ -61,16 +61,16 @@ export function MacMissionControlModal({
         className="mx-auto my-auto w-full max-w-5xl"
       >
         {openApps.length === 0 ? (
-          <div className="text-center">
-            <p className="text-lg font-bold text-white">
+          <div className="macos-window mx-auto max-w-3xl rounded-3xl p-6 text-center sm:p-8">
+            <p className="mac-text-primary text-lg font-extrabold">
               {isVi
                 ? 'Hiện chưa có cửa sổ nào đang mở trên Desktop'
                 : 'No Open Windows on Desktop'}
             </p>
-            <p className="mt-1 text-xs text-slate-300">
+            <p className="mac-text-secondary mt-1 text-xs sm:text-sm">
               {isVi
-                ? 'Chọn nhanh một ứng dụng bên dưới để mở cửa sổ:'
-                : 'Click any application below to launch a window:'}
+                ? 'Chọn nhanh một ứng dụng bên dưới để mở cửa sổ thuyết trình:'
+                : 'Click any application below to launch a presentation window:'}
             </p>
             <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
               {apps.map((app) => (
@@ -81,10 +81,10 @@ export function MacMissionControlModal({
                     onSelectApp(app.id);
                     onClose();
                   }}
-                  className="macos-widget flex flex-col items-center gap-2 rounded-2xl p-4 transition hover:scale-105 hover:border-cyan-300/50"
+                  className="mac-card flex flex-col items-center gap-2 rounded-2xl p-4 transition hover:-translate-y-1 hover:border-blue-500/40"
                 >
                   <MacAppIcon appId={app.id} gradientClass={app.gradientClass} size="lg" />
-                  <span className="text-xs font-bold text-white">{app.shortName}</span>
+                  <span className="mac-text-primary text-xs font-bold">{app.shortName}</span>
                 </button>
               ))}
             </div>
@@ -94,13 +94,13 @@ export function MacMissionControlModal({
             {openApps.map((app) => (
               <div
                 key={app.id}
-                className="macos-window group relative flex flex-col justify-between rounded-2xl p-5 transition hover:scale-[1.03] hover:border-cyan-300/60"
+                className="macos-window group relative flex flex-col justify-between rounded-2xl p-5 transition hover:-translate-y-1"
               >
                 <button
                   type="button"
                   onClick={() => onCloseApp(app.id)}
                   aria-label={`Close ${app.shortName}`}
-                  className="absolute -left-2 -top-2 inline-flex h-6 w-6 items-center justify-center rounded-full border border-white/30 bg-slate-900 text-slate-200 opacity-0 shadow-lg transition group-hover:opacity-100 hover:bg-rose-600 hover:text-white"
+                  className="mac-card mac-text-primary absolute -left-2 -top-2 inline-flex h-6 w-6 items-center justify-center rounded-full opacity-0 shadow-lg transition group-hover:opacity-100 hover:bg-rose-600 hover:text-white"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -116,11 +116,13 @@ export function MacMissionControlModal({
                   <div className="flex items-center gap-2.5">
                     <MacAppIcon appId={app.id} gradientClass={app.gradientClass} size="sm" />
                     <div>
-                      <p className="text-sm font-extrabold text-white">{app.shortName}</p>
-                      <p className="text-[11px] text-cyan-300">{app.subtitle}</p>
+                      <p className="mac-text-primary text-sm font-extrabold">{app.shortName}</p>
+                      <p className="mac-accent-blue text-[11px] font-semibold">{app.subtitle}</p>
                     </div>
                   </div>
-                  <p className="mt-3 line-clamp-2 text-xs text-slate-300">{app.windowTitle}</p>
+                  <p className="mac-text-secondary mt-3 line-clamp-2 text-xs">
+                    {app.windowTitle}
+                  </p>
                 </button>
               </div>
             ))}
@@ -128,11 +130,13 @@ export function MacMissionControlModal({
         )}
       </div>
 
-      <p className="text-center text-xs text-slate-400">
-        {isVi
-          ? 'Nhấn vào vùng trống hoặc phím Esc để quay về màn hình MacBook'
-          : 'Click empty space or press Esc to return to desktop'}
-      </p>
+      <div className="mx-auto">
+        <p className="macos-popover mac-text-secondary rounded-full px-4 py-1.5 text-center text-xs font-medium">
+          {isVi
+            ? 'Nhấn vào vùng trống hoặc phím Esc để quay về màn hình MacBook'
+            : 'Click empty space or press Esc to return to desktop'}
+        </p>
+      </div>
     </div>
   );
 }

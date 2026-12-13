@@ -1,4 +1,4 @@
-import { Laptop, X } from 'lucide-react';
+import { Laptop, ShieldCheck, Users, X } from 'lucide-react';
 import type { Locale, MacAppId } from '../../data/macDesktopData';
 
 export interface MacAboutModalProps {
@@ -26,75 +26,92 @@ export function MacAboutModal({
       aria-modal="true"
       aria-label="About This MacBook"
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm"
+      className="mac-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="macos-window animate-window-open w-full max-w-sm overflow-hidden rounded-2xl p-5 text-center"
+        className="macos-window animate-window-open w-full max-w-md overflow-hidden rounded-3xl p-6 text-center"
       >
         {/* Top-left macOS Traffic Lights */}
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={isVi ? 'Đóng Giới thiệu' : 'Close About'}
-            className="group inline-flex h-3.5 w-3.5 items-center justify-center rounded-full border border-[#E0443E] bg-[#FF5F57] text-[#4D0000]"
-          >
-            <X className="h-2.5 w-2.5 opacity-0 group-hover:opacity-100" strokeWidth={3} />
-          </button>
-          <span className="h-3.5 w-3.5 rounded-full bg-white/15" />
-          <span className="h-3.5 w-3.5 rounded-full bg-white/15" />
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={isVi ? 'Đóng Giới thiệu' : 'Close About'}
+              className="group inline-flex h-3.5 w-3.5 items-center justify-center rounded-full border border-[#E0443E] bg-[#FF5F57] text-[#4D0000]"
+            >
+              <X className="h-2.5 w-2.5 opacity-0 group-hover:opacity-100" strokeWidth={3} />
+            </button>
+            <span className="mac-divider h-3.5 w-3.5 rounded-full border bg-slate-400/25" />
+            <span className="mac-divider h-3.5 w-3.5 rounded-full border bg-slate-400/25" />
+          </div>
+          <span className="mac-pill-indigo rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold">
+            macOS Sequoia · v2.8
+          </span>
         </div>
 
-        {/* MacBook Pro Vector Illustration */}
-        <div className="mx-auto mt-3 flex h-20 w-28 items-center justify-center rounded-2xl border border-white/15 bg-gradient-to-br from-indigo-500/30 via-slate-900 to-teal-500/30 shadow-inner">
-          <Laptop className="h-12 w-12 text-cyan-300" strokeWidth={1.6} />
+        {/* MacBook Pro Studio Vector Emblem */}
+        <div className="mac-indigo-card mx-auto mt-4 flex h-20 w-32 items-center justify-center rounded-2xl">
+          <Laptop className="mac-accent-blue h-12 w-12" strokeWidth={1.6} />
         </div>
 
-        <h2 className="mt-3.5 text-xl font-extrabold tracking-tight text-white">
+        <h2 className="mac-text-primary mt-3.5 text-xl font-extrabold tracking-tight">
           MacBook Pro · EduFocus
         </h2>
-        <p className="text-xs font-medium text-slate-400">
-          {isVi ? 'Đề tài Khoa học Kỹ thuật · Phiên bản v2.8' : 'STEM Research Project · Edition v2.8'}
+        <p className="mac-text-muted mt-0.5 text-xs font-medium">
+          {isVi
+            ? 'Đề tài Khoa học Kỹ thuật · Phiên bản Thuyết trình v2.8'
+            : 'STEM Research Project · Jury Presentation Edition v2.8'}
         </p>
 
-        {/* Authentic Apple Key-Value Specs List */}
-        <dl className="mt-4 space-y-2 rounded-xl border border-white/10 bg-slate-950/55 p-3.5 text-left text-xs">
-          <div className="flex justify-between gap-3">
-            <dt className="text-slate-400">Chip AI</dt>
-            <dd className="text-right font-semibold text-white">ONNX 478-pt Gaze &amp; Yawn (RAM)</dd>
+        {/* Authentic Apple System Settings Key-Value Specs List */}
+        <dl className="mac-card-soft mt-4 space-y-2.5 rounded-2xl p-4 text-left text-xs">
+          <div className="flex items-center justify-between gap-3">
+            <dt className="mac-text-muted font-medium">Chip AI</dt>
+            <dd className="mac-text-primary text-right font-semibold">
+              ONNX 478-pt Gaze &amp; Yawn (RAM)
+            </dd>
           </div>
-          <div className="flex justify-between gap-3">
-            <dt className="text-slate-400">{isVi ? 'Bảo mật' : 'Vault'}</dt>
-            <dd className="text-right font-semibold text-emerald-300">SQLCipher + X25519 E2EE</dd>
+          <div className="flex items-center justify-between gap-3">
+            <dt className="mac-text-muted font-medium">{isVi ? 'Bảo mật' : 'Vault'}</dt>
+            <dd className="mac-accent-emerald inline-flex items-center gap-1 text-right font-semibold">
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+              <span>SQLCipher + X25519 E2EE</span>
+            </dd>
           </div>
-          <div className="flex justify-between gap-3">
-            <dt className="text-slate-400">{isVi ? 'Ổ đĩa' : 'Startup Disk'}</dt>
-            <dd className="text-right font-semibold text-white">Macintosh HD (Local-first)</dd>
+          <div className="flex items-center justify-between gap-3">
+            <dt className="mac-text-muted font-medium">{isVi ? 'Ổ đĩa' : 'Startup Disk'}</dt>
+            <dd className="mac-text-primary text-right font-semibold">
+              Macintosh HD (Local-first)
+            </dd>
           </div>
-          <div className="my-1 h-px bg-white/10" />
-          <div className="flex justify-between gap-3">
-            <dt className="text-slate-400">{isVi ? 'Tác giả 1' : 'Author 1'}</dt>
-            <dd className="text-right font-bold text-cyan-200">Đào Duy Hưng (11B5 · 10/03/2010)</dd>
+          <div className="mac-hr my-1.5 h-px" />
+          <div className="flex items-center justify-between gap-3">
+            <dt className="mac-text-muted font-medium">{isVi ? 'Tác giả 1' : 'Author 1'}</dt>
+            <dd className="mac-accent-indigo text-right font-bold">
+              Đào Duy Hưng (11B5 · 10/03/2010)
+            </dd>
           </div>
-          <div className="flex justify-between gap-3">
-            <dt className="text-slate-400">{isVi ? 'Tác giả 2' : 'Author 2'}</dt>
-            <dd className="text-right font-bold text-cyan-200">
+          <div className="flex items-center justify-between gap-3">
+            <dt className="mac-text-muted font-medium">{isVi ? 'Tác giả 2' : 'Author 2'}</dt>
+            <dd className="mac-accent-teal text-right font-bold">
               Nguyễn Trường Giang (10C1 · 04/12/2011)
             </dd>
           </div>
         </dl>
 
-        <div className="mt-4 flex justify-center gap-2">
+        <div className="mt-5 flex justify-center gap-2">
           <button
             type="button"
             onClick={() => {
               onClose();
               onOpenApp('authors');
             }}
-            className="rounded-lg bg-white/14 px-3.5 py-1.5 text-xs font-semibold text-white ring-1 ring-white/20 transition hover:bg-white/25"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-blue-500"
           >
-            {isVi ? 'Hồ sơ chi tiết nhóm tác giả...' : 'Student Authors Profile...'}
+            <Users className="h-3.5 w-3.5 shrink-0" />
+            <span>{isVi ? 'Hồ sơ chi tiết nhóm tác giả...' : 'Student Authors Profile...'}</span>
           </button>
         </div>
       </div>
