@@ -72,7 +72,7 @@ export function OverviewAppView({ locale, content, onOpenApp }: OverviewAppViewP
           <button
             type="button"
             onClick={() => onOpenApp('authors')}
-            className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-2.5 text-xs font-bold text-white shadow-md transition hover:brightness-110 sm:text-sm"
+            className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl mac-btn-primary px-4 py-2.5 text-xs font-bold sm:text-sm"
           >
             <Users className="h-4 w-4 shrink-0" />
             <span>{content.openAuthorsBtn}</span>

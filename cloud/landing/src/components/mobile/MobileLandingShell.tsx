@@ -165,9 +165,9 @@ export function MobileLandingShell({
               className="mac-chip inline-flex h-9 w-9 items-center justify-center rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               {theme === 'dark' ? (
-                <Sun className="mac-accent-amber h-4 w-4 shrink-0" />
+                <Moon className="h-4 w-4 shrink-0" />
               ) : (
-                <Moon className="mac-accent-indigo h-4 w-4 shrink-0" />
+                <Sun className="h-4 w-4 shrink-0" />
               )}
             </button>
 
@@ -276,7 +276,7 @@ export function MobileLandingShell({
                 <button
                   type="button"
                   onClick={() => navigateToSection('overview')}
-                  className="inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 px-4 py-3 text-sm font-bold text-white shadow-md transition active:scale-[0.99]"
+                  className="inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl mac-btn-primary px-4 py-3 text-sm font-bold"
                 >
                   <Sparkles className="h-4 w-4 shrink-0" />
                   <span>

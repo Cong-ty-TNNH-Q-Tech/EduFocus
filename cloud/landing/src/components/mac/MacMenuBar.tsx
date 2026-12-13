@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import {
   AppWindow,
-  BatteryCharging,
+  BatteryFull,
   Check,
   GraduationCap,
   Info,
@@ -11,14 +11,13 @@ import {
   Minimize,
   Moon,
   Search,
-  ShieldCheck,
   SlidersHorizontal,
   Sun,
   Wifi,
   XCircle,
 } from 'lucide-react';
 import type { Locale, MacAppDefinition, MacAppId, MacLocaleData } from '../../data/macDesktopData';
-import type { LandingTheme } from '../../theme/landingTheme';
+import type { LandingTheme, LandingThemePreference } from '../../theme/landingTheme';
 import { MacAppIcon } from './MacAppIcon';
 import {
   MacControlCenter,
@@ -33,6 +32,7 @@ export interface MacMenuBarProps {
   readonly viLocaleHref?: string;
   readonly enLocaleHref?: string;
   readonly theme: LandingTheme;
+  readonly themePreference?: LandingThemePreference;
   readonly menuBar: MacLocaleData['menuBar'];
   readonly apps: readonly MacAppDefinition[];
   readonly focusedSurface: ActiveSurfaceKind;
@@ -60,7 +60,7 @@ export interface MacMenuBarProps {
   readonly onToggleFocusMode: () => void;
   readonly onToggleStageManager: () => void;
   readonly onToggleTheme: () => void;
-  readonly onSelectTheme: (theme: LandingTheme) => void;
+  readonly onSelectTheme: (theme: LandingThemePreference) => void;
   readonly onSelectLocale: (locale: Locale) => void;
 }
 
@@ -71,6 +71,7 @@ export function MacMenuBar({
   viLocaleHref = '/',
   enLocaleHref = '/en/',
   theme,
+  themePreference = theme,
   menuBar,
   apps,
   focusedSurface,
@@ -117,8 +118,6 @@ export function MacMenuBar({
           ? 'Thùng rác'
           : 'Trash'
         : activeAppObj?.shortName ?? 'Finder';
-
-  const isCameraActive = focusedSurface === 'features' || focusedSurface === 'overview';
 
   useEffect(() => {
     const updateClock = () => {
@@ -181,7 +180,7 @@ export function MacMenuBar({
   return (
     <header
       ref={headerRef}
-      className="macos-menubar relative z-50 flex h-8 w-full shrink-0 select-none items-center justify-between gap-2 px-2.5 text-[12px] sm:px-3.5 min-[1400px]:px-5"
+      className="macos-menubar relative z-50 flex h-8 w-full shrink-0 select-none items-center justify-between gap-2 px-2 text-[13px] sm:px-3 min-[1400px]:px-4"
     >
       {/* Left macOS System & Active Application Menu Bar */}
       <div className="flex min-w-0 shrink items-center gap-0.5 sm:gap-1">
@@ -303,7 +302,7 @@ export function MacMenuBar({
               onOpenFinder();
             }
           }}
-          className="mac-menubar-btn max-w-[5.75rem] shrink truncate whitespace-nowrap rounded-md px-2 py-0.5 font-bold tracking-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:max-w-[11rem] lg:max-w-none"
+          className="mac-menubar-btn max-w-[5.75rem] shrink truncate whitespace-nowrap rounded-md px-2 py-0.5 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:max-w-[11rem] lg:max-w-none"
         >
           {activeMenuTitle}
         </button>
@@ -315,7 +314,7 @@ export function MacMenuBar({
             onClick={() => setOpenMenu(openMenu === 'file' ? null : 'file')}
             aria-expanded={openMenu === 'file'}
             aria-controls="macos-file-apps-menu"
-            className={`mac-menubar-btn shrink-0 whitespace-nowrap rounded-md px-2 py-0.5 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+            className={`mac-menubar-btn shrink-0 whitespace-nowrap rounded-md px-2 py-0.5 font-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
               openMenu === 'file' ? 'mac-menubar-btn-active' : ''
             }`}
           >
@@ -428,7 +427,7 @@ export function MacMenuBar({
             type="button"
             onClick={() => setOpenMenu(openMenu === 'view' ? null : 'view')}
             aria-expanded={openMenu === 'view'}
-            className={`mac-menubar-btn shrink-0 whitespace-nowrap rounded-md px-2 py-0.5 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+            className={`mac-menubar-btn shrink-0 whitespace-nowrap rounded-md px-2 py-0.5 font-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
               openMenu === 'view' ? 'mac-menubar-btn-active' : ''
             }`}
           >
@@ -511,7 +510,7 @@ export function MacMenuBar({
             type="button"
             onClick={() => setOpenMenu(openMenu === 'window' ? null : 'window')}
             aria-expanded={openMenu === 'window'}
-            className={`mac-menubar-btn shrink-0 whitespace-nowrap rounded-md px-2 py-0.5 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+            className={`mac-menubar-btn shrink-0 whitespace-nowrap rounded-md px-2 py-0.5 font-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
               openMenu === 'window' ? 'mac-menubar-btn-active' : ''
             }`}
           >
@@ -572,89 +571,52 @@ export function MacMenuBar({
         <button
           type="button"
           onClick={() => onOpenApp('faq')}
-          className="mac-menubar-btn hidden shrink-0 whitespace-nowrap rounded-md px-2 py-0.5 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 min-[1400px]:inline-flex"
+          className="mac-menubar-btn hidden shrink-0 whitespace-nowrap rounded-md px-2 py-0.5 font-normal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 min-[1400px]:inline-flex"
         >
           {menuBar.helpMenu}
         </button>
       </div>
 
-      {/* Center Authentic MacBook Pro 16" Camera Notch + Green Privacy LED (1400px+) */}
-      <div
-        aria-hidden="true"
-        title={
-          isCameraActive
-            ? isVi
-              ? 'Đèn báo quyền riêng tư MacBook: Mô phỏng AI Ánh mắt trên RAM đang mở'
-              : 'MacBook Privacy LED: In-RAM Gaze AI Simulation Active'
-            : 'FaceTime HD Camera'
-        }
-        className="macos-notch pointer-events-auto absolute left-1/2 top-0 hidden h-6 w-40 -translate-x-1/2 items-center justify-center gap-2.5 rounded-b-xl min-[1400px]:flex"
-      >
-        <span className="h-2.5 w-2.5 rounded-full bg-slate-900 ring-1 ring-indigo-400/40" />
-        <span
-          className={`h-1.5 w-1.5 rounded-full transition ${
-            isCameraActive
-              ? 'bg-emerald-400 shadow-[0_0_8px_#34d399]'
-              : 'bg-slate-700'
-          }`}
-        />
-      </div>
-
-      {/* Right macOS Status Icons, Full Screen Toggle, Theme Toggle, Control Center & Clock */}
-      <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
-        {focusModeOn ? (
-          <span
-            title={isVi ? 'Chế độ Tập trung Giờ học đang bật' : 'Study Focus On'}
-            className="mac-pill-indigo hidden shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold min-[1240px]:inline-flex"
-          >
-            <Moon className="h-3 w-3 shrink-0" />
-            <span className="hidden min-[1536px]:inline">Focus</span>
-          </span>
-        ) : null}
-
-        <span className="mac-pill-emerald hidden shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold min-[1536px]:inline-flex">
-          <ShieldCheck className="h-3 w-3 shrink-0" />
-          <span>Local-first · SQLCipher</span>
-        </span>
-
+      {/* Right macOS Status Icons: Full Screen, Spotlight, Control Center, Appearance, Input Source & Clock */}
+      <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
         {/* Direct 1-Click True Browser Full Screen Button */}
         <button
           type="button"
           onClick={onToggleBrowserFullscreen}
-          className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-            isBrowserFullscreen ? 'mac-pill-emerald' : 'mac-chip'
-          }`}
+          aria-label={
+            isBrowserFullscreen
+              ? isVi
+                ? 'Thoát Full màn hình (Esc)'
+                : 'Exit Full Screen (Esc)'
+              : isVi
+                ? 'Full màn hình MacBook'
+                : 'Enter Full Screen'
+          }
           title={
             isBrowserFullscreen
               ? isVi
-                ? 'Thoát chế độ Toàn màn hình (Esc)'
+                ? 'Thoát Full màn hình (Esc)'
                 : 'Exit Full Screen (Esc)'
               : isVi
-                ? 'Mở Toàn màn hình MacBook (Full Screen)'
-                : 'Enter MacBook Full Screen'
+                ? 'Full màn hình MacBook'
+                : 'Enter Full Screen'
           }
+          className={`mac-menubar-btn inline-flex h-6 shrink-0 items-center justify-center whitespace-nowrap rounded-md px-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+            isBrowserFullscreen ? 'mac-menubar-btn-active' : ''
+          }`}
         >
           {isBrowserFullscreen ? (
-            <Minimize className="mac-accent-emerald h-3 w-3 shrink-0" />
+            <Minimize className="h-3.5 w-3.5 shrink-0" />
           ) : (
-            <Maximize className="mac-accent-cyan h-3 w-3 shrink-0" />
+            <Maximize className="h-3.5 w-3.5 shrink-0" />
           )}
-          <span className="sr-only sm:not-sr-only">
-            {isBrowserFullscreen
-              ? isVi
-                ? 'Thoát Full'
-                : 'Exit Full'
-              : isVi
-                ? 'Full màn hình'
-                : 'Full Screen'}
-          </span>
         </button>
 
         {/* Spotlight Search Icon */}
         <button
           type="button"
           onClick={onOpenSpotlight}
-          className="mac-menubar-btn inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+          className="mac-menubar-btn inline-flex h-6 shrink-0 items-center justify-center whitespace-nowrap rounded-md px-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
           aria-label={menuBar.spotlightHint}
           title={`${menuBar.spotlightHint} (⌘K)`}
         >
@@ -669,7 +631,7 @@ export function MacMenuBar({
             aria-expanded={openMenu === 'control'}
             aria-label="Control Center"
             title="Control Center"
-            className={`mac-menubar-btn inline-flex shrink-0 items-center whitespace-nowrap rounded-md px-1.5 py-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+            className={`mac-menubar-btn inline-flex h-6 shrink-0 items-center justify-center whitespace-nowrap rounded-md px-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
               openMenu === 'control' ? 'mac-menubar-btn-active' : ''
             }`}
           >
@@ -680,6 +642,7 @@ export function MacMenuBar({
             <MacControlCenter
               locale={locale}
               theme={theme}
+              themePreference={themePreference}
               menuBar={menuBar}
               wallpaper={wallpaper}
               brightness={brightness}
@@ -696,37 +659,34 @@ export function MacMenuBar({
           ) : null}
         </div>
 
-        {/* Light / Dark Appearance Toggle */}
+        {/* Light / Dark Appearance Toggle (icon shows the CURRENT appearance, like macOS) */}
         <button
           type="button"
           data-testid="menubar-theme-toggle"
           onClick={onToggleTheme}
           aria-label={theme === 'dark' ? menuBar.themeSwitchToLight : menuBar.themeSwitchToDark}
           title={theme === 'dark' ? menuBar.themeSwitchToLight : menuBar.themeSwitchToDark}
-          className="mac-chip inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+          className="mac-menubar-btn inline-flex h-6 shrink-0 items-center justify-center whitespace-nowrap rounded-md px-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
         >
           {theme === 'dark' ? (
-            <Sun className="mac-accent-amber h-3.5 w-3.5 shrink-0" />
+            <Moon className="h-3.5 w-3.5 shrink-0" />
           ) : (
-            <Moon className="mac-accent-indigo h-3.5 w-3.5 shrink-0" />
+            <Sun className="h-3.5 w-3.5 shrink-0" />
           )}
-          <span className="hidden min-[1400px]:inline">
-            {theme === 'dark' ? menuBar.themeLightLabel : menuBar.themeDarkLabel}
-          </span>
         </button>
 
         {/* macOS Input Source Language Pill (VI / EN) */}
         <div
           role="group"
           aria-label="Language switcher"
-          className="mac-segmented inline-flex shrink-0 items-center whitespace-nowrap rounded-md p-0.5 text-[10px] font-bold"
+          className="mac-segmented ml-0.5 inline-flex shrink-0 items-center whitespace-nowrap rounded-md p-0.5 text-[10.5px] font-semibold"
         >
           <a
             href={viLocaleHref}
             onClick={handleLocaleClick('vi')}
             aria-current={locale === 'vi' ? 'page' : undefined}
-            className={`shrink-0 whitespace-nowrap rounded-[4px] px-1.5 py-0.5 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-              locale === 'vi' ? 'macos-segment-active' : 'mac-text-secondary'
+            className={`shrink-0 whitespace-nowrap rounded-[4px] px-1.5 py-px transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+              locale === 'vi' ? 'macos-segment-active' : 'mac-segmented-item'
             }`}
           >
             VI
@@ -735,8 +695,8 @@ export function MacMenuBar({
             href={enLocaleHref}
             onClick={handleLocaleClick('en')}
             aria-current={locale === 'en' ? 'page' : undefined}
-            className={`shrink-0 whitespace-nowrap rounded-[4px] px-1.5 py-0.5 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
-              locale === 'en' ? 'macos-segment-active' : 'mac-text-secondary'
+            className={`shrink-0 whitespace-nowrap rounded-[4px] px-1.5 py-px transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+              locale === 'en' ? 'macos-segment-active' : 'mac-segmented-item'
             }`}
           >
             EN
@@ -745,14 +705,13 @@ export function MacMenuBar({
 
         <span
           aria-hidden="true"
-          className="mac-text-secondary hidden shrink-0 items-center gap-1.5 whitespace-nowrap px-1 min-[1240px]:inline-flex"
+          className="mac-text-primary hidden shrink-0 items-center gap-2 whitespace-nowrap px-1.5 min-[1240px]:inline-flex"
         >
           <Wifi className="h-3.5 w-3.5 shrink-0" />
-          <span className="font-mono text-[10px]">100%</span>
-          <BatteryCharging className="mac-accent-emerald h-4 w-4 shrink-0" />
+          <BatteryFull className="h-4 w-4 shrink-0" />
         </span>
 
-        <span className="mac-text-primary hidden shrink-0 whitespace-nowrap px-1 font-medium tracking-tight sm:inline-block">
+        <span className="mac-text-primary hidden shrink-0 whitespace-nowrap px-1 font-medium tabular-nums sm:inline-block">
           {clockText}
         </span>
       </div>

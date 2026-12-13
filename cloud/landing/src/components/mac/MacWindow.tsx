@@ -76,95 +76,80 @@ export function MacWindow({
 
   return (
     <div className="relative flex h-full w-full items-center justify-center">
-      {hasBackgroundWindows && !isWindowFullscreen ? (
-        <div
-          aria-hidden="true"
-          className="macos-window pointer-events-none absolute -top-2 h-full w-[97%] rounded-2xl opacity-45"
-        />
-      ) : null}
-
       <section
         key={windowId}
         aria-label={windowTitle}
+        data-background-windows={hasBackgroundWindows ? 'true' : undefined}
         className={`macos-window animate-window-open relative z-10 flex w-full flex-col overflow-hidden ${
           isWindowFullscreen
             ? 'fixed bottom-0 left-0 right-0 top-8 z-30 h-[calc(100dvh-2rem)] max-w-none rounded-none'
-            : 'h-full max-h-[47rem] max-w-6xl rounded-2xl min-[1400px]:max-w-7xl'
+            : 'h-full max-h-[47rem] max-w-6xl rounded-xl min-[1400px]:max-w-7xl'
         }`}
       >
-        {/* macOS Translucent Window Title Bar */}
+        {/* macOS Unified Title Bar / Toolbar */}
         <div
           onDoubleClick={onToggleWindowFullscreen}
-          className="macos-window-titlebar flex h-10 shrink-0 select-none items-center justify-between gap-2 px-3.5 sm:px-4 lg:h-11"
+          className="macos-window-titlebar flex h-11 shrink-0 select-none items-center justify-between gap-2 px-3.5 sm:px-4 lg:h-12"
         >
           {/* Left: Authentic macOS Traffic Lights + Back/Forward Chevrons */}
-          <div className="flex shrink-0 items-center gap-3">
-            <div className="group flex items-center gap-1.5" role="group" aria-label="Window controls">
+          <div className="flex shrink-0 items-center gap-4">
+            <div className="group flex items-center gap-2" role="group" aria-label="Window controls">
               <button
                 type="button"
                 onClick={onCloseWindow}
                 title={closeLabel}
                 aria-label={closeLabel}
-                className="inline-flex h-6 w-6 items-center justify-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                className="inline-flex h-3 w-3 items-center justify-center rounded-full border-[0.5px] border-black/20 bg-[#FF5F57] text-[#4D0000] focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
               >
-                <span className="inline-flex h-3.5 w-3.5 items-center justify-center rounded-full border border-[#E0443E] bg-[#FF5F57] text-[#4D0000] transition hover:brightness-105">
-                  <X className="h-2.5 w-2.5 opacity-0 transition group-hover:opacity-100" strokeWidth={3} />
-                </span>
+                <X className="h-2 w-2 opacity-0 transition group-hover:opacity-100" strokeWidth={3} />
               </button>
               <button
                 type="button"
                 onClick={onMinimizeWindow}
                 title={minimizeLabel}
                 aria-label={minimizeLabel}
-                className="inline-flex h-6 w-6 items-center justify-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                className="inline-flex h-3 w-3 items-center justify-center rounded-full border-[0.5px] border-black/20 bg-[#FEBC2E] text-[#5C3B00] focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
               >
-                <span className="inline-flex h-3.5 w-3.5 items-center justify-center rounded-full border border-[#D89E24] bg-[#FEBC2E] text-[#5C3B00] transition hover:brightness-105">
-                  <Minus
-                    className="h-2.5 w-2.5 opacity-0 transition group-hover:opacity-100"
-                    strokeWidth={3}
-                  />
-                </span>
+                <Minus className="h-2 w-2 opacity-0 transition group-hover:opacity-100" strokeWidth={3} />
               </button>
               <button
                 type="button"
                 onClick={onToggleWindowFullscreen}
                 title={maximizeLabel}
                 aria-label={maximizeLabel}
-                className="inline-flex h-6 w-6 items-center justify-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                className="inline-flex h-3 w-3 items-center justify-center rounded-full border-[0.5px] border-black/20 bg-[#28C840] text-[#004D0E] focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
-                <span className="inline-flex h-3.5 w-3.5 items-center justify-center rounded-full border border-[#1AAB29] bg-[#28C840] text-[#004D0E] transition hover:brightness-105">
-                  {isWindowFullscreen ? (
-                    <Minimize2
-                      className="h-2 w-2 opacity-0 transition group-hover:opacity-100"
-                      strokeWidth={3}
-                    />
-                  ) : (
-                    <Maximize2
-                      className="h-2 w-2 opacity-0 transition group-hover:opacity-100"
-                      strokeWidth={3}
-                    />
-                  )}
-                </span>
+                {isWindowFullscreen ? (
+                  <Minimize2
+                    className="h-[7px] w-[7px] opacity-0 transition group-hover:opacity-100"
+                    strokeWidth={3}
+                  />
+                ) : (
+                  <Maximize2
+                    className="h-[7px] w-[7px] opacity-0 transition group-hover:opacity-100"
+                    strokeWidth={3}
+                  />
+                )}
               </button>
             </div>
 
             {hasPrevNext ? (
-              <div className="hidden items-center gap-1 sm:flex">
+              <div className="hidden items-center gap-0.5 sm:flex">
                 <button
                   type="button"
                   onClick={() => onSelectApp(prevId)}
                   aria-label={isVi ? 'Ứng dụng trước' : 'Previous app'}
-                  className="mac-chip inline-flex h-7 w-7 items-center justify-center rounded-md"
+                  className="mac-menubar-btn mac-text-secondary inline-flex h-7 w-7 items-center justify-center rounded-md"
                 >
-                  <ChevronLeft className="h-3.5 w-3.5" />
+                  <ChevronLeft className="h-4 w-4" />
                 </button>
                 <button
                   type="button"
                   onClick={() => onSelectApp(nextId)}
                   aria-label={isVi ? 'Ứng dụng tiếp theo' : 'Next app'}
-                  className="mac-chip inline-flex h-7 w-7 items-center justify-center rounded-md"
+                  className="mac-menubar-btn mac-text-secondary inline-flex h-7 w-7 items-center justify-center rounded-md"
                 >
-                  <ChevronRight className="h-3.5 w-3.5" />
+                  <ChevronRight className="h-4 w-4" />
                 </button>
               </div>
             ) : null}
@@ -173,7 +158,7 @@ export function MacWindow({
           {/* Center Window Title */}
           <div className="flex min-w-0 items-center gap-2">
             <MacAppIcon appId={windowId} gradientClass={gradientClass} size="xs" />
-            <span className="mac-text-primary truncate text-xs font-bold tracking-tight sm:text-[13px]">
+            <span className="mac-text-primary truncate text-[13px] font-semibold">
               {windowTitle}
             </span>
           </div>
@@ -225,10 +210,8 @@ export function MacWindow({
                   key={`mobile-tab-${app.id}`}
                   type="button"
                   onClick={() => onSelectApp(app.id)}
-                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
-                    selected
-                      ? 'bg-blue-600 text-white shadow-sm'
-                      : 'mac-chip'
+                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium ${
+                    selected ? 'mac-sidebar-item-active' : 'mac-chip'
                   }`}
                 >
                   <span>{app.shortName}</span>
@@ -243,13 +226,13 @@ export function MacWindow({
           {showAppSidebar ? (
             <aside
               aria-label={isVi ? 'Danh sách ứng dụng' : 'Applications'}
-              className="macos-window-sidebar hidden w-56 shrink-0 flex-col justify-between p-3 lg:flex"
+              className="macos-window-sidebar hidden w-56 shrink-0 flex-col justify-between p-2.5 lg:flex"
             >
               <div className="macos-scroll overflow-y-auto">
-                <p className="mac-text-muted px-2.5 text-[10px] font-bold tracking-widest uppercase">
+                <p className="mac-text-muted px-2 pt-1 text-[11px] font-semibold">
                   {isVi ? 'Ứng dụng Đề tài' : 'Applications'}
                 </p>
-                <div className="mt-2 flex flex-col gap-1">
+                <div className="mt-1.5 flex flex-col gap-0.5">
                   {apps.map((app) => {
                     const selected = app.id === windowId;
                     return (
@@ -257,14 +240,13 @@ export function MacWindow({
                         key={app.id}
                         type="button"
                         onClick={() => onSelectApp(app.id)}
-                        className={`flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition ${
-                          selected
-                            ? 'bg-blue-600 text-white shadow-sm'
-                            : 'mac-text-secondary hover:bg-slate-500/12'
+                        aria-current={selected ? 'page' : undefined}
+                        className={`flex items-center gap-2.5 rounded-md px-2 py-1.5 text-left ${
+                          selected ? 'mac-sidebar-item-active' : 'mac-sidebar-item'
                         }`}
                       >
                         <MacAppIcon appId={app.id} gradientClass={app.gradientClass} size="xs" />
-                        <span className="min-w-0 flex-1 truncate text-xs font-semibold">
+                        <span className="min-w-0 flex-1 truncate text-[13px] font-medium">
                           {app.shortName}
                         </span>
                       </button>
@@ -273,12 +255,12 @@ export function MacWindow({
                 </div>
               </div>
 
-              <div className="mac-card-soft mt-3 rounded-xl p-3 text-[11px]">
-                <p className="mac-accent-indigo font-bold">
-                  {isVi ? '2 Học sinh Thực hiện' : '2 Student Authors'}
+              <div className="mac-card-soft mt-3 rounded-lg p-2.5 text-[11px]">
+                <p className="mac-text-muted font-semibold">
+                  {isVi ? 'Nhóm tác giả' : 'Student Authors'}
                 </p>
-                <p className="mac-text-primary mt-1 font-semibold">Đào Duy Hưng · 11B5</p>
-                <p className="mac-text-primary font-semibold">Nguyễn Trường Giang · 10C1</p>
+                <p className="mac-text-primary mt-1 font-medium">Đào Duy Hưng · 11B5</p>
+                <p className="mac-text-primary font-medium">Nguyễn Trường Giang · 10C1</p>
               </div>
             </aside>
           ) : null}
