@@ -587,6 +587,7 @@ public sealed class UpdaterSecurityTests : IDisposable
 
         timeline.Should().Equal("launch_msi", "disable_for_exit", "shutdown");
         protection.DisableForExitCalls.Should().Be(1);
+        settings.ProtectionEnabled.Should().BeTrue("Standalone update restarts must keep ProtectionEnabled = true fail-closed in AppSettings");
         exitState.IsExitApproved.Should().BeTrue();
         vm.HasError.Should().BeFalse();
     }
@@ -669,8 +670,34 @@ public sealed class UpdaterSecurityTests : IDisposable
             startInfo.CreateNoWindow.Should().BeTrue();
             startInfo.Environment["EDUFOCUS_MSI_PATH"].Should().Be(trickyMsiPath);
             startInfo.Environment["EDUFOCUS_RELAUNCH_EXE"].Should().Be(_appExePath);
-            string.Join(" ", startInfo.ArgumentList).Should().NotContain("calc", "paths must be passed via environment variables, never interpolated into script text");
+            var joinedArgs = string.Join(" ", startInfo.ArgumentList);
+            joinedArgs.Should().NotContain("calc", "paths must be passed via environment variables, never interpolated into script text");
+            joinedArgs.Should().Contain("'/qb!'", "Basic UI must hide Cancel button so students cannot abort mid-upgrade");
+            joinedArgs.Should().Contain("finally", "EduFocus.exe must always be relaunched even if msiexec fails or rolls back");
         }
+        else
+        {
+            startInfo.ArgumentList.Should().Contain("/qb!");
+        }
+    }
+
+    [Theory]
+    [InlineData("v2.7.0-rc.10", "2.7.0-rc.2", true)]
+    [InlineData("2.7.0-rc.2", "2.7.0-rc.10", false)]
+    [InlineData("v2.7.0", "2.7.0-rc.10", true)]
+    [InlineData("v2.7.0-rc.10", "2.7.0", false)]
+    [InlineData("v2.7.0-beta.1", "2.7.0-alpha.12", true)]
+    [InlineData("v2.7.0-alpha.1", "2.7.0-alpha", true)]
+    [InlineData("v2.7.0-alpha", "2.7.0-alpha.1", false)]
+    [InlineData("v2.7.0-1", "2.7.0-alpha", false)]
+    public void IsNewerVersion_compares_prerelease_identifiers_per_SemVer_2_0_0(
+        string candidateTag,
+        string currentVersion,
+        bool expected)
+    {
+        UpdaterService.IsNewerVersion(candidateTag, currentVersion, candidateIsPreRelease: candidateTag.Contains('-'))
+            .Should()
+            .Be(expected);
     }
 
     private UpdaterTrustOptions CreatePinnedTrustOptions() => new()

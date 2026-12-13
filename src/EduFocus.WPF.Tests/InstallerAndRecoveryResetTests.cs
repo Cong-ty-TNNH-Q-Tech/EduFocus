@@ -101,14 +101,69 @@ public sealed class InstallerAndRecoveryResetTests
 
         var signalAction = wxsDoc.Descendants(wixNs + "CustomAction")
             .Single(ca => ca.Attribute("Id")?.Value == "SignalInstallerShutdown");
-        signalAction.Attribute("ExeCommand")?.Value.Should().Contain("--installer-shutdown");
+        signalAction.Attribute("FileRef").Should().BeNull("Major upgrades must never invoke an older pre-#226 EduFocus.exe in Session 0 before InstallFiles");
+        signalAction.Attribute("Directory")?.Value.Should().Be("System64Folder");
+        signalAction.Attribute("ExeCommand")?.Value.Should().Contain(@"Global\EduFocus_Installer_Shutdown");
+        signalAction.Attribute("ExeCommand")?.Value.Should().Contain(@"Global\EduFocus_Watchdog_Stop");
         signalAction.Attribute("Impersonate")?.Value.Should().Be("no");
 
         var sequenceEntry = wxsDoc.Descendants(wixNs + "InstallExecuteSequence")
             .Elements(wixNs + "Custom")
             .Single(c => c.Attribute("Action")?.Value == "SignalInstallerShutdown");
-        sequenceEntry.Attribute("After")?.Value.Should().Be("InstallInitialize");
-        sequenceEntry.Attribute("Condition")?.Value.Should().Be("Installed");
+        sequenceEntry.Attribute("Before")?.Value.Should().Be("RemoveExistingProducts");
+        sequenceEntry.Attribute("Condition")?.Value.Should().Be("Installed OR WIX_UPGRADE_DETECTED");
+    }
+
+    [Fact]
+    public async Task WatchdogHost_exits_immediately_when_InstallerShutdownSignal_is_set()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), $"EduFocus-WatchdogTest-{Guid.NewGuid():N}");
+        var eventName = $@"Local\EduFocus_Test_InstallerShutdown_{Guid.NewGuid():N}";
+        Directory.CreateDirectory(tempDir);
+
+        try
+        {
+            using var installerTrigger = new EventWaitHandle(
+                initialState: false,
+                mode: EventResetMode.ManualReset,
+                name: eventName);
+            var files = new EduFocus.Infrastructure.Watchdog.WatchdogRuntimeFiles(
+                new EduFocus.Infrastructure.Watchdog.WatchdogRuntimeOptions { RuntimeDirectory = tempDir });
+            var host = new WatchdogHost(
+                new WaitingWatchdogUseCase(),
+                new EduFocus.UseCases.Watchdog.WatchdogOptions(),
+                files,
+                new NullWatchdogLogger(),
+                eventName);
+
+            var runTask = host.RunAsync(loginStart: false);
+            await Task.Delay(120);
+            installerTrigger.Set().Should().BeTrue();
+
+            var completed = await Task.WhenAny(runTask, Task.Delay(TimeSpan.FromSeconds(5)));
+            completed.Should().BeSameAs(runTask, "WatchdogHost must exit promptly when installer shutdown is signaled");
+            await runTask;
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    private sealed class WaitingWatchdogUseCase : EduFocus.Ports.Inbound.IWatchdogUseCase
+    {
+        public Task<EduFocus.Ports.DTOs.WatchdogTickResult> TickAsync(
+            bool loginStart = false,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(EduFocus.Ports.DTOs.WatchdogTickResult.Wait(TimeSpan.FromSeconds(30)));
+    }
+
+    private sealed class NullWatchdogLogger : EduFocus.Ports.Outbound.Services.IAppLogger
+    {
+        public void Info(string category, string message) { }
+        public void Warning(string category, string message) { }
+        public void Error(string category, string message, Exception? exception = null) { }
     }
 
     [Fact]
