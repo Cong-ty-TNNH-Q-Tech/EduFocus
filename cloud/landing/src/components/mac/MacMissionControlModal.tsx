@@ -100,7 +100,7 @@ export function MacMissionControlModal({
                   type="button"
                   onClick={() => onCloseApp(app.id)}
                   aria-label={`Close ${app.shortName}`}
-                  className="mac-card mac-text-primary absolute -left-2 -top-2 inline-flex h-6 w-6 items-center justify-center rounded-full opacity-0 shadow-lg transition group-hover:opacity-100 hover:bg-rose-600 hover:text-white"
+                  className="mac-card mac-text-primary absolute -left-2 -top-2 inline-flex h-6 w-6 items-center justify-center rounded-full opacity-100 shadow-lg transition hover:bg-rose-600 hover:text-white focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>

@@ -184,7 +184,7 @@ export function MacMenuBar({
       className="macos-menubar relative z-50 flex h-8 w-full shrink-0 select-none items-center justify-between gap-2 px-2.5 text-[12px] sm:px-3.5 min-[1400px]:px-5"
     >
       {/* Left macOS System & Active Application Menu Bar */}
-      <div className="flex min-w-0 shrink-0 items-center gap-0.5 sm:gap-1">
+      <div className="flex min-w-0 shrink items-center gap-0.5 sm:gap-1">
         {/* Top-Left System Crest Menu */}
         <div className="relative shrink-0">
           <button
@@ -200,7 +200,7 @@ export function MacMenuBar({
           </button>
 
           {openMenu === 'system' ? (
-            <div className="macos-popover absolute left-0 top-8 z-50 w-72 rounded-xl p-1.5 text-left text-xs">
+            <div className="macos-popover macos-scroll absolute left-0 top-8 z-50 max-h-[calc(100dvh-3rem)] w-72 overflow-y-auto rounded-xl p-1.5 text-left text-xs">
               <button
                 type="button"
                 onClick={() => {
@@ -303,7 +303,7 @@ export function MacMenuBar({
               onOpenFinder();
             }
           }}
-          className="mac-menubar-btn max-w-[9.5rem] shrink-0 truncate whitespace-nowrap rounded-md px-2 py-0.5 font-bold tracking-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:max-w-none"
+          className="mac-menubar-btn max-w-[5.75rem] shrink truncate whitespace-nowrap rounded-md px-2 py-0.5 font-bold tracking-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:max-w-[11rem] lg:max-w-none"
         >
           {activeMenuTitle}
         </button>
@@ -325,7 +325,7 @@ export function MacMenuBar({
           {openMenu === 'file' ? (
             <div
               id="macos-file-apps-menu"
-              className="macos-popover absolute left-0 top-8 z-50 w-72 rounded-xl p-1.5 text-left text-xs"
+              className="macos-popover macos-scroll absolute left-0 top-8 z-50 max-h-[calc(100dvh-3rem)] w-72 overflow-y-auto rounded-xl p-1.5 text-left text-xs"
             >
               <button
                 type="button"
@@ -422,8 +422,8 @@ export function MacMenuBar({
           ) : null}
         </div>
 
-        {/* View Menu — enabled from 1240px+ */}
-        <div className="relative hidden shrink-0 min-[1240px]:block">
+        {/* View Menu — enabled on Laptop & Desktop (1024px+) */}
+        <div className="relative hidden shrink-0 lg:block">
           <button
             type="button"
             onClick={() => setOpenMenu(openMenu === 'view' ? null : 'view')}
@@ -436,7 +436,7 @@ export function MacMenuBar({
           </button>
 
           {openMenu === 'view' ? (
-            <div className="macos-popover absolute left-0 top-8 z-50 w-72 rounded-xl p-1.5 text-left text-xs">
+            <div className="macos-popover macos-scroll absolute left-0 top-8 z-50 max-h-[calc(100dvh-3rem)] w-72 overflow-y-auto rounded-xl p-1.5 text-left text-xs">
               <button
                 type="button"
                 onClick={() => {
@@ -505,8 +505,8 @@ export function MacMenuBar({
           ) : null}
         </div>
 
-        {/* Window Menu — enabled from 1240px+ */}
-        <div className="relative hidden shrink-0 min-[1240px]:block">
+        {/* Window Menu — enabled on Laptop & Desktop (1024px+) */}
+        <div className="relative hidden shrink-0 lg:block">
           <button
             type="button"
             onClick={() => setOpenMenu(openMenu === 'window' ? null : 'window')}
@@ -519,7 +519,7 @@ export function MacMenuBar({
           </button>
 
           {openMenu === 'window' ? (
-            <div className="macos-popover absolute left-0 top-8 z-50 w-64 rounded-xl p-1.5 text-left text-xs">
+            <div className="macos-popover macos-scroll absolute left-0 top-8 z-50 max-h-[calc(100dvh-3rem)] w-64 overflow-y-auto rounded-xl p-1.5 text-left text-xs">
               <button
                 type="button"
                 onClick={() => {

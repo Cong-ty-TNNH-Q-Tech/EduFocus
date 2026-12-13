@@ -88,57 +88,63 @@ export function MacWindow({
         aria-label={windowTitle}
         className={`macos-window animate-window-open relative z-10 flex w-full flex-col overflow-hidden ${
           isWindowFullscreen
-            ? 'fixed bottom-0 left-0 right-0 top-8 z-30 h-[calc(100vh-2rem)] max-w-none rounded-none'
+            ? 'fixed bottom-0 left-0 right-0 top-8 z-30 h-[calc(100dvh-2rem)] max-w-none rounded-none'
             : 'h-full max-h-[47rem] max-w-6xl rounded-2xl min-[1400px]:max-w-7xl'
         }`}
       >
         {/* macOS Translucent Window Title Bar */}
         <div
           onDoubleClick={onToggleWindowFullscreen}
-          className="macos-window-titlebar flex h-12 shrink-0 select-none items-center justify-between gap-2 px-3.5 sm:px-4"
+          className="macos-window-titlebar flex h-10 shrink-0 select-none items-center justify-between gap-2 px-3.5 sm:px-4 lg:h-11"
         >
           {/* Left: Authentic macOS Traffic Lights + Back/Forward Chevrons */}
           <div className="flex shrink-0 items-center gap-3">
-            <div className="group flex items-center gap-2" role="group" aria-label="Window controls">
+            <div className="group flex items-center gap-1.5" role="group" aria-label="Window controls">
               <button
                 type="button"
                 onClick={onCloseWindow}
                 title={closeLabel}
                 aria-label={closeLabel}
-                className="inline-flex h-3.5 w-3.5 items-center justify-center rounded-full border border-[#E0443E] bg-[#FF5F57] text-[#4D0000] transition hover:brightness-105 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                className="inline-flex h-6 w-6 items-center justify-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
               >
-                <X className="h-2.5 w-2.5 opacity-0 transition group-hover:opacity-100" strokeWidth={3} />
+                <span className="inline-flex h-3.5 w-3.5 items-center justify-center rounded-full border border-[#E0443E] bg-[#FF5F57] text-[#4D0000] transition hover:brightness-105">
+                  <X className="h-2.5 w-2.5 opacity-0 transition group-hover:opacity-100" strokeWidth={3} />
+                </span>
               </button>
               <button
                 type="button"
                 onClick={onMinimizeWindow}
                 title={minimizeLabel}
                 aria-label={minimizeLabel}
-                className="inline-flex h-3.5 w-3.5 items-center justify-center rounded-full border border-[#D89E24] bg-[#FEBC2E] text-[#5C3B00] transition hover:brightness-105 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                className="inline-flex h-6 w-6 items-center justify-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
               >
-                <Minus
-                  className="h-2.5 w-2.5 opacity-0 transition group-hover:opacity-100"
-                  strokeWidth={3}
-                />
+                <span className="inline-flex h-3.5 w-3.5 items-center justify-center rounded-full border border-[#D89E24] bg-[#FEBC2E] text-[#5C3B00] transition hover:brightness-105">
+                  <Minus
+                    className="h-2.5 w-2.5 opacity-0 transition group-hover:opacity-100"
+                    strokeWidth={3}
+                  />
+                </span>
               </button>
               <button
                 type="button"
                 onClick={onToggleWindowFullscreen}
                 title={maximizeLabel}
                 aria-label={maximizeLabel}
-                className="inline-flex h-3.5 w-3.5 items-center justify-center rounded-full border border-[#1AAB29] bg-[#28C840] text-[#004D0E] transition hover:brightness-105 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
+                className="inline-flex h-6 w-6 items-center justify-center rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400"
               >
-                {isWindowFullscreen ? (
-                  <Minimize2
-                    className="h-2 w-2 opacity-0 transition group-hover:opacity-100"
-                    strokeWidth={3}
-                  />
-                ) : (
-                  <Maximize2
-                    className="h-2 w-2 opacity-0 transition group-hover:opacity-100"
-                    strokeWidth={3}
-                  />
-                )}
+                <span className="inline-flex h-3.5 w-3.5 items-center justify-center rounded-full border border-[#1AAB29] bg-[#28C840] text-[#004D0E] transition hover:brightness-105">
+                  {isWindowFullscreen ? (
+                    <Minimize2
+                      className="h-2 w-2 opacity-0 transition group-hover:opacity-100"
+                      strokeWidth={3}
+                    />
+                  ) : (
+                    <Maximize2
+                      className="h-2 w-2 opacity-0 transition group-hover:opacity-100"
+                      strokeWidth={3}
+                    />
+                  )}
+                </span>
               </button>
             </div>
 

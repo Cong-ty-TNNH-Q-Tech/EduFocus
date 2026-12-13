@@ -82,7 +82,7 @@ export function MacControlCenter({
     <div
       role="dialog"
       aria-label="macOS Control Center"
-      className="macos-popover animate-window-open absolute right-0 top-9 z-50 w-80 rounded-2xl p-3 text-xs"
+      className="macos-popover macos-scroll animate-window-open fixed right-2.5 top-9 z-50 max-h-[calc(100dvh-3rem)] w-80 max-w-[calc(100vw-1.25rem)] overflow-y-auto rounded-2xl p-3 text-xs sm:absolute sm:right-0"
     >
       {/* Top 2x2 macOS Connectivity & Mode Grid */}
       <div className="grid grid-cols-2 gap-2.5">

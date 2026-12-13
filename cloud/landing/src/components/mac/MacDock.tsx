@@ -69,7 +69,7 @@ export function MacDock({
           : 'relative'
       }`}
     >
-      <div className="macos-dock macos-scroll flex max-w-full items-end gap-1.5 overflow-x-auto rounded-[22px] px-2.5 pb-1.5 pt-2 sm:gap-2 sm:overflow-visible sm:px-3.5">
+      <div className="macos-dock macos-scroll flex max-w-full items-end gap-1.5 overflow-x-auto rounded-[22px] px-2.5 pb-1.5 pt-2.5 sm:gap-2 lg:overflow-visible lg:px-3.5">
         {/* Index 0: Authentic macOS Finder */}
         <button
           type="button"

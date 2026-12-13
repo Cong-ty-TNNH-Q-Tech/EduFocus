@@ -20,6 +20,7 @@ import { MacAboutModal } from './components/mac/MacAboutModal';
 import { MacMissionControlModal } from './components/mac/MacMissionControlModal';
 import { MacLockScreen } from './components/mac/MacLockScreen';
 import { MacContextMenu, type ContextZone } from './components/mac/MacContextMenu';
+import { MobileLandingShell } from './components/mobile/MobileLandingShell';
 import { OverviewAppView } from './components/apps/OverviewAppView';
 import { AuthorsAppView } from './components/apps/AuthorsAppView';
 import { FeaturesAiAppView } from './components/apps/FeaturesAiAppView';
@@ -141,7 +142,8 @@ export function App({ initialLocale = 'vi', initialAppId, initialRouteSlug }: Ap
   const [focusedSurface, setFocusedSurface] = useState<ActiveSurfaceKind>(initialAppId ?? null);
   const [bouncingId, setBouncingId] = useState<string | null>(null);
 
-  // Fullscreen & MacBook OS settings
+  // Fullscreen, responsive Mobile mode (< 768px) & MacBook OS settings
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(false);
   const [isWindowFullscreen, setIsWindowFullscreen] = useState<boolean>(false);
   const [isBrowserFullscreen, setIsBrowserFullscreen] = useState<boolean>(false);
   const [wallpaper, setWallpaper] = useState<MacWallpaperId>('sequoia');
@@ -361,21 +363,97 @@ export function App({ initialLocale = 'vi', initialAppId, initialRouteSlug }: Ap
     }
   }, []);
 
+  // Mount-only URL/hash sync, browser fullscreen tracking, and responsive Mobile (<768px) detection
   useEffect(() => {
     if (typeof window === 'undefined') {
       return;
     }
-    const fromRouteOrHash = parseRouteOrHashAppId(window.location.pathname, window.location.hash);
-    if (fromRouteOrHash) {
-      setOpenAppIds([fromRouteOrHash]);
-      setFocusedSurface(fromRouteOrHash);
+
+    const syncFromLocation = () => {
+      const fromRouteOrHash = parseRouteOrHashAppId(
+        window.location.pathname,
+        window.location.hash,
+      );
+      if (fromRouteOrHash) {
+        setOpenAppIds((prev) =>
+          prev.includes(fromRouteOrHash) ? prev : [...prev, fromRouteOrHash],
+        );
+        setMinimizedAppIds((prev) => prev.filter((item) => item !== fromRouteOrHash));
+        setFocusedSurface(fromRouteOrHash);
+      }
+    };
+
+    if (!initialAppId) {
+      syncFromLocation();
     }
+
+    const syncViewportMode = () => {
+      if (window.innerWidth > 0) {
+        setIsMobileViewport(window.innerWidth < 768);
+      }
+    };
+    syncViewportMode();
 
     const handleFullscreenChange = () => {
       setIsBrowserFullscreen(Boolean(document.fullscreenElement));
     };
 
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    window.addEventListener('resize', syncViewportMode);
+    window.addEventListener('popstate', syncFromLocation);
+    window.addEventListener('hashchange', syncFromLocation);
+    return () => {
+      document.removeEventListener('fullscreenchange', handleFullscreenChange);
+      window.removeEventListener('resize', syncViewportMode);
+      window.removeEventListener('popstate', syncFromLocation);
+      window.removeEventListener('hashchange', syncFromLocation);
+    };
+  }, [initialAppId]);
+
+  // Global keyboard shortcuts & Esc modal dismissal (decoupled from URL/hash sync)
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (isLocked) {
+        return;
+      }
+
+      if (event.key === 'Escape') {
+        if (contextZone !== null) {
+          event.preventDefault();
+          setContextZone(null);
+          return;
+        }
+        if (isMissionControlOpen) {
+          event.preventDefault();
+          setIsMissionControlOpen(false);
+          return;
+        }
+        if (isAboutMacOpen) {
+          event.preventDefault();
+          setIsAboutMacOpen(false);
+          return;
+        }
+        if (isSpotlightOpen) {
+          event.preventDefault();
+          setIsSpotlightOpen(false);
+          return;
+        }
+        if (isLaunchpadOpen) {
+          event.preventDefault();
+          setIsLaunchpadOpen(false);
+          return;
+        }
+        if (isWindowFullscreen) {
+          event.preventDefault();
+          setIsWindowFullscreen(false);
+        }
+        return;
+      }
+
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         setIsSpotlightOpen((prev) => !prev);
@@ -390,20 +468,22 @@ export function App({ initialLocale = 'vi', initialAppId, initialRouteSlug }: Ap
       if (event.key === 'F3') {
         event.preventDefault();
         setIsMissionControlOpen((prev) => !prev);
-        return;
-      }
-      if (event.key === 'Escape' && isWindowFullscreen) {
-        setIsWindowFullscreen(false);
       }
     };
 
-    document.addEventListener('fullscreenchange', handleFullscreenChange);
     window.addEventListener('keydown', handleKeyDown);
     return () => {
-      document.removeEventListener('fullscreenchange', handleFullscreenChange);
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isWindowFullscreen]);
+  }, [
+    contextZone,
+    isAboutMacOpen,
+    isLaunchpadOpen,
+    isLocked,
+    isMissionControlOpen,
+    isSpotlightOpen,
+    isWindowFullscreen,
+  ]);
 
   const handleSelectLocale = useCallback(
     (next: Locale) => {
@@ -424,6 +504,31 @@ export function App({ initialLocale = 'vi', initialAppId, initialRouteSlug }: Ap
     },
     [locale, routeSlug],
   );
+
+  const renderAppBodyById = (appId: MacAppId) => {
+    switch (appId) {
+      case 'overview':
+        return (
+          <OverviewAppView
+            locale={locale}
+            content={content.overviewApp}
+            onOpenApp={handleOpenApp}
+          />
+        );
+      case 'authors':
+        return <AuthorsAppView content={content.authorsApp} />;
+      case 'features':
+        return <FeaturesAiAppView content={content.featuresApp} />;
+      case 'architecture':
+        return <ArchitectureAppView content={content.architectureApp} />;
+      case 'privacy':
+        return <PrivacyAppView locale={locale} content={content.privacyApp} />;
+      case 'plans':
+        return <PlansAppView content={content.plansApp} />;
+      case 'faq':
+        return <JuryFaqAppView content={content.faqApp} />;
+    }
+  };
 
   const renderFocusedWindow = () => {
     if (focusedSurface === null) {
@@ -494,37 +599,7 @@ export function App({ initialLocale = 'vi', initialAppId, initialRouteSlug }: Ap
 
     const activeApp =
       content.apps.find((a) => a.id === focusedSurface) ?? content.apps[0];
-
-    let bodyNode;
-    switch (activeApp.id) {
-      case 'overview':
-        bodyNode = (
-          <OverviewAppView
-            locale={locale}
-            content={content.overviewApp}
-            onOpenApp={handleOpenApp}
-          />
-        );
-        break;
-      case 'authors':
-        bodyNode = <AuthorsAppView content={content.authorsApp} />;
-        break;
-      case 'features':
-        bodyNode = <FeaturesAiAppView content={content.featuresApp} />;
-        break;
-      case 'architecture':
-        bodyNode = <ArchitectureAppView content={content.architectureApp} />;
-        break;
-      case 'privacy':
-        bodyNode = <PrivacyAppView locale={locale} content={content.privacyApp} />;
-        break;
-      case 'plans':
-        bodyNode = <PlansAppView content={content.plansApp} />;
-        break;
-      case 'faq':
-        bodyNode = <JuryFaqAppView content={content.faqApp} />;
-        break;
-    }
+    const bodyNode = renderAppBodyById(activeApp.id);
 
     return (
       <MacWindow
@@ -549,10 +624,45 @@ export function App({ initialLocale = 'vi', initialAppId, initialRouteSlug }: Ap
   };
 
   const wallpaperClass = WALLPAPER_CLASS_MAP[wallpaper];
+  const mobileActiveAppId: MacAppId | null =
+    focusedSurface !== null && focusedSurface !== 'finder' && focusedSurface !== 'trash'
+      ? focusedSurface
+      : null;
+
+  if (isMobileViewport) {
+    return (
+      <>
+        <MobileLandingShell
+          locale={locale}
+          viLocaleHref={buildLocalizedRoutePath('vi', routeSlug)}
+          enLocaleHref={buildLocalizedRoutePath('en', routeSlug)}
+          theme={theme}
+          wallpaper={wallpaper}
+          wallpaperClass={wallpaperClass}
+          content={content}
+          activeAppId={mobileActiveAppId}
+          activeAppNode={mobileActiveAppId ? renderAppBodyById(mobileActiveAppId) : null}
+          onSelectApp={handleOpenApp}
+          onGoHome={handleCloseAllWindows}
+          onToggleTheme={toggleTheme}
+          onSelectWallpaper={setWallpaper}
+          onSelectLocale={handleSelectLocale}
+          onOpenSpotlight={() => setIsSpotlightOpen(true)}
+        />
+        <MacSpotlightModal
+          isOpen={isSpotlightOpen}
+          locale={locale}
+          data={content}
+          onSelectApp={handleOpenApp}
+          onClose={() => setIsSpotlightOpen(false)}
+        />
+      </>
+    );
+  }
 
   return (
     <div
-      className={`${wallpaperClass} mac-text-primary relative flex h-screen w-screen flex-col justify-between overflow-hidden select-none`}
+      className={`${wallpaperClass} mac-text-primary relative flex h-dvh w-full flex-col justify-between overflow-hidden select-none`}
     >
       {/* Display Brightness Simulation Overlay (Control Center) */}
       {brightness !== 'full' ? (

@@ -21,49 +21,51 @@
   color-scheme: dark;
   --surface-base: #050814;
   --surface-raised: #0f172a;
-  --mac-menubar-bg: rgba(12, 16, 30, 0.64);
-  --mac-menubar-border: rgba(255, 255, 255, 0.14);
-  --mac-menubar-hover: rgba(255, 255, 255, 0.14);
-  --mac-menubar-active: rgba(255, 255, 255, 0.22);
+  --mac-menubar-bg: rgba(12, 17, 34, 0.78);
+  --mac-menubar-border: rgba(255, 255, 255, 0.18);
+  --mac-menubar-hover: rgba(255, 255, 255, 0.15);
+  --mac-menubar-active: rgba(255, 255, 255, 0.24);
 
-  --mac-window-bg: rgba(16, 22, 40, 0.88);
-  --mac-window-border: rgba(255, 255, 255, 0.18);
-  --mac-window-titlebar: rgba(9, 13, 26, 0.72);
-  --mac-window-sidebar: rgba(10, 14, 28, 0.66);
-  --mac-window-footer: rgba(9, 13, 26, 0.62);
+  --mac-window-bg: rgba(14, 21, 40, 0.91);
+  --mac-window-border: rgba(255, 255, 255, 0.22);
+  --mac-window-titlebar: rgba(9, 14, 28, 0.80);
+  --mac-window-sidebar: rgba(10, 15, 30, 0.72);
+  --mac-window-footer: rgba(9, 14, 28, 0.72);
   --mac-window-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.22),
-    0 36px 96px -16px rgba(0, 0, 0, 0.82),
-    0 0 0 0.5px rgba(0, 0, 0, 0.68);
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.26),
+    0 36px 96px -16px rgba(0, 0, 0, 0.84),
+    0 0 0 0.5px rgba(0, 0, 0, 0.72);
 
-  --mac-popover-bg: rgba(19, 25, 46, 0.90);
-  --mac-popover-border: rgba(255, 255, 255, 0.20);
+  --mac-popover-bg: rgba(17, 24, 46, 0.94);
+  --mac-popover-border: rgba(255, 255, 255, 0.22);
   --mac-popover-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.22),
-    0 26px 64px -12px rgba(0, 0, 0, 0.78);
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.24),
+    0 26px 64px -12px rgba(0, 0, 0, 0.80);
 
-  --mac-widget-bg: rgba(14, 20, 38, 0.62);
-  --mac-widget-border: rgba(255, 255, 255, 0.18);
+  --mac-widget-bg: rgba(15, 23, 45, 0.74);
+  --mac-widget-border: rgba(255, 255, 255, 0.22);
   --mac-widget-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.20),
-    0 24px 52px -16px rgba(0, 0, 0, 0.62);
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.25),
+    0 24px 52px -16px rgba(0, 0, 0, 0.68);
 
-  --mac-dock-bg: rgba(18, 24, 45, 0.56);
-  --mac-dock-border: rgba(255, 255, 255, 0.24);
-  --mac-dock-divider: rgba(255, 255, 255, 0.20);
+  --mac-dock-bg: rgba(17, 25, 48, 0.68);
+  --mac-dock-border: rgba(255, 255, 255, 0.26);
+  --mac-dock-divider: rgba(255, 255, 255, 0.22);
   --mac-dock-dot: #f8fafc;
   --mac-dock-dot-active: #38bdf8;
 
-  --mac-card-bg: rgba(15, 23, 42, 0.68);
-  --mac-card-border: rgba(255, 255, 255, 0.11);
-  --mac-card-shadow: 0 10px 28px -12px rgba(0, 0, 0, 0.45);
+  --mac-card-bg: rgba(15, 23, 44, 0.76);
+  --mac-card-border: rgba(255, 255, 255, 0.15);
+  --mac-card-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.12),
+    0 12px 28px -12px rgba(0, 0, 0, 0.50);
 
-  --mac-card-soft-bg: rgba(2, 6, 23, 0.52);
-  --mac-card-soft-border: rgba(255, 255, 255, 0.09);
+  --mac-card-soft-bg: rgba(7, 12, 28, 0.62);
+  --mac-card-soft-border: rgba(255, 255, 255, 0.13);
 
-  --mac-chip-bg: rgba(255, 255, 255, 0.07);
-  --mac-chip-hover: rgba(255, 255, 255, 0.14);
-  --mac-chip-border: rgba(255, 255, 255, 0.14);
+  --mac-chip-bg: rgba(255, 255, 255, 0.10);
+  --mac-chip-hover: rgba(255, 255, 255, 0.18);
+  --mac-chip-border: rgba(255, 255, 255, 0.18);
 
   --mac-segmented-track: rgba(2, 6, 23, 0.62);
   --mac-segmented-thumb: rgba(59, 130, 246, 0.28);
@@ -175,8 +177,25 @@
     scroll-padding-top: 3rem;
     background-color: var(--surface-base);
     color: var(--text-primary);
-    overflow: hidden;
-    height: 100%;
+    min-height: 100%;
+    overflow-x: hidden;
+  }
+
+  @media (min-width: 768px) {
+    html,
+    body {
+      overflow: hidden;
+      height: 100dvh;
+    }
+  }
+
+  @media (max-width: 767px) {
+    html,
+    body {
+      overflow-y: auto;
+      height: auto;
+      -webkit-overflow-scrolling: touch;
+    }
   }
 
   .macos-body::selection,
@@ -197,11 +216,11 @@
    ========================================================================== */
 .macos-wallpaper-sequoia {
   background:
-    radial-gradient(64rem 38rem at 14% 88%, rgba(249, 115, 22, 0.36), transparent 60%),
-    radial-gradient(56rem 36rem at 52% 80%, rgba(236, 72, 153, 0.26), transparent 62%),
-    radial-gradient(72rem 48rem at 20% 18%, rgba(37, 99, 235, 0.52), transparent 64%),
-    radial-gradient(60rem 42rem at 86% 20%, rgba(13, 148, 136, 0.40), transparent 60%),
-    linear-gradient(160deg, #070e29 0%, #101d4a 45%, #1c163f 75%, #0b091c 100%);
+    radial-gradient(64rem 38rem at 14% 88%, rgba(249, 115, 22, 0.44), transparent 62%),
+    radial-gradient(56rem 36rem at 52% 80%, rgba(236, 72, 153, 0.32), transparent 64%),
+    radial-gradient(74rem 50rem at 20% 16%, rgba(59, 130, 246, 0.58), transparent 66%),
+    radial-gradient(62rem 44rem at 86% 18%, rgba(20, 184, 166, 0.48), transparent 62%),
+    linear-gradient(160deg, #081235 0%, #132359 45%, #221a4d 75%, #0c0b22 100%);
 }
 
 .macos-wallpaper-sonoma {
@@ -650,6 +669,24 @@
 
 .macos-scroll::-webkit-scrollbar-thumb:hover {
   background: rgba(148, 163, 184, 0.52);
+}
+
+/* Mobile Safe-Area & Sticky Navigation Helpers (< 768px) */
+.mobile-safe-bottom {
+  padding-bottom: calc(0.6rem + env(safe-area-inset-bottom, 0px));
+}
+
+.mobile-content-bottom-pad {
+  padding-bottom: calc(5.75rem + env(safe-area-inset-bottom, 0px));
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

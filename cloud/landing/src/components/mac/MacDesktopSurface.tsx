@@ -112,16 +112,16 @@ export function MacDesktopSurface({
     >
       {/* Desktop Home Layer: Automatically recedes cleanly when any App Window opens so zero widgets/icons ever overlap! */}
       {!isWindowFullscreen && !hasVisibleWindow ? (
-        <div className="macos-scroll mx-auto flex min-h-0 w-full max-w-7xl flex-1 items-start justify-between gap-6 overflow-y-auto py-1 min-[1400px]:max-w-[1440px]">
-          {/* Left / Center Balanced macOS Sequoia Interactive Bento Hub */}
+        <div className="macos-scroll mx-auto flex min-h-0 w-full max-w-7xl flex-1 items-center justify-between gap-5 overflow-y-auto py-1 min-[1400px]:max-w-[1440px]">
+          {/* Left / Center Balanced macOS Sequoia Interactive Bento Hub (compact rhythm on 13-14" laptops, spacious on 24"+ PCs) */}
           <div
             onClick={(e) => e.stopPropagation()}
-            className="mx-auto my-auto flex w-full max-w-4xl flex-col gap-3.5 xl:mx-0"
+            className="mx-auto flex w-full max-w-4xl flex-col gap-2.5 lg:gap-3 min-[1320px]:mx-0 min-[1440px]:max-w-[58rem] min-[1440px]:gap-3.5"
           >
             {/* Top Row: Live Sequoia Clock Widget + Friendly Jury Welcome Card */}
-            <div className="grid grid-cols-1 gap-3.5 md:grid-cols-[248px_minmax(0,1fr)]">
+            <div className="grid grid-cols-1 gap-2.5 md:grid-cols-[232px_minmax(0,1fr)] lg:gap-3 min-[1440px]:grid-cols-[252px_minmax(0,1fr)] min-[1440px]:gap-3.5">
               {/* Widget 1: macOS Sequoia Clock & Vault Pill */}
-              <div className="macos-widget flex flex-col justify-between rounded-3xl p-5">
+              <div className="macos-widget flex flex-col justify-between rounded-3xl p-4 min-[1440px]:p-5">
                 <div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="mac-pill-emerald inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold">
@@ -132,7 +132,7 @@ export function MacDesktopSurface({
                       macOS v2.8
                     </span>
                   </div>
-                  <p className="mac-text-primary mt-3 text-5xl font-light tracking-tight">
+                  <p className="mac-text-primary mt-2.5 text-4xl font-light tracking-tight min-[1440px]:mt-3 min-[1440px]:text-5xl">
                     {heroClock}
                   </p>
                   <p className="mac-accent-cyan mt-1 text-xs font-semibold capitalize">
@@ -144,7 +144,7 @@ export function MacDesktopSurface({
                   <button
                     type="button"
                     onClick={onToggleBrowserFullscreen}
-                    className="mac-chip mt-4 inline-flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold"
+                    className="mac-chip mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold min-[1440px]:mt-4"
                   >
                     <Maximize className="mac-accent-cyan h-3.5 w-3.5 shrink-0" />
                     <span>
@@ -155,7 +155,7 @@ export function MacDesktopSurface({
               </div>
 
               {/* Widget 2: Welcoming Project Presentation Spotlight */}
-              <div className="macos-widget flex flex-col justify-between rounded-3xl p-5 sm:p-6">
+              <div className="macos-widget flex flex-col justify-between rounded-3xl p-4 sm:p-5 min-[1440px]:p-6">
                 <div>
                   <span className="mac-pill-indigo inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-mono text-[10.5px] font-bold tracking-wide">
                     <Sparkles className="h-3.5 w-3.5 shrink-0" />
@@ -290,11 +290,11 @@ export function MacDesktopSurface({
             </div>
           </div>
 
-          {/* Right Side: Authentic macOS Finder Desktop Alias Icons (shown on wide screens with zero overlap) */}
+          {/* Right Side: Authentic macOS Finder Desktop Alias Icons (shown on wide laptop/PC screens with compact vertical rhythm) */}
           <div
             aria-label="macOS Desktop Icons"
             onClick={(e) => e.stopPropagation()}
-            className="hidden shrink-0 grid-cols-2 content-start gap-x-3 gap-y-3 xl:grid"
+            className="hidden shrink-0 grid-cols-2 content-center gap-x-2.5 gap-y-2 min-[1320px]:grid min-[1536px]:gap-x-3 min-[1536px]:gap-y-3"
           >
             <button
               type="button"
