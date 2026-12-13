@@ -41,6 +41,8 @@ internal sealed class FakeCloudSyncPort : ICloudSyncPort
 
     public CloudSyncException? LicenseFailure { get; set; }
 
+    public IReadOnlyList<CloudRemoteSnapshotKey> RemoteSnapshotKeys { get; set; } = [];
+
     public Task<CloudPairingSession> CreatePairingSessionAsync(
         Uri cloudBaseUrl,
         CloudPairingRequest request,
@@ -164,6 +166,15 @@ internal sealed class FakeCloudSyncPort : ICloudSyncPort
             throw LicenseFailure;
 
         return Task.FromResult(RemoteLicenseLease);
+    }
+
+    public Task<IReadOnlyList<CloudRemoteSnapshotKey>> GetFamilySnapshotKeysAsync(
+        Uri cloudBaseUrl,
+        string desktopToken,
+        CancellationToken cancellationToken = default)
+    {
+        Calls.Add("get-snapshot-keys");
+        return Task.FromResult(RemoteSnapshotKeys);
     }
 
     public static CloudPairingSession CreatePendingSession() =>

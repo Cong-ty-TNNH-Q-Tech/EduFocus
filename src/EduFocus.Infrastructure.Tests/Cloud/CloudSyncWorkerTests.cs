@@ -693,6 +693,75 @@ public sealed class CloudSyncWorkerTests
             throw new NotSupportedException();
     }
 
+    [Fact]
+    public async Task RunOnceAsync_completes_pending_pairing_in_background_and_drains_due_outbox_events()
+    {
+        var now = new DateTime(2026, 11, 17, 10, 0, 0, DateTimeKind.Utc);
+        var links = new FakeCloudLinkRepository();
+        var pending = CloudLink.CreateDefault(now);
+        pending.RecordConsent(now, "3.0");
+        pending.BeginPairing(
+            "https://cloud.example.com",
+            Guid.NewGuid(),
+            "ABCD2345",
+            "efd_pending_token",
+            now.AddMinutes(10),
+            now);
+        links.Stored = pending;
+
+        var outbox = new FakeCloudOutboxRepository();
+        outbox.Items.Add(CloudOutboxEvent.Create("evt-after-pair", "daily_summary", "{\"studySeconds\":60}", now));
+
+        var sync = new FakeCloudSyncPort();
+        var audits = new FakeAuditLogRepository();
+        var logger = new TestLogger();
+        var clock = new FixedTimeProvider(new DateTimeOffset(now));
+        var stubCloudLinks = new CompletingCloudLinkUseCase(links, now);
+
+        using var worker = new EduFocus.Infrastructure.Cloud.CloudSyncWorker(
+            links,
+            outbox,
+            sync,
+            audits,
+            new StubCorrelationContext(),
+            logger,
+            clock,
+            cloudLinks: stubCloudLinks);
+
+        await worker.RunOnceAsync();
+
+        stubCloudLinks.GetStatusCalls.Should().Be(1);
+        links.Stored!.IsLinked.Should().BeTrue();
+        sync.Batches.Should().ContainSingle();
+        outbox.Items.Single().SentAtUtc.Should().NotBeNull();
+    }
+
+    private sealed class CompletingCloudLinkUseCase(FakeCloudLinkRepository links, DateTime nowUtc)
+        : EduFocus.Ports.Inbound.ICloudLinkUseCase
+    {
+        public int GetStatusCalls { get; private set; }
+
+        public Task<EduFocus.Ports.DTOs.CloudLinkStatusSnapshot> GetStatusAsync(CancellationToken cancellationToken = default)
+        {
+            GetStatusCalls++;
+            if (links.Stored is { IsEnabled: true, IsLinked: false })
+            {
+                links.Stored.CompletePairing(Guid.NewGuid(), Guid.NewGuid(), nowUtc, nowUtc, "3.0");
+            }
+
+            return Task.FromResult(new EduFocus.Ports.DTOs.CloudLinkStatusSnapshot(
+                true, true, nowUtc, "https://cloud.example.com", true, Guid.NewGuid(), Guid.NewGuid(),
+                nowUtc, null, null, null, [], 0, true, true, nowUtc));
+        }
+
+        public Task AcceptConsentAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task RevokeConsentAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<EduFocus.Ports.DTOs.CloudPairingInfo> EnableAsync(EduFocus.Ports.DTOs.CloudLinkOptions options, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task SetActivitySharingAsync(bool enabled, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task RevokeDeviceAsync(Guid deviceId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task UnlinkAsync(bool deleteCloudData, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+
     private sealed class FakeAuditLogRepository : IAuditLogRepository
     {
         public List<AuditLog> Entries { get; } = [];

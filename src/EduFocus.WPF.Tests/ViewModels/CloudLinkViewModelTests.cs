@@ -424,6 +424,36 @@ public sealed class CloudLinkViewModelTests
         sut.PendingEventsText.Should().Contain("Máy chủ: 2");
     }
 
+    [Fact]
+    public async Task Server_url_editor_expands_automatically_on_invalid_or_empty_url_and_toggles_cleanly()
+    {
+        var sut = CreateSut();
+        sut.ConsentAccepted = true;
+
+        sut.CloudBaseUrl = string.Empty;
+        sut.ShowCloudServerEditor.Should().BeTrue();
+        sut.ShowCloudServerToggle.Should().BeFalse();
+
+        sut.CloudBaseUrl = "https://cloud.example.test";
+        if (sut.HasConfiguredDefaultUrl)
+        {
+            sut.ShowCloudServerToggle.Should().BeTrue();
+            sut.ToggleServerOptionsCommand.Execute(null);
+            sut.ShowCloudServerEditor.Should().BeTrue();
+            sut.ToggleServerOptionsCommand.Execute(null);
+            sut.ShowCloudServerEditor.Should().BeFalse();
+        }
+        else
+        {
+            sut.ShowCloudServerEditor.Should().BeTrue();
+        }
+
+        sut.CloudBaseUrl = "ftp://invalid.example.test";
+        await sut.EnableCommand.ExecuteAsync(null);
+        sut.StatusIsError.Should().BeTrue();
+        sut.ShowCloudServerEditor.Should().BeTrue();
+    }
+
     private CloudLinkViewModel CreateSut() =>
         new(_links, _notifier, _clipboard, _logger, _time, _outbox);
 

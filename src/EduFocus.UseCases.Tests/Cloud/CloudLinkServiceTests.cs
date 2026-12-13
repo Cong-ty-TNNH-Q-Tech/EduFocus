@@ -526,6 +526,94 @@ public sealed class CloudLinkServiceTests
         harness.Links.Stored.DesktopToken.Should().Be(FakeCloudSyncPort.DesktopToken);
     }
 
+    [Fact]
+    public async Task Background_unauthenticated_pairing_completion_links_desktop_with_System_audit_and_never_auto_pins_X25519_snapshot_key()
+    {
+        var harness = CloudLinkHarness.Create(authenticated: true);
+        var trustedRepo = new InMemoryTrustedDeviceRepository();
+        var linkChangedCount = 0;
+        var service = new EduFocus.UseCases.Cloud.CloudLinkService(
+            harness.Links,
+            harness.Outbox,
+            harness.Sync,
+            harness.Session,
+            harness.Audits,
+            harness.Correlation,
+            harness.Logger,
+            harness.Clock,
+            onLinkChanged: () => linkChangedCount++,
+            trustedDevices: trustedRepo);
+
+        await service.AcceptConsentAsync();
+        await service.EnableAsync(CloudLinkHarness.Options());
+        linkChangedCount.Should().Be(1);
+
+        // Parent closes/locks Parent Mode BEFORE scanning QR on phone:
+        harness.Session.Lock();
+        harness.Session.IsAuthenticated.Should().BeFalse();
+
+        // Phone claims the pairing code and uploads its X25519 public key:
+        var validX25519Bytes = Enumerable.Range(1, 32).Select(i => (byte)i).ToArray();
+        var validX25519Pub = Convert.ToBase64String(validX25519Bytes);
+        var validX25519Fp = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(validX25519Bytes));
+        harness.Sync.PairingStatus = FakeCloudSyncPort.CreateClaimedStatus();
+        harness.Sync.RemoteStatus = FakeCloudSyncPort.CreateRemoteStatus();
+        harness.Sync.RemoteSnapshotKeys =
+        [
+            new CloudRemoteSnapshotKey(
+                FakeCloudSyncPort.MobileDeviceId,
+                "Điện thoại của mẹ",
+                "android",
+                validX25519Pub,
+                validX25519Fp,
+                CloudLinkHarness.Start.UtcDateTime),
+        ];
+
+        var snapshot = await service.GetStatusAsync();
+
+        snapshot.IsLinked.Should().BeTrue();
+        harness.Links.Stored!.IsLinked.Should().BeTrue();
+        linkChangedCount.Should().Be(2);
+
+        var enabledAudit = harness.Audits.Entries.Single(e => e.EventType == AuditEventType.CloudLinkEnabled);
+        enabledAudit.Actor.Should().Be(AuditActor.System);
+        enabledAudit.MetadataJson.Should().Contain("\"completedInBackground\":true");
+
+        // Security invariant: unauthenticated background completion MUST NOT auto-pin X25519 snapshot keys!
+        (await trustedRepo.ListAsync()).Should().BeEmpty();
+        snapshot.TrustedSnapshotDevices.Should().ContainSingle()
+            .Which.HasRemoteKeyConflict.Should().BeTrue();
+    }
+
+    private sealed class InMemoryTrustedDeviceRepository : EduFocus.Ports.Outbound.Persistence.ICloudTrustedDeviceRepository
+    {
+        private readonly Dictionary<Guid, CloudTrustedDevice> _items = [];
+
+        public Task<IReadOnlyList<CloudTrustedDevice>> ListAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<CloudTrustedDevice>>(_items.Values.ToList());
+
+        public Task<CloudTrustedDevice?> GetByDeviceIdAsync(Guid deviceId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(_items.GetValueOrDefault(deviceId));
+
+        public Task UpsertAsync(CloudTrustedDevice device, CancellationToken cancellationToken = default)
+        {
+            _items[device.DeviceId] = device;
+            return Task.CompletedTask;
+        }
+
+        public Task DeleteByDeviceIdAsync(Guid deviceId, CancellationToken cancellationToken = default)
+        {
+            _items.Remove(deviceId);
+            return Task.CompletedTask;
+        }
+
+        public Task ClearAsync(CancellationToken cancellationToken = default)
+        {
+            _items.Clear();
+            return Task.CompletedTask;
+        }
+    }
+
     private static void QueueEvent(CloudLinkHarness harness) =>
         harness.Outbox.Items.Add(CloudOutboxEvent.Create(
             Guid.NewGuid().ToString("D"),

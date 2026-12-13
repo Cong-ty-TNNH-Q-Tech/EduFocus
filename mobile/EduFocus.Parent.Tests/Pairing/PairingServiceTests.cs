@@ -651,6 +651,153 @@ public sealed class PairingServiceTests
         Assert.Equal(UnlinkOutcome.Revoked, confirmedOutcome);
     }
 
+    [Fact]
+    public async Task Re_pairing_from_server_A_to_server_B_never_leaks_server_B_token_to_server_A_or_self_wipes_on_401()
+    {
+        var tokenSavedMidTransition = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releasePostSave = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var preTransitionGetEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releasePreTransitionGet = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var tokens = new GatedTransitionTokenStore(
+            "efm_server_a_old_token",
+            tokenSavedMidTransition,
+            releasePostSave,
+            preTransitionGetEntered,
+            releasePreTransitionGet);
+
+        var store = new FakeKeyValueStore();
+        var state = new AppState
+        {
+            IsLinked = true,
+            CloudBaseUrl = "https://server-a.example.com",
+            FamilyId = Guid.NewGuid(),
+            DeviceId = Guid.Parse(OldDeviceId),
+        };
+        var settings = new ParentSettingsStore(store)
+        {
+            CloudBaseUrl = "https://server-a.example.com",
+            FamilyId = state.FamilyId,
+            DeviceId = state.DeviceId,
+        };
+        var cache = new ParentDataCache(store);
+        var sessionExpiry = new SessionExpiryService(tokens, state, settings, cache);
+        var restorer = new LinkStateRestorer(tokens, settings, cache, state);
+
+        var handler = new RecordingHttpMessageHandler(req =>
+        {
+            if (req.RequestUri!.Host.Equals("server-b.example.com", StringComparison.OrdinalIgnoreCase)
+                && req.RequestUri.AbsolutePath == "/v1/pairing/claim")
+            {
+                return HttpStubs.Json(HttpStatusCode.OK, $$"""
+                    {"mobileToken":"efm_server_b_new_token",
+                     "familyId":"{{NewFamilyId}}",
+                     "deviceId":"{{NewDeviceId}}",
+                     "desktopName":"Server B PC",
+                     "timeZoneId":"Asia/Ho_Chi_Minh",
+                     "linkedAtUtc":"2026-11-17T08:00:00+00:00"}
+                    """);
+            }
+
+            if (req.RequestUri.Host.Equals("server-a.example.com", StringComparison.OrdinalIgnoreCase)
+                && req.Method == HttpMethod.Delete)
+            {
+                return new HttpResponseMessage(HttpStatusCode.NoContent);
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+        });
+
+        var api = new CloudApiClient(new RecordingHttpClientFactory(handler), tokens, state);
+        var service = new PairingService(api, tokens, state, settings, cache, sessionExpiry: sessionExpiry);
+
+        // 1. Start a background authenticated request targeting Server A BEFORE re-pairing starts,
+        //    suspended inside GetTokenAsync() right before Server B's token is saved.
+        tokens.PauseNextGetToken = true;
+        var inFlightServerARequest = api.GetAsync<object>("/v1/reports/daily");
+        await preTransitionGetEntered.Task;
+
+        // 2. Start re-pairing to Server B; pause right AFTER SaveTokenAsync("efm_server_b_new_token")
+        //    before CommitLinkTransition runs.
+        var claimTask = service.ClaimAsync(
+            new PairingClaim("ABCD-2345", "https://server-b.example.com", Guid.Parse(SessionId)),
+            Identity(),
+            replaceExisting: true);
+        await tokenSavedMidTransition.Task;
+
+        Assert.True(state.IsLinkTransitioning);
+        var midGen = state.LinkGeneration;
+
+        // 3. Release the pre-transition request (it now reads efm_server_b_new_token from store!):
+        //    CloudApiClient MUST detect the link transition and abort BEFORE touching HttpClient!
+        releasePreTransitionGet.TrySetResult();
+        var abortedEx = await Assert.ThrowsAsync<CloudApiException>(() => inFlightServerARequest);
+        Assert.Equal("link_transitioning", abortedEx.Code);
+
+        // 4. Any new background request, LinkStateRestorer, or SessionExpiry 401 during transition must not leak or wipe.
+        var duringEx = await Assert.ThrowsAsync<CloudApiException>(() => api.GetAsync<object>("/v1/reports/daily"));
+        Assert.Equal("link_transitioning", duringEx.Code);
+        _ = await restorer.RestoreAsync();
+        await sessionExpiry.HandleUnauthorizedAsync(midGen);
+        Assert.Equal("efm_server_b_new_token", tokens.Token);
+
+        // 5. Complete CommitLinkTransition and verify Server B is active and Server B's token NEVER reached Server A.
+        releasePostSave.TrySetResult();
+        var claimed = await claimTask;
+        Assert.Equal("efm_server_b_new_token", claimed.MobileToken);
+        Assert.False(state.IsLinkTransitioning);
+        Assert.True(state.IsLinked);
+        Assert.Equal("https://server-b.example.com", state.CloudBaseUrl);
+        Assert.Equal("efm_server_b_new_token", tokens.Token);
+
+        foreach (var req in handler.Requests)
+        {
+            if (req.RequestUri!.Host.Equals("server-a.example.com", StringComparison.OrdinalIgnoreCase))
+            {
+                Assert.NotEqual("efm_server_b_new_token", req.Headers.Authorization?.Parameter);
+            }
+        }
+    }
+
+    private sealed class GatedTransitionTokenStore(
+        string initialToken,
+        TaskCompletionSource tokenSavedMidTransition,
+        TaskCompletionSource releasePostSave,
+        TaskCompletionSource preTransitionGetEntered,
+        TaskCompletionSource releasePreTransitionGet) : ITokenStore
+    {
+        private string? _token = initialToken;
+
+        public volatile bool PauseNextGetToken;
+
+        public string? Token => _token;
+
+        public async Task<string?> GetTokenAsync(CancellationToken cancellationToken = default)
+        {
+            if (PauseNextGetToken)
+            {
+                PauseNextGetToken = false;
+                preTransitionGetEntered.TrySetResult();
+                await releasePreTransitionGet.Task.WaitAsync(cancellationToken);
+            }
+
+            return _token;
+        }
+
+        public async Task SaveTokenAsync(string token, CancellationToken cancellationToken = default)
+        {
+            _token = token;
+            tokenSavedMidTransition.TrySetResult();
+            await releasePostSave.Task.WaitAsync(cancellationToken);
+        }
+
+        public Task ClearAsync(CancellationToken cancellationToken = default)
+        {
+            _token = null;
+            return Task.CompletedTask;
+        }
+    }
+
     private sealed class ThrowingPendingSlotTokenStore(string initialToken) : ITokenStore
     {
         private string? _token = initialToken;
