@@ -146,6 +146,51 @@ public sealed class ServiceCloudIntegrationTests
     }
 
     [Fact]
+    public void InteractiveUiSessionDetector_rejects_spoofed_binary_paths_session0_and_disconnected_user_sessions()
+    {
+        const string expectedPath = @"C:\Program Files\EduFocus\EduFocus.exe";
+        const string spoofedPath = @"C:\Users\Student\AppData\Local\Temp\EduFocus.exe";
+
+        // Matching installed path in active console session (Session 1) -> accepted
+        InteractiveUiSessionDetector.IsVerifiedActiveConsoleUiProcess(
+                candidateProcessId: 2200,
+                currentProcessId: 900,
+                candidateSessionId: 1,
+                activeConsoleSessionId: 1,
+                candidateImagePath: expectedPath,
+                expectedUiImagePath: expectedPath)
+            .Should().BeTrue();
+
+        // Spoofed binary in %TEMP% -> rejected
+        InteractiveUiSessionDetector.IsVerifiedActiveConsoleUiProcess(
+                candidateProcessId: 2201,
+                currentProcessId: 900,
+                candidateSessionId: 1,
+                activeConsoleSessionId: 1,
+                candidateImagePath: spoofedPath,
+                expectedUiImagePath: expectedPath)
+            .Should().BeFalse();
+
+        // Disconnected Fast-User-Switching session (Session 1 while Console is Session 2) -> rejected
+        InteractiveUiSessionDetector.IsVerifiedActiveConsoleUiProcess(
+                candidateProcessId: 2202,
+                currentProcessId: 900,
+                candidateSessionId: 1,
+                activeConsoleSessionId: 2,
+                candidateImagePath: expectedPath,
+                expectedUiImagePath: expectedPath)
+            .Should().BeFalse();
+
+        // UI readiness beacon tracks signaled vs reset state accurately
+        var beaconName = $"EduFocus_Test_UiBeacon_{Guid.NewGuid():N}";
+        InteractiveUiSessionDetector.IsInteractiveUiBeaconSignaled(beaconName).Should().BeFalse();
+        using var beacon = new EventWaitHandle(initialState: true, EventResetMode.ManualReset, beaconName);
+        InteractiveUiSessionDetector.IsInteractiveUiBeaconSignaled(beaconName).Should().BeTrue();
+        beacon.Reset();
+        InteractiveUiSessionDetector.IsInteractiveUiBeaconSignaled(beaconName).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Headless_service_immediately_rejects_snapshot_when_ui_closed_and_switches_to_protection_only_when_ui_opens()
     {
         await using var temp = new TempDatabase();

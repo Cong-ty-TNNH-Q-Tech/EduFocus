@@ -190,6 +190,43 @@ public sealed class ProcessWatcherTests
         }
     }
 
+    [Theory]
+    [InlineData("Discord.exe", "discord")]
+    [InlineData("game.exe.exe", "game")]
+    [InlineData("discord ", "discord")]
+    public async Task Double_exe_and_whitespace_renamed_processes_pass_controller_identity_verification_and_are_stopped(
+        string reportedProcessName,
+        string blockedRuleName)
+    {
+        _controller.SetProcesses(new ProcessSnapshot(605, reportedProcessName, HasMainWindow: true));
+        _controller.CloseResult = _ => false;
+        var reader = Track(out var watcher);
+
+        await using (watcher)
+        {
+            await watcher.StartAsync([blockedRuleName], []);
+
+            var observation = await NextAsync(reader);
+
+            observation.ProcessId.Should().Be(605);
+            observation.ProcessName.Should().Be(blockedRuleName);
+            observation.Outcome.Should().Be(ProcessBlockOutcome.Killed);
+            _controller.CloseCalls.Should().Equal(605);
+            _controller.KillCalls.Should().Equal(605);
+        }
+
+        WindowsProcessController.MatchesExpectedProcessName(reportedProcessName, blockedRuleName).Should().BeTrue();
+        WindowsProcessController.MatchesExpectedProcessName("notepad", blockedRuleName).Should().BeFalse();
+        EduFocus.Domain.Entities.BlockRule.Create(
+                EduFocus.Domain.Enums.RuleType.App,
+                EduFocus.Domain.Enums.RuleMatchType.Exact,
+                "game.exe.exe.exe",
+                EduFocus.Domain.Enums.BlockRuleCategory.Game,
+                EduFocus.Domain.Enums.BlockRuleEffect.Block,
+                DateTime.UtcNow)
+            .NormalizedValue.Should().Be("game");
+    }
+
     [Fact]
     public async Task Renamed_executable_is_blocked_via_original_file_name_unless_allowlisted()
     {
@@ -501,6 +538,46 @@ public sealed class ProcessWatcherTests
 
             lock (_lock)
                 return _processes.ToArray();
+        }
+
+        public Task<bool> CloseMainWindowAsync(
+            int processId,
+            TimeSpan timeout,
+            DateTime? expectedStartTimeUtc,
+            string? expectedProcessName,
+            CancellationToken cancellationToken = default)
+        {
+            ProcessSnapshot? snapshot;
+            lock (_lock)
+            {
+                snapshot = _processes.FirstOrDefault(p => p.ProcessId == processId);
+            }
+
+            if (snapshot is not null && !WindowsProcessController.MatchesExpectedProcessName(snapshot.ProcessName, expectedProcessName))
+            {
+                return Task.FromResult(false);
+            }
+
+            return CloseMainWindowAsync(processId, timeout, cancellationToken);
+        }
+
+        public void KillProcessTree(
+            int processId,
+            DateTime? expectedStartTimeUtc,
+            string? expectedProcessName)
+        {
+            ProcessSnapshot? snapshot;
+            lock (_lock)
+            {
+                snapshot = _processes.FirstOrDefault(p => p.ProcessId == processId);
+            }
+
+            if (snapshot is not null && !WindowsProcessController.MatchesExpectedProcessName(snapshot.ProcessName, expectedProcessName))
+            {
+                return;
+            }
+
+            KillProcessTree(processId);
         }
 
         public Task<bool> CloseMainWindowAsync(
