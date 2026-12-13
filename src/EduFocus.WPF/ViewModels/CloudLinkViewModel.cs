@@ -48,6 +48,7 @@ public sealed partial class CloudLinkViewModel : ObservableObject
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private bool _consentAccepted;
     [ObservableProperty] private string _cloudBaseUrl = CloudRelayDefaults.GetBaseUrl();
+    [ObservableProperty] private bool _isServerOptionsExpanded;
     [ObservableProperty] private string _desktopName = CloudRelayDefaults.GetDesktopName();
     [ObservableProperty] private string _statusMessage = string.Empty;
     [ObservableProperty] private bool _statusIsError;
@@ -170,6 +171,19 @@ public sealed partial class CloudLinkViewModel : ObservableObject
     public bool IsInsecureUrl =>
         CloudBaseUrl.TrimStart().StartsWith("http://", StringComparison.OrdinalIgnoreCase);
 
+    public bool HasConfiguredDefaultUrl =>
+        !string.IsNullOrWhiteSpace(CloudRelayDefaults.GetBaseUrl());
+
+    public bool ShowCloudServerEditor =>
+        !HasConfiguredDefaultUrl || IsServerOptionsExpanded || string.IsNullOrWhiteSpace(CloudBaseUrl);
+
+    public bool ShowCloudServerToggle =>
+        HasConfiguredDefaultUrl && !string.IsNullOrWhiteSpace(CloudBaseUrl);
+
+    public string CloudServerToggleText => IsServerOptionsExpanded
+        ? "Ẩn tùy chọn máy chủ Cloud Relay"
+        : $"Máy chủ Cloud Relay: {CloudBaseUrl} (Thay đổi)";
+
     public string ConnectionStateText =>
         !IsCloudEnabled ? "Chưa bật"
         : IsLinked ? "Đã ghép nối"
@@ -231,7 +245,17 @@ public sealed partial class CloudLinkViewModel : ObservableObject
 
     partial void OnLicenseWarningTextChanged(string value) => OnPropertyChanged(nameof(HasLicenseWarning));
 
-    partial void OnCloudBaseUrlChanged(string value) => OnPropertyChanged(nameof(IsInsecureUrl));
+    partial void OnCloudBaseUrlChanged(string value) => NotifyCloudServerState();
+
+    partial void OnIsServerOptionsExpandedChanged(bool value) => NotifyCloudServerState();
+
+    private void NotifyCloudServerState()
+    {
+        OnPropertyChanged(nameof(IsInsecureUrl));
+        OnPropertyChanged(nameof(ShowCloudServerEditor));
+        OnPropertyChanged(nameof(ShowCloudServerToggle));
+        OnPropertyChanged(nameof(CloudServerToggleText));
+    }
 
     public void HandleWindowOpened()
     {
@@ -249,6 +273,7 @@ public sealed partial class CloudLinkViewModel : ObservableObject
         // The pairing code is short lived, but nothing sensitive should stay in
         // memory once the card is gone; it is restored by the next snapshot.
         ClearPairing();
+        IsServerOptionsExpanded = false;
         ShowUnlinkConfirm = false;
         DeleteCloudData = false;
         DeleteConfirmation = string.Empty;
@@ -295,6 +320,9 @@ public sealed partial class CloudLinkViewModel : ObservableObject
 
     [RelayCommand]
     private async Task CreateNewPairingAsync() => await StartPairingAsync();
+
+    [RelayCommand]
+    private void ToggleServerOptions() => IsServerOptionsExpanded = !IsServerOptionsExpanded;
 
     [RelayCommand]
     private void SyncNow()
@@ -576,6 +604,7 @@ public sealed partial class CloudLinkViewModel : ObservableObject
                 out var baseUrl,
                 out var urlError))
         {
+            IsServerOptionsExpanded = true;
             SetStatus(urlError ?? "Địa chỉ cloud không hợp lệ.", true);
             return;
         }

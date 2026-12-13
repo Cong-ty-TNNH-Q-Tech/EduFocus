@@ -1781,6 +1781,32 @@
                                                      AutomationProperties.Name="Tên máy tính khi ghép nối"
                                                      MaxLength="128" />
 
+                                            <Button Content="{Binding CloudLink.CloudServerToggleText}"
+                                                    Style="{StaticResource LinkButton}"
+                                                    Margin="0,10,0,0"
+                                                    HorizontalAlignment="Left"
+                                                    AutomationProperties.AutomationId="ToggleCloudServerOptionsButton"
+                                                    Command="{Binding CloudLink.ToggleServerOptionsCommand}"
+                                                    Visibility="{Binding CloudLink.ShowCloudServerToggle, Converter={StaticResource BoolToVisibility}}" />
+
+                                            <StackPanel
+                                                Visibility="{Binding CloudLink.ShowCloudServerEditor, Converter={StaticResource BoolToVisibility}}">
+                                                <TextBlock Text="Máy chủ Cloud Relay (HTTPS)"
+                                                           Style="{StaticResource FieldLabelText}" />
+                                                <TextBox Text="{Binding CloudLink.CloudBaseUrl, UpdateSourceTrigger=PropertyChanged}"
+                                                         AutomationProperties.AutomationId="CloudBaseUrlBox"
+                                                         AutomationProperties.Name="Địa chỉ máy chủ Cloud Relay"
+                                                         MaxLength="256" />
+                                                <TextBlock Text="Nhập địa chỉ HTTPS của máy chủ Cloud Relay (dành cho bản tự lưu trữ hoặc đổi máy chủ)."
+                                                           Style="{StaticResource CaptionText}"
+                                                           Margin="0,4,0,0" />
+                                                <TextBlock Text="Cảnh báo: Địa chỉ HTTP không mã hóa chỉ dùng cho môi trường phát triển hoặc mạng LAN nội bộ."
+                                                           Style="{StaticResource CaptionText}"
+                                                           Foreground="{StaticResource WarningBrush}"
+                                                           Margin="0,4,0,0"
+                                                           Visibility="{Binding CloudLink.IsInsecureUrl, Converter={StaticResource BoolToVisibility}}" />
+                                            </StackPanel>
+
                                             <Button Content="Bật kết nối" Style="{StaticResource PrimaryButton}"
                                                     HorizontalAlignment="Left" Margin="0,16,0,0"
                                                     AutomationProperties.AutomationId="EnableCloudLinkButton"
@@ -1855,6 +1881,26 @@
                                                            Style="{StaticResource SectionHeaderText}" />
                                                 <TextBlock Text="Tạo mã mới rồi quét bằng ứng dụng EduFocus Phụ huynh trên điện thoại."
                                                            Style="{StaticResource SecondaryText}" />
+                                                <Button Content="{Binding CloudLink.CloudServerToggleText}"
+                                                        Style="{StaticResource LinkButton}"
+                                                        Margin="0,10,0,0"
+                                                        HorizontalAlignment="Left"
+                                                        Command="{Binding CloudLink.ToggleServerOptionsCommand}"
+                                                        Visibility="{Binding CloudLink.ShowCloudServerToggle, Converter={StaticResource BoolToVisibility}}" />
+                                                <StackPanel
+                                                    Visibility="{Binding CloudLink.ShowCloudServerEditor, Converter={StaticResource BoolToVisibility}}">
+                                                    <TextBlock Text="Máy chủ Cloud Relay (HTTPS)"
+                                                               Style="{StaticResource FieldLabelText}" />
+                                                    <TextBox Text="{Binding CloudLink.CloudBaseUrl, UpdateSourceTrigger=PropertyChanged}"
+                                                             AutomationProperties.AutomationId="CloudPairingPromptBaseUrlBox"
+                                                             AutomationProperties.Name="Địa chỉ máy chủ Cloud Relay"
+                                                             MaxLength="256" />
+                                                    <TextBlock Text="Cảnh báo: Địa chỉ HTTP không mã hóa chỉ dùng cho môi trường phát triển hoặc mạng LAN nội bộ."
+                                                               Style="{StaticResource CaptionText}"
+                                                               Foreground="{StaticResource WarningBrush}"
+                                                               Margin="0,4,0,0"
+                                                               Visibility="{Binding CloudLink.IsInsecureUrl, Converter={StaticResource BoolToVisibility}}" />
+                                                </StackPanel>
                                                 <Button Content="Tạo mã ghép nối"
                                                         Style="{StaticResource PrimaryButton}"
                                                         HorizontalAlignment="Left" Margin="0,14,0,0"

@@ -348,7 +348,8 @@ public partial class App : Application
                 provider.GetRequiredService<ICorrelationContext>(),
                 provider.GetRequiredService<IAppLogger>(),
                 provider.GetRequiredService<TimeProvider>(),
-                licenseEntitlements: provider.GetRequiredService<ILicenseEntitlementUseCase>()));
+                licenseEntitlements: provider.GetRequiredService<ILicenseEntitlementUseCase>(),
+                cloudLinks: provider.GetRequiredService<ICloudLinkUseCase>()));
             services.AddSingleton<ICloudOutboxNotifier>(provider =>
                 provider.GetRequiredService<CloudSyncWorker>());
         }
@@ -367,6 +368,8 @@ public partial class App : Application
             {
                 if (serviceManaged)
                     provider.GetService<ServiceCloudWakeNotifier>()?.NotifyNewEvent();
+                else
+                    provider.GetService<CloudSyncWorker>()?.NotifyNewEvent();
                 provider.GetService<CloudCommandWorker>()?.NotifyLinkChanged();
             },
             provider.GetRequiredService<ILicenseLeaseRepository>(),

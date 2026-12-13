@@ -30,6 +30,7 @@ public sealed partial class PairingViewModel : ObservableObject
     private bool _preserveStatusOnNextAppear;
 
     [ObservableProperty] private string _cloudBaseUrl;
+    [ObservableProperty] private bool _isServerOptionsExpanded;
     [ObservableProperty] private string _codeInput = string.Empty;
     [ObservableProperty] private bool _isBusy;
     [ObservableProperty] private bool _isScannerActive;
@@ -60,6 +61,16 @@ public sealed partial class PairingViewModel : ObservableObject
 
     public bool IsInsecureUrl => EffectiveTargetUrl.TrimStart()
         .StartsWith("http://", StringComparison.OrdinalIgnoreCase);
+
+    public bool HasDefaultCloudUrl => !string.IsNullOrWhiteSpace(DefaultCloudBaseUrl);
+
+    public bool ShowServerUrlEditor => !HasDefaultCloudUrl || IsServerOptionsExpanded;
+
+    public bool ShowServerOptionsToggle => HasDefaultCloudUrl;
+
+    public string ServerOptionsToggleText => IsServerOptionsExpanded
+        ? "Ẩn tùy chọn máy chủ Cloud Relay"
+        : $"Máy chủ Cloud Relay: {EffectiveTargetUrl} (Thay đổi)";
 
     public bool ShowStartScanner => !IsScannerActive;
 
@@ -105,8 +116,10 @@ public sealed partial class PairingViewModel : ObservableObject
             _prefillCloudBaseUrl = null;
         }
 
-        OnPropertyChanged(nameof(IsInsecureUrl));
+        NotifyServerUrlState();
     }
+
+    partial void OnIsServerOptionsExpandedChanged(bool value) => NotifyServerUrlState();
 
     partial void OnStatusMessageChanged(string value) => OnPropertyChanged(nameof(HasStatusMessage));
 
@@ -126,7 +139,7 @@ public sealed partial class PairingViewModel : ObservableObject
         _preserveStatusOnNextAppear = false;
         CameraPermissionDenied = false;
         OnPropertyChanged(nameof(LinkedBannerText));
-        OnPropertyChanged(nameof(IsInsecureUrl));
+        NotifyServerUrlState();
     }
 
     public void ResetTransientState()
@@ -136,6 +149,7 @@ public sealed partial class PairingViewModel : ObservableObject
 
         ClearPrefillBinding();
         _preserveStatusOnNextAppear = false;
+        IsServerOptionsExpanded = false;
         CodeInput = string.Empty;
         CloudBaseUrl = DefaultCloudBaseUrl;
         CameraPermissionDenied = false;
@@ -194,11 +208,14 @@ public sealed partial class PairingViewModel : ObservableObject
         _prefillCode = payload.Code;
         _prefillCloudBaseUrl = payload.CloudBaseUrl;
         CodeInput = payload.Code;
-        OnPropertyChanged(nameof(IsInsecureUrl));
+        NotifyServerUrlState();
         SetStatus(
             $"Đã nhận liên kết ghép nối ({payload.CloudBaseUrl}). Kiểm tra mã rồi bấm “Ghép nối” để hoàn tất.",
             false);
     }
+
+    [RelayCommand]
+    private void ToggleServerOptions() => IsServerOptionsExpanded = !IsServerOptionsExpanded;
 
     [RelayCommand]
     private async Task SubmitAsync()
@@ -226,6 +243,7 @@ public sealed partial class PairingViewModel : ObservableObject
 
         if (!CloudServerUrl.TryNormalize(candidateUrl, AllowInsecure, out var url, out var urlError))
         {
+            IsServerOptionsExpanded = true;
             SetStatus(urlError ?? "Địa chỉ cloud không hợp lệ.", true);
             return;
         }
@@ -254,6 +272,7 @@ public sealed partial class PairingViewModel : ObservableObject
             CameraPermissionDenied = false;
             ClearPrefillBinding();
             _preserveStatusOnNextAppear = false;
+            IsServerOptionsExpanded = false;
             CodeInput = string.Empty;
             CloudBaseUrl = DefaultCloudBaseUrl;
             RefreshLinkedState();
@@ -282,7 +301,16 @@ public sealed partial class PairingViewModel : ObservableObject
         _prefillSessionId = null;
         _prefillCode = null;
         _prefillCloudBaseUrl = null;
+        NotifyServerUrlState();
+    }
+
+    private void NotifyServerUrlState()
+    {
         OnPropertyChanged(nameof(IsInsecureUrl));
+        OnPropertyChanged(nameof(HasDefaultCloudUrl));
+        OnPropertyChanged(nameof(ShowServerUrlEditor));
+        OnPropertyChanged(nameof(ShowServerOptionsToggle));
+        OnPropertyChanged(nameof(ServerOptionsToggleText));
     }
 
     private void StartRetryCountdown(TimeSpan retryAfter)

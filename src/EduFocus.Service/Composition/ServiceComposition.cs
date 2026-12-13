@@ -95,6 +95,20 @@ public static class ServiceComposition
         services.AddSingleton<ILicenseTokenVerifierPort>(_ =>
             Ed25519LicenseTokenVerifierAdapter.CreateForHost(typeof(ServiceComposition).Assembly));
         services.AddSingleton<ILicenseEntitlementUseCase, LicenseEntitlementService>();
+        services.AddSingleton<ICloudLinkUseCase>(provider => new CloudLinkService(
+            provider.GetRequiredService<ICloudLinkRepository>(),
+            provider.GetRequiredService<ICloudOutboxRepository>(),
+            provider.GetRequiredService<ICloudSyncPort>(),
+            provider.GetRequiredService<IParentAuthorizer>(),
+            provider.GetRequiredService<IAuditLogRepository>(),
+            provider.GetRequiredService<ICorrelationContext>(),
+            provider.GetRequiredService<IAppLogger>(),
+            provider.GetRequiredService<TimeProvider>(),
+            provider.GetRequiredService<ICloudExecutedCommandRepository>(),
+            onLinkChanged: () => provider.GetService<IServiceCloudCoordinator>()?.Wake(),
+            provider.GetRequiredService<ILicenseLeaseRepository>(),
+            provider.GetRequiredService<ILicenseEntitlementUseCase>(),
+            provider.GetRequiredService<ICloudTrustedDeviceRepository>()));
         services.AddSingleton(provider => new CloudSyncWorker(
             provider.GetRequiredService<ICloudLinkRepository>(),
             provider.GetRequiredService<ICloudOutboxRepository>(),
@@ -103,7 +117,8 @@ public static class ServiceComposition
             provider.GetRequiredService<ICorrelationContext>(),
             provider.GetRequiredService<IAppLogger>(),
             provider.GetRequiredService<TimeProvider>(),
-            licenseEntitlements: provider.GetRequiredService<ILicenseEntitlementUseCase>()));
+            licenseEntitlements: provider.GetRequiredService<ILicenseEntitlementUseCase>(),
+            cloudLinks: provider.GetRequiredService<ICloudLinkUseCase>()));
         services.AddSingleton<ICloudOutboxNotifier>(provider =>
             provider.GetRequiredService<CloudSyncWorker>());
         services.AddSingleton<ICloudOutboxUseCase, CloudOutboxService>();

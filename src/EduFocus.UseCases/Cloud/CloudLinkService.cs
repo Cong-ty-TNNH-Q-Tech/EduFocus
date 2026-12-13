@@ -265,6 +265,7 @@ public sealed class CloudLinkService : ICloudLinkUseCase
             session.ExpiresAtUtc,
             now);
         await _links.UpdateAsync(link, cancellationToken).ConfigureAwait(false);
+        _onLinkChanged?.Invoke();
 
         await WriteAuditAsync(
                 AuditActor.Parent,
@@ -589,54 +590,66 @@ public sealed class CloudLinkService : ICloudLinkUseCase
                             "Máy chủ cloud trả về liên kết không hợp lệ.");
                     }
 
-                    link.CompletePairing(
-                        familyId,
-                        deviceId,
-                        status.ClaimedAtUtc ?? remote.LinkedAtUtc ?? now,
-                        now,
-                        ActivitySharingConsentVersion);
-                    if (remote.LastSyncAtUtc is { } firstSync)
-                        link.RecordSync(firstSync, now);
-
-                    await _links.UpdateAsync(link, cancellationToken).ConfigureAwait(false);
-                    if (_licenseEntitlements is not null)
+                    var isParentAuthenticated = _authorizer.IsAuthenticated;
+                    var latest = await _links.GetAsync(cancellationToken).ConfigureAwait(false);
+                    if (latest is { IsLinked: true } && latest.DesktopToken == token)
                     {
-                        try
-                        {
-                            await _licenseEntitlements.RefreshFromCloudAsync(cancellationToken).ConfigureAwait(false);
-                        }
-                        catch (Exception ex) when (ex is not OperationCanceledException)
-                        {
-                            _logger.Warning(
-                                LogCategories.Cloud,
-                                $"Initial Ed25519 license lease fetch after pairing failed ({ex.GetType().Name}).");
-                        }
+                        link = latest;
                     }
-
-                    _onLinkChanged?.Invoke();
-                    await WriteAuditAsync(
-                            AuditActor.Parent,
-                            AuditEventType.CloudLinkEnabled,
-                            "Parent paired a phone with the optional cloud relay.",
+                    else
+                    {
+                        link.CompletePairing(
+                            familyId,
+                            deviceId,
+                            status.ClaimedAtUtc ?? remote.LinkedAtUtc ?? now,
                             now,
-                            new
+                            ActivitySharingConsentVersion);
+                        if (remote.LastSyncAtUtc is { } firstSync)
+                            link.RecordSync(firstSync, now);
+
+                        await _links.UpdateAsync(link, cancellationToken).ConfigureAwait(false);
+                        if (_licenseEntitlements is not null)
+                        {
+                            try
                             {
-                                mobileDeviceName = status.MobileDeviceName,
-                                consentVersion = link.ConsentVersion ?? ConsentVersion,
-                                activitySharingEnabled = link.HasActivitySharingConsent,
-                                activitySharingConsentVersion = link.HasActivitySharingConsent
-                                    ? link.ActivitySharingConsentVersion ?? ActivitySharingConsentVersion
-                                    : null,
-                            },
-                            cancellationToken)
-                        .ConfigureAwait(false);
+                                await _licenseEntitlements.RefreshFromCloudAsync(cancellationToken).ConfigureAwait(false);
+                            }
+                            catch (Exception ex) when (ex is not OperationCanceledException)
+                            {
+                                _logger.Warning(
+                                    LogCategories.Cloud,
+                                    $"Initial Ed25519 license lease fetch after pairing failed ({ex.GetType().Name}).");
+                            }
+                        }
+
+                        _onLinkChanged?.Invoke();
+                        await WriteAuditAsync(
+                                isParentAuthenticated ? AuditActor.Parent : AuditActor.System,
+                                AuditEventType.CloudLinkEnabled,
+                                isParentAuthenticated
+                                    ? "Parent paired a phone with the optional cloud relay."
+                                    : "Completed pending phone pairing with the optional cloud relay in the background.",
+                                now,
+                                new
+                                {
+                                    mobileDeviceName = status.MobileDeviceName,
+                                    consentVersion = link.ConsentVersion ?? ConsentVersion,
+                                    activitySharingEnabled = link.HasActivitySharingConsent,
+                                    activitySharingConsentVersion = link.HasActivitySharingConsent
+                                        ? link.ActivitySharingConsentVersion ?? ActivitySharingConsentVersion
+                                        : null,
+                                    completedInBackground = !isParentAuthenticated,
+                                },
+                                cancellationToken)
+                            .ConfigureAwait(false);
+                    }
 
                     var trusted = await ReconcileTrustedSnapshotKeysAsync(
                             baseUrl,
                             token,
                             remote.Devices,
                             now,
-                            allowParentAuthorizedInitialBootstrap: true,
+                            allowParentAuthorizedInitialBootstrap: isParentAuthenticated,
                             cancellationToken)
                         .ConfigureAwait(false);
                     return new RemoteSnapshot(remote.Devices.Select(ToDto).ToList(), remote.PendingSyncEvents, trusted);

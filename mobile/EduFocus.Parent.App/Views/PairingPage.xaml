@@ -169,6 +169,37 @@
                                Style="{StaticResource CaptionLabel}" />
                     </VerticalStackLayout>
 
+                    <Button Text="{Binding ServerOptionsToggleText}"
+                            Command="{Binding ToggleServerOptionsCommand}"
+                            IsVisible="{Binding ShowServerOptionsToggle}"
+                            IsEnabled="{Binding IsNotBusy}"
+                            Style="{StaticResource GhostButton}"
+                            HorizontalOptions="Start"
+                            FontSize="12.5"
+                            AutomationId="ToggleCloudServerOptionsButton"
+                            SemanticProperties.Description="Hiển thị hoặc ẩn tùy chọn địa chỉ máy chủ Cloud Relay" />
+
+                    <VerticalStackLayout Spacing="6"
+                                         IsVisible="{Binding ShowServerUrlEditor}">
+                        <Label Text="Máy chủ Cloud Relay" Style="{StaticResource CardTitleLabel}" />
+                        <Border Style="{StaticResource InputBorder}" Padding="14,2">
+                            <Entry Text="{Binding CloudBaseUrl}"
+                                   Placeholder="https://cloud.edufocus.vn"
+                                   Keyboard="Url"
+                                   IsEnabled="{Binding IsNotBusy}"
+                                   Style="{StaticResource InputEntry}"
+                                   AutomationId="PairingCloudBaseUrlEntry"
+                                   SemanticProperties.Description="Nhập địa chỉ HTTPS của máy chủ Cloud Relay"
+                                   HeightRequest="46" />
+                        </Border>
+                        <Label Text="Nhập địa chỉ HTTPS của máy chủ Cloud Relay (dành cho triển khai riêng hoặc đổi máy chủ)."
+                               Style="{StaticResource CaptionLabel}" />
+                        <Label Text="Cảnh báo: Địa chỉ HTTP không mã hóa chỉ dùng cho mạng LAN thử nghiệm."
+                               IsVisible="{Binding IsInsecureUrl}"
+                               FontSize="12"
+                               TextColor="{AppThemeBinding Light={StaticResource Amber}, Dark=#FCD34D}" />
+                    </VerticalStackLayout>
+
                     <Button Text="Ghép nối"
                             Command="{Binding SubmitCommand}"
                             IsEnabled="{Binding CanSubmit}"
