@@ -185,12 +185,18 @@ public sealed class AccessibilityAndVersionTests
         releaseWorkflow.Should().Contain("actions/upload-artifact@");
         releaseWorkflow.Should().Contain("edufocus-release-${{ steps.ver.outputs.version }}");
         releaseWorkflow.Should().Contain("actions/download-artifact@");
-        releaseWorkflow.Should().Contain("target_commitish: ${{ needs.build.outputs.commit }}");
+        releaseWorkflow.Should().Contain("TARGET_COMMIT: ${{ needs.build.outputs.commit }}");
+        releaseWorkflow.Should().Contain("--target \"$TARGET_COMMIT\"");
+        releaseWorkflow.Should().Contain("group: github-release-publish-${{ needs.build.outputs.tag }}");
+        releaseWorkflow.Should().Contain("--draft=false");
         releaseWorkflow.Should().Contain("already exists on commit");
         releaseWorkflow.Should().Contain("-p:UpdaterPinnedThumbprints=\"${{ steps.pins.outputs.pinned_thumbprints }}\"");
         releaseWorkflow.Should().Contain("-p:UpdaterPinnedSpkiSha256=\"${{ steps.pins.outputs.pinned_spki_sha256 }}\"");
         releaseWorkflow.Should().Contain("ALLOW_UNSIGNED_PRERELEASE");
         releaseWorkflow.Should().Contain("$requireSigning -or ($isOfficialRelease");
+        releaseWorkflow.Should().Contain("Validate production Cloud Relay URL and Ed25519 license public key");
+        releaseWorkflow.Should().Contain(EduFocus.Cloud.Contracts.Billing.Ed25519LicenseTokenVerifier.DefaultDevelopmentPublicKeyBase64);
+        releaseWorkflow.Should().Contain("$keyBytes.Length -ne 32");
 
         var codeqlWorkflow = File.ReadAllText(Path.Combine(repoRoot, ".github", "workflows", "codeql.yml"));
         codeqlWorkflow.Should().Contain("maui-android");
@@ -202,6 +208,10 @@ public sealed class AccessibilityAndVersionTests
         mobileReleaseWorkflow.Should().Contain("actions/download-artifact@");
         mobileReleaseWorkflow.Should().Contain("merge-multiple: true");
         mobileReleaseWorkflow.Should().Contain("sha256sum -c SHA256SUMS-Android.txt");
+        mobileReleaseWorkflow.Should().Contain("group: github-release-publish-${{ needs.build.outputs.tag }}");
+        mobileReleaseWorkflow.Should().Contain("--draft");
+        mobileReleaseWorkflow.Should().NotContain("mobile/README.md");
+        mobileReleaseWorkflow.Should().Contain("Validate production Cloud Relay URL");
 
         var privacyNotice = File.ReadAllText(Path.Combine(repoRoot, "docs", "privacy-notice.md"));
         var noticeMatch = Regex.Match(privacyNotice, @"^Phiên bản\s+(?<ver>[0-9]+\.[0-9]+)", RegexOptions.Multiline);

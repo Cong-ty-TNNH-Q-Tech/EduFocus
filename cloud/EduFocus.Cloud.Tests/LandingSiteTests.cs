@@ -369,6 +369,30 @@ public sealed class LandingSiteTests
 
         var releaseChecklist = File.ReadAllText(Path.Combine(repoRoot, "docs", "release-checklist.md"));
         Assert.Contains("#211", releaseChecklist, StringComparison.Ordinal);
+
+        var cloudCi = File.ReadAllText(Path.Combine(repoRoot, ".github", "workflows", "cloud-ci.yml"));
+        foreach (var trackedPath in new[]
+                 {
+                     "\"installer/Product.wxs\"",
+                     "\"installer/release-notes-footer.md\"",
+                     "\"docs/installer.md\"",
+                     "\"docs/privacy-notice.md\"",
+                     "\"docs/release-checklist.md\"",
+                     "\"THIRD-PARTY-NOTICES.md\"",
+                     "\"src/EduFocus.WPF/ParentModeWindow.xaml\"",
+                 })
+        {
+            Assert.Contains(trackedPath, cloudCi, StringComparison.Ordinal);
+        }
+
+        Assert.Contains(
+            "if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish_images == true)",
+            cloudCi,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            "if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')",
+            cloudCi,
+            StringComparison.Ordinal);
     }
 
     private static bool IsCiEnvironment() =>
