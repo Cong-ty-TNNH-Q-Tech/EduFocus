@@ -319,6 +319,7 @@ public partial class SubscriptionPaywallPage : ContentPage
         {
         }
 
+        PushNotificationPresenter.ClearAlertNotifications();
         ServiceHelper.GetService<EduFocus.Parent.Core.Push.PushNotificationDedupe>().Clear();
         ServiceHelper.GetService<EduFocus.Parent.Core.Presentation.ParentDataCache>().Clear();
         ServiceHelper.GetService<PushCoordinator>().OnUnlinked();

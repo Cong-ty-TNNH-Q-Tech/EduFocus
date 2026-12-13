@@ -18,8 +18,15 @@ public sealed class SessionExpiryService(
     private readonly object _ctsLock = new();
     private CancellationTokenSource? _activeClearCts;
     private long? _expiredGeneration;
+    private int _suppressExpiredCount;
 
     public event Action? Expired;
+
+    public IDisposable SuppressExpiryAlerts()
+    {
+        Interlocked.Increment(ref _suppressExpiredCount);
+        return new SuppressExpiryScope(this);
+    }
 
     public async Task ClearLocalAsync(CancellationToken cancellationToken = default)
     {
@@ -132,7 +139,9 @@ public sealed class SessionExpiryService(
             _mutex.Release();
         }
 
-        if (raiseExpired && appState.LinkGeneration == targetGeneration)
+        if (raiseExpired
+            && appState.LinkGeneration == targetGeneration
+            && Volatile.Read(ref _suppressExpiredCount) == 0)
         {
             Expired?.Invoke();
         }
@@ -148,6 +157,19 @@ public sealed class SessionExpiryService(
             }
             catch (ObjectDisposedException)
             {
+            }
+        }
+    }
+
+    private sealed class SuppressExpiryScope(SessionExpiryService owner) : IDisposable
+    {
+        private int _disposed;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+            {
+                Interlocked.Decrement(ref owner._suppressExpiredCount);
             }
         }
     }

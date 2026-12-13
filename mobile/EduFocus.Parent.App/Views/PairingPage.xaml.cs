@@ -223,9 +223,18 @@ public partial class PairingPage : ContentPage, IQueryAttributable
     private void OnOpenPermissionSettingsClicked(object sender, EventArgs e) =>
         AppInfo.Current.ShowSettingsUI();
 
-    private async void OnBackClicked(object sender, EventArgs e)
+    protected override bool OnBackButtonPressed()
     {
-        if (_navigating)
+        Dispatcher.Dispatch(async () => await NavigateBackAsync());
+        return true;
+    }
+
+    private async void OnBackClicked(object sender, EventArgs e) =>
+        await NavigateBackAsync();
+
+    private async Task NavigateBackAsync()
+    {
+        if (_navigating || _completingPairing)
             return;
 
         _navigating = true;
@@ -233,7 +242,42 @@ public partial class PairingPage : ContentPage, IQueryAttributable
         {
             _viewModel.SetScannerActive(false);
             TeardownScanner();
-            await Shell.Current.GoToAsync(_viewModel.IsAlreadyLinked ? "//settings" : "//welcome");
+
+            if (!_viewModel.IsAlreadyLinked)
+            {
+                await Shell.Current.GoToAsync("//welcome");
+                return;
+            }
+
+            var settings = ServiceHelper.GetService<EduFocus.Parent.Core.Settings.ParentSettingsStore>();
+            if (!settings.QuietHoursOnboardingDone)
+            {
+                await Shell.Current.GoToAsync("quiet-hours-onboarding");
+                return;
+            }
+
+            var subscriptionStore = ServiceHelper.GetService<SubscriptionStateStore>();
+            if (subscriptionStore.CurrentStatus is null)
+            {
+                try
+                {
+                    await subscriptionStore.RefreshAsync();
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine($"Pairing back subscription check failed: {ex.GetType().Name}");
+                }
+            }
+
+            if (subscriptionStore.IsPaywallRequired)
+            {
+                PushTapRouter.ConsumePending();
+                await Shell.Current.GoToAsync("//overview", animate: false);
+                await Shell.Current.GoToAsync("paywall", animate: false);
+                return;
+            }
+
+            await Shell.Current.GoToAsync("//settings");
         }
         catch (Exception ex)
         {

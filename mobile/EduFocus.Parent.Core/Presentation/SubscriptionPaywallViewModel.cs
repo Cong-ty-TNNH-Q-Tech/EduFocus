@@ -9,14 +9,50 @@ using EduFocus.Parent.Core.Services;
 
 namespace EduFocus.Parent.Core.Presentation;
 
-public sealed record PaywallPlanOption(
+public sealed partial class PaywallPlanOption(
     string Code,
     string DisplayNameVi,
     string CycleLabel,
     string PriceText,
     string? SavingsBadge,
     bool IsRecommended,
-    long PriceVnd);
+    long PriceVnd) : ObservableObject
+{
+    public string Code { get; } = Code;
+
+    public string DisplayNameVi { get; } = DisplayNameVi;
+
+    public string CycleLabel { get; } = CycleLabel;
+
+    public string PriceText { get; } = PriceText;
+
+    public string? SavingsBadge { get; } = SavingsBadge;
+
+    public bool IsRecommended { get; } = IsRecommended;
+
+    public long PriceVnd { get; } = PriceVnd;
+
+    [ObservableProperty] private bool _isSelected;
+
+    public bool HasBadge => IsSelected || !string.IsNullOrWhiteSpace(SavingsBadge);
+
+    public string EffectiveBadgeText => IsSelected
+        ? string.IsNullOrWhiteSpace(SavingsBadge)
+            ? "Đang chọn"
+            : $"Đang chọn · {SavingsBadge}"
+        : SavingsBadge ?? string.Empty;
+
+    public string AccessibilityDescription => IsSelected
+        ? $"{DisplayNameVi}, {PriceText}, đang được chọn"
+        : $"{DisplayNameVi}, {PriceText}, chạm để chọn";
+
+    partial void OnIsSelectedChanged(bool value)
+    {
+        OnPropertyChanged(nameof(HasBadge));
+        OnPropertyChanged(nameof(EffectiveBadgeText));
+        OnPropertyChanged(nameof(AccessibilityDescription));
+    }
+}
 
 /// <summary>
 /// Dual-mode subscription paywall and license activation ViewModel (ADR-25, Issue #190):
@@ -137,8 +173,26 @@ public sealed partial class SubscriptionPaywallViewModel : ObservableObject, IDi
         OnPropertyChanged(nameof(IsSchoolMode));
     }
 
-    partial void OnSelectedPlanChanged(PaywallPlanOption? value) =>
+    partial void OnPersonalPlansChanged(IReadOnlyList<PaywallPlanOption> value) =>
+        SyncSelectedPlanHighlights(SelectedPlan);
+
+    partial void OnSelectedPlanChanged(PaywallPlanOption? value)
+    {
+        SyncSelectedPlanHighlights(value);
+        if (ActiveCheckout is not null
+            && (value is null || !string.Equals(ActiveCheckout.PlanCode, value.Code, StringComparison.OrdinalIgnoreCase)))
+        {
+            ClearActiveCheckoutSession();
+            if (value is not null)
+            {
+                SetStatus(
+                    $"Đã chọn {value.DisplayNameVi}. Bấm “Tạo mã VietQR thanh toán” để tạo mã thanh toán mới.",
+                    isError: false);
+            }
+        }
+
         OnPropertyChanged(nameof(CanCreateCheckout));
+    }
 
     partial void OnActiveCheckoutChanged(CheckoutSessionDto? value)
     {
@@ -812,6 +866,28 @@ public sealed partial class SubscriptionPaywallViewModel : ObservableObject, IDi
         }
 
         return CloudErrors.Describe(exception);
+    }
+
+    private void SyncSelectedPlanHighlights(PaywallPlanOption? selected)
+    {
+        foreach (var item in PersonalPlans)
+        {
+            item.IsSelected = selected is not null
+                && (ReferenceEquals(item, selected)
+                    || string.Equals(item.Code, selected.Code, StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
+    private void ClearActiveCheckoutSession()
+    {
+        ActiveCheckout = null;
+        QrPayload = string.Empty;
+        CheckoutAmountText = string.Empty;
+        CheckoutBankText = string.Empty;
+        CheckoutAccountNameText = string.Empty;
+        CheckoutTransferContentText = string.Empty;
+        CheckoutOrderCodeText = string.Empty;
+        IsSandboxCheckout = false;
     }
 
     private void NotifyDerivedState()

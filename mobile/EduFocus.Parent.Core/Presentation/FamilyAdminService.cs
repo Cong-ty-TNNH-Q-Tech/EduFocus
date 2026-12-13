@@ -40,12 +40,14 @@ public sealed class FamilyAdminService(
                 "Nhập đúng chữ XÓA để xác nhận xóa dữ liệu cloud.",
                 nameof(confirmation));
 
+        using var _ = session.SuppressExpiryAlerts();
         await api.DeleteAsync(
             "/v1/family",
             new DeleteFamilyRequest(DeleteConfirmation),
             authenticated: true,
             cancellationToken);
 
+        await session.PrepareForLinkTransitionAsync(markTransitioning: true, cancellationToken);
         await session.ClearLocalAsync(cancellationToken);
     }
 }

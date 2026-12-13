@@ -90,7 +90,19 @@
                                     <Border Style="{StaticResource SoftCardBorder}"
                                             Padding="14"
                                             StrokeThickness="1.5"
-                                            Stroke="{AppThemeBinding Light={StaticResource BorderLight}, Dark={StaticResource BorderDark}}">
+                                            Stroke="{AppThemeBinding Light={StaticResource BorderLight}, Dark={StaticResource BorderDark}}"
+                                            SemanticProperties.Description="{Binding AccessibilityDescription}">
+                                        <Border.Triggers>
+                                            <DataTrigger TargetType="Border"
+                                                         Binding="{Binding IsSelected}"
+                                                         Value="True">
+                                                <Setter Property="StrokeThickness" Value="2" />
+                                                <Setter Property="Stroke"
+                                                        Value="{AppThemeBinding Light={StaticResource Primary}, Dark=#2DD4BF}" />
+                                                <Setter Property="BackgroundColor"
+                                                        Value="{AppThemeBinding Light={StaticResource PrimarySoft}, Dark={StaticResource PrimarySoftDark}}" />
+                                            </DataTrigger>
+                                        </Border.Triggers>
                                         <Border.GestureRecognizers>
                                             <TapGestureRecognizer Tapped="OnPlanOptionTapped" />
                                         </Border.GestureRecognizers>
@@ -107,13 +119,13 @@
                                                        TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark=#5EEAD4}" />
                                             </VerticalStackLayout>
                                             <Border Grid.Column="1"
-                                                    IsVisible="{Binding IsRecommended}"
+                                                    IsVisible="{Binding HasBadge}"
                                                     VerticalOptions="Start"
                                                     StrokeThickness="0"
                                                     StrokeShape="RoundRectangle 999"
                                                     BackgroundColor="{AppThemeBinding Light={StaticResource PrimarySoft}, Dark={StaticResource PrimarySoftDark}}"
                                                     Padding="10,4">
-                                                <Label Text="{Binding SavingsBadge}"
+                                                <Label Text="{Binding EffectiveBadgeText}"
                                                        FontSize="11"
                                                        FontAttributes="Bold"
                                                        TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark=#5EEAD4}" />
