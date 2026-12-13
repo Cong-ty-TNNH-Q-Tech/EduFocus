@@ -17,6 +17,8 @@ namespace EduFocus.UseCases.Cloud;
 /// </summary>
 public sealed class CloudDailySummaryProducer
 {
+    private const int MaxDailySeconds = 86_400;
+
     private readonly IStudySessionRepository _sessions;
     private readonly ICloudEventSink _sink;
     private readonly IAppLogger _logger;
@@ -43,6 +45,11 @@ public sealed class CloudDailySummaryProducer
     {
         try
         {
+            if (ReferenceEquals(_timeProvider, TimeProvider.System))
+            {
+                TimeZoneInfo.ClearCachedData();
+            }
+
             var now = _timeProvider.GetUtcNow();
             var localDate = DateOnly.FromDateTime(_timeProvider.GetLocalNow().DateTime);
             var timeZoneId = CloudTimeZones.ToSendableId(_timeProvider.LocalTimeZone);
@@ -97,27 +104,55 @@ public sealed class CloudDailySummaryProducer
         string? timeZoneId,
         DateTimeOffset generatedAtUtc)
     {
-        var attention = summary.Attention;
+        static int ClampDaily(int value) => Math.Clamp(value, 0, MaxDailySeconds);
+
+        var focusedSeconds = ClampDaily(summary.FocusedSeconds);
+        var distractedSeconds = ClampDaily(summary.DistractedSeconds);
+        var absentSeconds = ClampDaily(summary.AbsentSeconds);
+        var drowsySeconds = ClampDaily(summary.DrowsySeconds);
+        var rawMonitored = (long)focusedSeconds + distractedSeconds + absentSeconds + drowsySeconds;
+        var monitoredSeconds = (int)Math.Clamp(rawMonitored, focusedSeconds, MaxDailySeconds);
+        var monitoringEligibleSeconds = Math.Max(
+            ClampDaily(summary.MonitoringEligibleSeconds),
+            monitoredSeconds);
+
+        var normalizedSummary = summary with
+        {
+            ActiveSeconds = ClampDaily(summary.ActiveSeconds),
+            StudySeconds = ClampDaily(summary.StudySeconds),
+            IdleSeconds = ClampDaily(summary.IdleSeconds),
+            OnlineClassSeconds = ClampDaily(summary.OnlineClassSeconds),
+            FocusedSeconds = focusedSeconds,
+            DistractedSeconds = distractedSeconds,
+            AbsentSeconds = absentSeconds,
+            DrowsySeconds = drowsySeconds,
+            MonitoringEligibleSeconds = monitoringEligibleSeconds,
+            GazeDistractedSeconds = ClampDaily(summary.GazeDistractedSeconds),
+            YawnCount = Math.Clamp(summary.YawnCount, 0, 5_000),
+            BlockedAttemptCount = Math.Max(0, summary.BlockedAttemptCount),
+        };
+        var attention = normalizedSummary.Attention;
+        var effectiveMonitored = Math.Clamp(attention.MonitoredSeconds, focusedSeconds, monitoringEligibleSeconds);
 
         return JsonSerializer.SerializeToElement(new
         {
-            localDate = summary.LocalDate,
+            localDate = normalizedSummary.LocalDate,
             timeZoneId,
             generatedAtUtc,
-            sessionsCount = summary.SessionCount,
-            activeSeconds = summary.ActiveSeconds,
-            studySeconds = summary.StudySeconds,
-            idleSeconds = summary.IdleSeconds,
-            onlineClassSeconds = summary.OnlineClassSeconds,
-            monitoringEligibleSeconds = summary.MonitoringEligibleSeconds,
-            monitoredSeconds = attention.MonitoredSeconds,
-            focusedSeconds = summary.FocusedSeconds,
-            distractedSeconds = summary.DistractedSeconds,
-            absentSeconds = summary.AbsentSeconds,
-            drowsySeconds = summary.DrowsySeconds,
-            yawnCount = summary.YawnCount,
-            gazeDistractedSeconds = summary.GazeDistractedSeconds,
-            blockedAttempts = summary.BlockedAttemptCount,
+            sessionsCount = Math.Max(1, normalizedSummary.SessionCount),
+            activeSeconds = normalizedSummary.ActiveSeconds,
+            studySeconds = normalizedSummary.StudySeconds,
+            idleSeconds = normalizedSummary.IdleSeconds,
+            onlineClassSeconds = normalizedSummary.OnlineClassSeconds,
+            monitoringEligibleSeconds = normalizedSummary.MonitoringEligibleSeconds,
+            monitoredSeconds = effectiveMonitored,
+            focusedSeconds = normalizedSummary.FocusedSeconds,
+            distractedSeconds = normalizedSummary.DistractedSeconds,
+            absentSeconds = normalizedSummary.AbsentSeconds,
+            drowsySeconds = normalizedSummary.DrowsySeconds,
+            yawnCount = normalizedSummary.YawnCount,
+            gazeDistractedSeconds = normalizedSummary.GazeDistractedSeconds,
+            blockedAttempts = normalizedSummary.BlockedAttemptCount,
             attentionPercent = attention.AttentionPercent,
             coveragePercent = attention.CoveragePercent,
         });

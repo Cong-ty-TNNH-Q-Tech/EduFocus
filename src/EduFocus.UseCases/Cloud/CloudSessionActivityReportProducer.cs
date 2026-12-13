@@ -19,6 +19,8 @@ public sealed class CloudSessionActivityReportProducer
 {
     private static readonly TimeSpan CatchUpWindow = TimeSpan.FromHours(24);
     private const int CatchUpLimit = 50;
+    private const int MaxSessionTrackedSeconds = 48 * 3_600;
+    private const int MaxDailyYawnCount = 5_000;
 
     private readonly IStudySessionRepository _sessions;
     private readonly IActivitySampleRepository _samples;
@@ -115,11 +117,6 @@ public sealed class CloudSessionActivityReportProducer
         if (session.Status == StudySessionStatus.Active || session.EndedAtUtc is null)
             return false;
 
-        // A report is only in scope if the session started after the current
-        // link and activity-sharing switch was enabled (on by default when
-        // pairing completes). This prevents startup catch-up from uploading
-        // sessions that belonged to a previous family or that began before
-        // detailed activity sharing was available for this link.
         var link = await _links.GetAsync(cancellationToken).ConfigureAwait(false);
         if (link is not { IsLinked: true } || link.ActivitySharingConsentAtUtc is not { } consentAtUtc)
             return false;
@@ -138,23 +135,44 @@ public sealed class CloudSessionActivityReportProducer
             .GetSessionActivitySummaryAsync(session.Id, CloudActivityLimits.MaxItemsPerKind, cancellationToken)
             .ConfigureAwait(false);
 
-        var apps = summary.Apps.ToList();
-        var websites = summary.Websites.ToList();
-        var appsTruncated = summary.AppsTruncated;
-        var websitesTruncated = summary.WebsitesTruncated;
-        var trackedSeconds = summary.TotalSeconds > 0
+        var normalizedApps = NormalizeAndAggregateItems(summary.Apps, out var appsCapped);
+        var normalizedWebsites = NormalizeAndAggregateItems(summary.Websites, out var websitesCapped);
+        var rawTrackedSeconds = summary.TotalSeconds > 0
             ? summary.TotalSeconds
             : session.StudySeconds + session.DistractionSeconds + session.NeutralSeconds;
+        var trackedSeconds = Math.Clamp(rawTrackedSeconds, 0, MaxSessionTrackedSeconds);
+
+        var rawEndedAtUtc = session.EndedAtUtc.Value;
+        if (rawEndedAtUtc <= session.StartedAtUtc
+            && trackedSeconds <= 0
+            && normalizedApps.Count == 0
+            && normalizedWebsites.Count == 0
+            && session.YawnCount <= 0
+            && session.DrowsySeconds <= 0
+            && session.GazeDistractedSeconds <= 0)
+        {
+            return false;
+        }
+
+        var effectiveEndedAtUtc = rawEndedAtUtc > session.StartedAtUtc
+            ? rawEndedAtUtc
+            : session.StartedAtUtc.AddSeconds(Math.Max(1, trackedSeconds));
+
+        var apps = normalizedApps.ToList();
+        var websites = normalizedWebsites.ToList();
+        var appsTruncated = summary.AppsTruncated || appsCapped;
+        var websitesTruncated = summary.WebsitesTruncated || websitesCapped;
 
         JsonElement payload;
         while (true)
         {
             payload = BuildPayload(
                 session,
+                effectiveEndedAtUtc,
                 apps,
                 websites,
-                appsTruncated || apps.Count < summary.Apps.Count,
-                websitesTruncated || websites.Count < summary.Websites.Count,
+                appsTruncated || apps.Count < normalizedApps.Count,
+                websitesTruncated || websites.Count < normalizedWebsites.Count,
                 trackedSeconds);
 
             if (payload.GetRawText().Length <= CloudActivityLimits.MaxPayloadLength)
@@ -174,8 +192,9 @@ public sealed class CloudSessionActivityReportProducer
 
     private static JsonElement BuildPayload(
         StudySession session,
-        IReadOnlyList<SessionActivityItem> apps,
-        IReadOnlyList<SessionActivityItem> websites,
+        DateTime endedAtUtc,
+        IReadOnlyList<NormalizedActivityItem> apps,
+        IReadOnlyList<NormalizedActivityItem> websites,
         bool appsTruncated,
         bool websitesTruncated,
         int trackedSeconds)
@@ -185,30 +204,57 @@ public sealed class CloudSessionActivityReportProducer
             sessionId = session.Id.Value,
             localDate = session.StartLocalDate,
             startedAtUtc = session.StartedAtUtc,
-            endedAtUtc = session.EndedAtUtc,
+            endedAtUtc,
             status = StatusSlug(session.Status),
             trigger = TriggerSlug(session.Trigger),
             trackedSeconds,
-            apps = ToPayload(apps),
-            websites = ToPayload(websites),
+            apps = apps.Select(item => (object)new { name = item.Name, seconds = item.Seconds }).ToArray(),
+            websites = websites.Select(item => (object)new { name = item.Name, seconds = item.Seconds }).ToArray(),
             appsTruncated,
             websitesTruncated,
-            yawnCount = session.YawnCount,
-            drowsySeconds = session.DrowsySeconds,
-            gazeDistractedSeconds = session.GazeDistractedSeconds,
+            yawnCount = Math.Clamp(session.YawnCount, 0, MaxDailyYawnCount),
+            drowsySeconds = Math.Clamp(session.DrowsySeconds, 0, MaxSessionTrackedSeconds),
+            gazeDistractedSeconds = Math.Clamp(session.GazeDistractedSeconds, 0, MaxSessionTrackedSeconds),
         });
     }
 
-    private static object[] ToPayload(IEnumerable<SessionActivityItem> items) =>
-        items
-            .Select(item => new
+    private static List<NormalizedActivityItem> NormalizeAndAggregateItems(
+        IEnumerable<SessionActivityItem> items,
+        out bool capped)
+    {
+        var merged = new Dictionary<string, (string DisplayName, long TotalSeconds)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in items)
+        {
+            var cleaned = CloudActivityLimits.NormalizeName(item.Name)?.Trim();
+            if (string.IsNullOrWhiteSpace(cleaned))
             {
-                name = CloudActivityLimits.NormalizeName(item.Name),
-                item.Seconds
-            })
-            .Where(item => item.name is not null)
-            .Select(item => (object)new { name = item.name!, seconds = item.Seconds })
-            .ToArray();
+                continue;
+            }
+
+            var seconds = Math.Max(0, item.Seconds);
+            if (merged.TryGetValue(cleaned, out var existing))
+            {
+                merged[cleaned] = (existing.DisplayName, existing.TotalSeconds + seconds);
+            }
+            else
+            {
+                merged[cleaned] = (cleaned, seconds);
+            }
+        }
+
+        var ordered = merged.Values
+            .OrderByDescending(entry => entry.TotalSeconds)
+            .ThenBy(entry => entry.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .Select(entry => new NormalizedActivityItem(
+                entry.DisplayName,
+                (int)Math.Clamp(entry.TotalSeconds, 0, MaxSessionTrackedSeconds)))
+            .ToList();
+
+        capped = ordered.Count > CloudActivityLimits.MaxItemsPerKind;
+        return capped
+            ? ordered.Take(CloudActivityLimits.MaxItemsPerKind).ToList()
+            : ordered;
+    }
 
     private static string ClientEventId(StudySessionId sessionId) =>
         $"session-report:{sessionId.Value:N}";
@@ -228,4 +274,6 @@ public sealed class CloudSessionActivityReportProducer
         SessionTrigger.Recovery => "recovery",
         _ => "unknown"
     };
+
+    private sealed record NormalizedActivityItem(string Name, int Seconds);
 }

@@ -825,14 +825,18 @@ public sealed partial class CloudLinkViewModel : ObservableObject
         CloudLinkStatusSnapshot snapshot,
         CloudOutboxStatus? outboxStatus)
     {
-        var localPending = (outboxStatus?.PendingCount ?? 0) + (outboxStatus?.FailedCount ?? 0);
+        var pendingCount = Math.Max(0, outboxStatus?.PendingCount ?? 0);
+        var failedCount = Math.Max(0, outboxStatus?.FailedCount ?? 0);
+        var failedSuffix = failedCount > 0
+            ? FormattableString.Invariant($" ({failedCount} lỗi bị từ chối)")
+            : string.Empty;
 
         if (!snapshot.RemoteStatusChecked)
         {
-            if (localPending > 0)
+            if (pendingCount > 0 || failedCount > 0)
             {
                 return FormattableString.Invariant(
-                    $"Trên máy: {localPending} sự kiện chờ gửi · Máy chủ: không kiểm tra được.");
+                    $"Trên máy: {pendingCount} sự kiện chờ gửi{failedSuffix} · Máy chủ: không kiểm tra được.");
             }
 
             return snapshot.IsLinked
@@ -840,11 +844,11 @@ public sealed partial class CloudLinkViewModel : ObservableObject
                 : "Không có sự kiện chờ gửi.";
         }
 
-        if (localPending == 0 && snapshot.PendingSyncEvents == 0)
+        if (pendingCount == 0 && failedCount == 0 && snapshot.PendingSyncEvents == 0)
             return "Không có sự kiện chờ gửi.";
 
         return FormattableString.Invariant(
-            $"Trên máy: {localPending} chờ gửi · Máy chủ: {snapshot.PendingSyncEvents} đang xử lý.");
+            $"Trên máy: {pendingCount} chờ gửi{failedSuffix} · Máy chủ: {snapshot.PendingSyncEvents} đang xử lý.");
     }
 
     private void ApplyPairing(CloudPairingInfo pairing)
