@@ -104,7 +104,7 @@ public sealed class ScheduleService : IScheduleUseCase
             {
                 var settingsNow = now < settings.UpdatedAtUtc ? settings.UpdatedAtUtc : now;
                 settings.SetScheduleEnabled(true, settingsNow);
-                await _settings.UpdateAsync(settings, cancellationToken);
+                await _settings.SetScheduleEnabledAsync(true, settingsNow, cancellationToken);
             }
 
             await WriteAuditAsync(
@@ -272,7 +272,7 @@ public sealed class ScheduleService : IScheduleUseCase
 
             var settingsNow = now < settings.UpdatedAtUtc ? settings.UpdatedAtUtc : now;
             settings.SetScheduleEnabled(isEnabled, settingsNow);
-            await _settings.UpdateAsync(settings, cancellationToken);
+            await _settings.SetScheduleEnabledAsync(isEnabled, settingsNow, cancellationToken);
 
             await WriteAuditAsync(
                 AuditActor.Parent,
@@ -483,18 +483,23 @@ public sealed class ScheduleService : IScheduleUseCase
         if (until <= nowUtc || windowEndUtc is null)
         {
             settings.ClearScheduleOverride(settingsNow);
-            await _settings.UpdateAsync(settings, cancellationToken);
+            await _settings.ClearScheduleOverrideAsync(settingsNow, cancellationToken);
             return true;
         }
 
         if (until > windowEndUtc)
         {
             if (windowEndUtc.Value > settingsNow)
+            {
                 settings.SetScheduleOverrideUntil(windowEndUtc.Value, settingsNow);
+                await _settings.SetScheduleOverrideUntilAsync(windowEndUtc.Value, settingsNow, cancellationToken);
+            }
             else
+            {
                 settings.ClearScheduleOverride(settingsNow);
+                await _settings.ClearScheduleOverrideAsync(settingsNow, cancellationToken);
+            }
 
-            await _settings.UpdateAsync(settings, cancellationToken);
             return true;
         }
 

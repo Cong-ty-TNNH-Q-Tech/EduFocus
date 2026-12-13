@@ -485,7 +485,13 @@ public sealed partial class CameraStatusViewModel : ObservableObject, IDisposabl
         else
             settings.SetGazeCalibrationOffset(offsetX, offsetY, now);
 
-        await _settings.UpdateAsync(settings);
+        if (!await _settings.UpdateGazeCalibrationAsync(
+                settings.GazeCalibrationOffsetX,
+                settings.GazeCalibrationOffsetY,
+                now))
+        {
+            throw new InvalidOperationException("Application settings are not available yet.");
+        }
 
         if (_attentionMonitor is not null)
         {
@@ -535,7 +541,8 @@ public sealed partial class CameraStatusViewModel : ObservableObject, IDisposabl
             now = settings.UpdatedAtUtc;
 
         settings.SetCameraDevice(deviceId, now);
-        await _settings.UpdateAsync(settings);
+        if (!await _settings.UpdateCameraDeviceAsync(settings.CameraDeviceId, now))
+            throw new InvalidOperationException("Application settings are not available yet.");
 
         if (_attentionMonitor is not null)
         {

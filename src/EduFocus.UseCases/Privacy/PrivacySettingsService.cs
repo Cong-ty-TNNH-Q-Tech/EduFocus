@@ -91,7 +91,8 @@ public sealed class PrivacySettingsService : IPrivacySettingsUseCase
 
         if (changedFields.Count > 0)
         {
-            await _settings.UpdateAsync(current, cancellationToken).ConfigureAwait(false);
+            if (!await _settings.UpdatePrivacySettingsAsync(after, now, cancellationToken).ConfigureAwait(false))
+                throw new InvalidOperationException("Application settings are not initialized.");
             if (_sessions is not null && before.MonitoringEnabled != after.MonitoringEnabled)
             {
                 var active = await _sessions.GetActiveAsync(cancellationToken).ConfigureAwait(false);

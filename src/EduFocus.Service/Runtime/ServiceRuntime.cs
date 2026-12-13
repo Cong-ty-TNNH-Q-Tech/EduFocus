@@ -406,26 +406,38 @@ public sealed class ServiceRuntime : IAsyncDisposable
             if (active is null)
                 return;
 
+            var interruptAtUtc = UtcNow();
+            bool interrupted;
             try
             {
-                active.SetNote(ServiceStoppedNote, UtcNow());
+                interrupted = await _sessions.InterruptSessionAsync(
+                    active.Id,
+                    ServiceStoppedNote,
+                    interruptAtUtc,
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
             }
             catch (Exception ex)
             {
                 _logger.Warning(
                     LogCategories.Session,
                     $"Could not add the ServiceStopped note ({ex.GetType().Name}).");
+                interrupted = await _sessions.InterruptSessionAsync(active.Id, cancellationToken)
+                    .ConfigureAwait(false);
             }
-
-            active.Interrupt();
 
             if (_attentionEvents is not null)
             {
                 try
                 {
+                    var latest = await _sessions.GetByIdAsync(active.Id, cancellationToken).ConfigureAwait(false);
+                    var closeAtUtc = latest?.LastHeartbeatAtUtc ?? active.LastHeartbeatAtUtc;
                     await _attentionEvents.CloseOpenAsync(
                         active.Id,
-                        active.LastHeartbeatAtUtc,
+                        closeAtUtc,
                         cancellationToken).ConfigureAwait(false);
                 }
                 catch (Exception ex)
@@ -436,13 +448,15 @@ public sealed class ServiceRuntime : IAsyncDisposable
                         ex);
                 }
             }
-            await _sessions.UpdateAsync(active, cancellationToken).ConfigureAwait(false);
 
-            await WriteAuditAsync(
-                AuditEventType.SessionInterrupted,
-                "Active study session interrupted because the protection service stopped.",
-                UtcNow(),
-                cancellationToken).ConfigureAwait(false);
+            if (interrupted)
+            {
+                await WriteAuditAsync(
+                    AuditEventType.SessionInterrupted,
+                    "Active study session interrupted because the protection service stopped.",
+                    interruptAtUtc,
+                    cancellationToken).ConfigureAwait(false);
+            }
         }
         catch (Exception ex)
         {

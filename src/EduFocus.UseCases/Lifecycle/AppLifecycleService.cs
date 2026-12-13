@@ -189,22 +189,32 @@ public sealed class AppLifecycleService : IAppLifecycleUseCase
         DateTime now,
         CancellationToken cancellationToken)
     {
+        var noteNow = now < active.UpdatedAtUtc ? active.UpdatedAtUtc : now;
+        bool interrupted;
         try
         {
-            var noteNow = now < active.UpdatedAtUtc ? active.UpdatedAtUtc : now;
-            active.SetNote(SystemShutdownNote, noteNow);
+            interrupted = await _sessions.InterruptSessionAsync(
+                active.Id,
+                SystemShutdownNote,
+                noteNow,
+                cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
-            // The note is informative; the interruption below must still run.
+            // The note is informative; fall back to note-free interruption if needed.
             _logger.Error(
                 LogCategories.App,
                 "Could not add the SystemShutdown note to the active session.",
                 ex);
+            interrupted = await _sessions.InterruptSessionAsync(active.Id, cancellationToken);
         }
 
-        active.Interrupt();
-        await _sessions.UpdateAsync(active, cancellationToken);
+        if (!interrupted)
+            return;
 
         if (_attentionEvents is not null)
         {
@@ -277,7 +287,8 @@ public sealed class AppLifecycleService : IAppLifecycleUseCase
 
             var settingsNow = now < settings.UpdatedAtUtc ? settings.UpdatedAtUtc : now;
             settings.RecordCleanShutdown(settingsNow);
-            await _settings.UpdateAsync(settings, cancellationToken);
+            if (!await _settings.RecordCleanShutdownAsync(settingsNow, cancellationToken))
+                throw new InvalidOperationException(SettingsMissing);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
