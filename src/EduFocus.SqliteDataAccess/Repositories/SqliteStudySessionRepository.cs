@@ -478,21 +478,74 @@ public sealed class SqliteStudySessionRepository : IStudySessionRepository
         return affected > 0;
     }
 
+    public Task<bool> InterruptSessionAsync(
+        StudySessionId sessionId,
+        CancellationToken cancellationToken = default) =>
+        InterruptSessionAsync(sessionId, note: null, nowUtc: null, cancellationToken);
+
     public async Task<bool> InterruptSessionAsync(
         StudySessionId sessionId,
+        string? note,
+        DateTime? nowUtc = null,
         CancellationToken cancellationToken = default)
     {
+        if (nowUtc is { Kind: not DateTimeKind.Utc })
+            throw new ArgumentException("The timestamp must be UTC.", nameof(nowUtc));
+        if (note is not null && note.Length > StudySession.MaxNoteLength)
+            throw new ArgumentException($"Value cannot exceed {StudySession.MaxNoteLength} characters.", nameof(note));
+
+        var cleanedNote = note is null
+            ? null
+            : EduFocus.Domain.Privacy.TextSanitizer.Clean(note, StudySession.MaxNoteLength);
+
         await using var context = _contextFactory.CreateDbContext();
-        var affected = await context.StudySessions
-            .Where(x => x.Id == sessionId && x.Status == StudySessionStatus.Active)
-            .ExecuteUpdateAsync(
-                setters => setters
-                    .SetProperty(x => x.Status, StudySessionStatus.Interrupted)
-                    .SetProperty(x => x.EndedAtUtc, x => x.LastHeartbeatAtUtc)
-                    .SetProperty(
-                        x => x.UpdatedAtUtc,
-                        x => x.LastHeartbeatAtUtc > x.UpdatedAtUtc ? x.LastHeartbeatAtUtc : x.UpdatedAtUtc),
-                cancellationToken);
+        int affected;
+        if (note is null && nowUtc is null)
+        {
+            affected = await context.StudySessions
+                .Where(x => x.Id == sessionId && x.Status == StudySessionStatus.Active)
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(x => x.Status, StudySessionStatus.Interrupted)
+                        .SetProperty(x => x.EndedAtUtc, x => x.LastHeartbeatAtUtc)
+                        .SetProperty(
+                            x => x.UpdatedAtUtc,
+                            x => x.LastHeartbeatAtUtc > x.UpdatedAtUtc ? x.LastHeartbeatAtUtc : x.UpdatedAtUtc),
+                    cancellationToken);
+        }
+        else if (note is null)
+        {
+            var stamp = nowUtc!.Value;
+            affected = await context.StudySessions
+                .Where(x => x.Id == sessionId && x.Status == StudySessionStatus.Active)
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(x => x.Status, StudySessionStatus.Interrupted)
+                        .SetProperty(x => x.EndedAtUtc, x => x.LastHeartbeatAtUtc)
+                        .SetProperty(
+                            x => x.UpdatedAtUtc,
+                            x => x.LastHeartbeatAtUtc > x.UpdatedAtUtc
+                                ? (x.LastHeartbeatAtUtc > stamp ? x.LastHeartbeatAtUtc : stamp)
+                                : (x.UpdatedAtUtc > stamp ? x.UpdatedAtUtc : stamp)),
+                    cancellationToken);
+        }
+        else
+        {
+            var stamp = nowUtc ?? DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc);
+            affected = await context.StudySessions
+                .Where(x => x.Id == sessionId && x.Status == StudySessionStatus.Active)
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(x => x.Status, StudySessionStatus.Interrupted)
+                        .SetProperty(x => x.EndedAtUtc, x => x.LastHeartbeatAtUtc)
+                        .SetProperty(x => x.Note, cleanedNote)
+                        .SetProperty(
+                            x => x.UpdatedAtUtc,
+                            x => x.LastHeartbeatAtUtc > x.UpdatedAtUtc
+                                ? (x.LastHeartbeatAtUtc > stamp ? x.LastHeartbeatAtUtc : stamp)
+                                : (x.UpdatedAtUtc > stamp ? x.UpdatedAtUtc : stamp)),
+                    cancellationToken);
+        }
 
         return affected > 0;
     }

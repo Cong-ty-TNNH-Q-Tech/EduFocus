@@ -150,13 +150,28 @@ public interface IStudySessionRepository
         return true;
     }
 
+    Task<bool> InterruptSessionAsync(
+        StudySessionId sessionId,
+        CancellationToken cancellationToken = default) =>
+        InterruptSessionAsync(sessionId, note: null, nowUtc: null, cancellationToken);
+
     async Task<bool> InterruptSessionAsync(
         StudySessionId sessionId,
+        string? note,
+        DateTime? nowUtc = null,
         CancellationToken cancellationToken = default)
     {
         var session = await GetByIdAsync(sessionId, cancellationToken).ConfigureAwait(false);
         if (session is null || !session.IsActive)
             return false;
+
+        if (note is not null)
+        {
+            var stamp = nowUtc ?? session.UpdatedAtUtc;
+            if (stamp < session.UpdatedAtUtc)
+                stamp = session.UpdatedAtUtc;
+            session.SetNote(note, stamp);
+        }
 
         session.Interrupt();
         await UpdateAsync(session, cancellationToken).ConfigureAwait(false);
