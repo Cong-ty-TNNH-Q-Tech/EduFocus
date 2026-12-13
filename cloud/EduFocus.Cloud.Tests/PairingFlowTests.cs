@@ -238,14 +238,19 @@ public sealed class PairingFlowTests
             .Content.ReadFromJsonAsync<ClaimPairingResponse>(Json);
         Assert.Equal(momClaim!.FamilyId, dadClaim!.FamilyId);
 
-        // 3. Add 3rd phone (Trial MaxMobileDevices = 3), then verify 4th phone is blocked with 409 device_limit_reached!
+        // 3. Add 3rd phone with synthetic Android GMT+07:00 TimeZoneId (Trial MaxMobileDevices = 3) -> succeeds 200 OK instead of 400 invalid_time_zone!
         var s3 = await (await desktop1.PostAsJsonAsync(
             "/v1/pairing/sessions",
             new CreatePairingSessionRequest("PC Học tập 1", "windows")))
             .Content.ReadFromJsonAsync<PairingSessionResponse>(Json);
         var phone3ClaimRes = await anonymous.PostAsJsonAsync(
             "/v1/pairing/claim",
-            new ClaimPairingRequest(s3!.Code, "Máy tính bảng Phụ huynh", "android", SessionId: s3.SessionId.ToString("D")));
+            new ClaimPairingRequest(
+                s3!.Code,
+                "Máy tính bảng Phụ huynh",
+                "android",
+                SessionId: s3.SessionId.ToString("D"),
+                TimeZoneId: "GMT+07:00"));
         Assert.Equal(HttpStatusCode.OK, phone3ClaimRes.StatusCode);
 
         var s4Blocked = await desktop1.PostAsJsonAsync(
