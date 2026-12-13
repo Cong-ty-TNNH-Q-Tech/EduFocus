@@ -13,9 +13,40 @@ namespace EduFocus.Infrastructure.ServiceControl;
 /// kernel32 directly and then read the image path with limited query rights.
 /// </summary>
 [SupportedOSPlatform("windows")]
-internal static class WindowsProcessIdentity
+public static class WindowsProcessIdentity
 {
     private const uint ProcessQueryLimitedInformation = 0x1000;
+    private const uint NoActiveConsoleSession = 0xFFFFFFFFu;
+
+    public static int? GetActiveConsoleSessionId()
+    {
+        try
+        {
+            var raw = WTSGetActiveConsoleSessionId();
+            return raw == NoActiveConsoleSession ? null : checked((int)raw);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public static bool IsCurrentProcessInActiveConsoleSession()
+    {
+        try
+        {
+            using var current = System.Diagnostics.Process.GetCurrentProcess();
+            if (current.SessionId <= 0)
+                return false;
+
+            var activeConsole = GetActiveConsoleSessionId();
+            return activeConsole is null || current.SessionId == activeConsole.Value;
+        }
+        catch
+        {
+            return true;
+        }
+    }
 
     public static int? GetClientProcessId(NamedPipeServerStream pipe)
     {
@@ -111,6 +142,9 @@ internal static class WindowsProcessIdentity
 
         return full;
     }
+
+    [DllImport("kernel32.dll")]
+    private static extern uint WTSGetActiveConsoleSessionId();
 
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     private static extern uint GetLongPathNameW(

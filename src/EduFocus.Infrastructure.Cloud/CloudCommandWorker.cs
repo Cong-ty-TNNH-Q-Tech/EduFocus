@@ -314,6 +314,11 @@ public sealed class CloudCommandWorker : IDisposable
             }
 
             var activeFilter = _pollFilterResolver?.Invoke() ?? _pollFilter;
+            if (activeFilter == CloudCommandPollFilter.Paused)
+            {
+                return new CloudCommandStepResult(CloudCommandStepStatus.NoCommand, IdleUnlinkedDelay);
+            }
+
             using var pollCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             lock (_lifecycleLock)
             {

@@ -88,6 +88,7 @@ public enum CloudCommandPollFilter
     All = 0,
     ProtectionOnly = 1,
     SnapshotOnly = 2,
+    Paused = 3,
 }
 
 public enum CloudRemoteCommandOutcome

@@ -52,6 +52,9 @@ public partial class App : Application
     private static bool _ownsMutex;
     private static IDisposable? _correlationScope;
     private IDisposable? _installerShutdownListener;
+    private System.Threading.EventWaitHandle? _uiSessionBeacon;
+    private static volatile bool _isConsoleSessionActive = true;
+    private bool _sessionSwitchSubscribed;
     private bool _startupCompleted;
     private bool _trayStarted;
 
@@ -129,6 +132,8 @@ public partial class App : Application
 
             Services.GetRequiredService<TrayIconService>().Start();
             _trayStarted = true;
+
+            StartInteractiveUiSessionBeacon();
 
             if (!serviceManaged)
             {
@@ -450,7 +455,12 @@ public partial class App : Application
                     });
                 },
             snapshotExecutor: provider.GetRequiredService<ILiveSnapshotCommandExecutor>(),
-            pollFilter: serviceManaged ? CloudCommandPollFilter.SnapshotOnly : CloudCommandPollFilter.All));
+            pollFilter: serviceManaged ? CloudCommandPollFilter.SnapshotOnly : CloudCommandPollFilter.All,
+            pollFilterResolver: serviceManaged
+                ? new Func<CloudCommandPollFilter>(() => _isConsoleSessionActive
+                    ? CloudCommandPollFilter.SnapshotOnly
+                    : CloudCommandPollFilter.Paused)
+                : null));
         services.AddSingleton<ISystemPowerEventPort, WindowsSystemPowerEventPort>();
         services.AddSingleton(new StudySessionHeartbeatOptions());
         services.AddSingleton<IStudySessionHeartbeatUseCase, StudySessionHeartbeatService>();
@@ -1075,6 +1085,65 @@ public partial class App : Application
         return services.BuildServiceProvider();
     }
 
+    private void StartInteractiveUiSessionBeacon()
+    {
+        _isConsoleSessionActive = WindowsProcessIdentity.IsCurrentProcessInActiveConsoleSession();
+
+        try
+        {
+            _uiSessionBeacon = new System.Threading.EventWaitHandle(
+                initialState: _isConsoleSessionActive,
+                mode: System.Threading.EventResetMode.ManualReset,
+                name: WatchdogNames.GlobalUiSessionEvent);
+        }
+        catch
+        {
+            _uiSessionBeacon = null;
+        }
+
+        try
+        {
+            Microsoft.Win32.SystemEvents.SessionSwitch += OnSystemSessionSwitch;
+            _sessionSwitchSubscribed = true;
+        }
+        catch
+        {
+            _sessionSwitchSubscribed = false;
+        }
+    }
+
+    private void OnSystemSessionSwitch(object sender, Microsoft.Win32.SessionSwitchEventArgs e)
+    {
+        var nextActive = e.Reason switch
+        {
+            Microsoft.Win32.SessionSwitchReason.ConsoleDisconnect => false,
+            Microsoft.Win32.SessionSwitchReason.RemoteDisconnect => false,
+            Microsoft.Win32.SessionSwitchReason.ConsoleConnect => true,
+            Microsoft.Win32.SessionSwitchReason.RemoteConnect => true,
+            _ => WindowsProcessIdentity.IsCurrentProcessInActiveConsoleSession(),
+        };
+
+        _isConsoleSessionActive = nextActive;
+        try
+        {
+            if (nextActive)
+                _uiSessionBeacon?.Set();
+            else
+                _uiSessionBeacon?.Reset();
+        }
+        catch
+        {
+        }
+
+        try
+        {
+            Services?.GetService<CloudCommandWorker>()?.RefreshPollFilterIfChanged();
+        }
+        catch
+        {
+        }
+    }
+
     private static void TryRegisterForRestartManager()
     {
         try
@@ -1310,6 +1379,27 @@ public partial class App : Application
         }
         finally
         {
+            if (_sessionSwitchSubscribed)
+            {
+                try
+                {
+                    Microsoft.Win32.SystemEvents.SessionSwitch -= OnSystemSessionSwitch;
+                }
+                catch { }
+                _sessionSwitchSubscribed = false;
+            }
+
+            if (_uiSessionBeacon is not null)
+            {
+                try
+                {
+                    _uiSessionBeacon.Reset();
+                    _uiSessionBeacon.Dispose();
+                }
+                catch { }
+                _uiSessionBeacon = null;
+            }
+
             _installerShutdownListener?.Dispose();
             _installerShutdownListener = null;
             _correlationScope?.Dispose();
