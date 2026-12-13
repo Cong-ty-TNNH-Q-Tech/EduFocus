@@ -245,20 +245,35 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
 
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
       - name: Resolve image tags
         id: tags
+        env:
+          COMMIT_SHA: ${{ github.sha }}
+          GIT_REF: ${{ github.ref }}
+          GIT_REF_NAME: ${{ github.ref_name }}
         run: |
-          api_tags="ghcr.io/cong-ty-tnnh-q-tech/edufocus-cloud-api:${{ github.sha }}"
-          landing_tags="ghcr.io/cong-ty-tnnh-q-tech/edufocus-landing:${{ github.sha }}"
-          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
-            api_tags="${api_tags}"$'\n'"ghcr.io/cong-ty-tnnh-q-tech/edufocus-cloud-api:${{ github.ref_name }}"
-            landing_tags="${landing_tags}"$'\n'"ghcr.io/cong-ty-tnnh-q-tech/edufocus-landing:${{ github.ref_name }}"
-            if [[ "${{ github.ref_name }}" != *-* ]]; then
-              api_tags="${api_tags}"$'\n'"ghcr.io/cong-ty-tnnh-q-tech/edufocus-cloud-api:latest"
-              landing_tags="${landing_tags}"$'\n'"ghcr.io/cong-ty-tnnh-q-tech/edufocus-landing:latest"
+          set -euo pipefail
+          api_tags="ghcr.io/cong-ty-tnnh-q-tech/edufocus-cloud-api:${COMMIT_SHA}"
+          landing_tags="ghcr.io/cong-ty-tnnh-q-tech/edufocus-landing:${COMMIT_SHA}"
+          if [[ "${GIT_REF}" == refs/tags/v* ]]; then
+            oci_tag="${GIT_REF_NAME//+/_}"
+            if [[ ! "${oci_tag}" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]]; then
+              echo "::error::Invalid OCI image tag derived from GIT_REF_NAME." >&2
+              exit 1
+            fi
+            api_tags="${api_tags}"$'\n'"ghcr.io/cong-ty-tnnh-q-tech/edufocus-cloud-api:${oci_tag}"
+            landing_tags="${landing_tags}"$'\n'"ghcr.io/cong-ty-tnnh-q-tech/edufocus-landing:${oci_tag}"
+            if [[ "${GIT_REF_NAME}" != *-* && "${GIT_REF_NAME}" != *+* ]]; then
+              latest_stable="$(git tag -l 'v[0-9]*' | grep -Ev '[-+]' | sort -V | tail -n1 || true)"
+              if [[ -z "${latest_stable}" || "${GIT_REF_NAME}" == "${latest_stable}" ]]; then
+                api_tags="${api_tags}"$'\n'"ghcr.io/cong-ty-tnnh-q-tech/edufocus-cloud-api:latest"
+                landing_tags="${landing_tags}"$'\n'"ghcr.io/cong-ty-tnnh-q-tech/edufocus-landing:latest"
+              fi
             fi
           fi
           {

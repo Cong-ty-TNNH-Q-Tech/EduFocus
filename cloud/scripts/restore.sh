@@ -38,15 +38,16 @@ COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.yml}"
 SOURCE="$1"
 WORK_FILE="$SOURCE"
 API_STOPPED=false
+API_WAS_RUNNING=false
 
 cleanup() {
   local exit_code=$?
   if [[ "$WORK_FILE" != "$SOURCE" ]]; then
     rm -f "$WORK_FILE"
   fi
-  if [[ "$API_STOPPED" == true ]]; then
+  if [[ "$API_STOPPED" == true && "$API_WAS_RUNNING" == true ]]; then
     echo "Ensuring API service is started..." >&2
-    if docker compose -f "$COMPOSE_FILE" start api >/dev/null 2>&1; then
+    if docker compose -f "$COMPOSE_FILE" start api >/dev/null 2>&1 || docker compose -f "$COMPOSE_FILE" up -d --no-deps api >/dev/null 2>&1; then
       if [[ $exit_code -ne 0 ]]; then
         echo "Restore failed (exit $exit_code), but API service was restarted." >&2
       fi
@@ -82,7 +83,10 @@ if ! tar -tzf "$WORK_FILE" | grep -Eq '^\./edufocus\.db$|^edufocus\.db$'; then
 fi
 
 echo "Stopping API to prevent writes during restore..."
-docker compose -f "$COMPOSE_FILE" stop api >/dev/null
+if [[ -n "$(docker compose -f "$COMPOSE_FILE" ps -q --status running api 2>/dev/null || true)" ]]; then
+  API_WAS_RUNNING=true
+fi
+docker compose -f "$COMPOSE_FILE" stop api >/dev/null 2>&1 || true
 API_STOPPED=true
 
 docker compose -f "$COMPOSE_FILE" run --rm --no-deps -T --entrypoint sh api -c '
@@ -97,6 +101,6 @@ docker compose -f "$COMPOSE_FILE" run --rm --no-deps -T --entrypoint sh api -c '
 ' < "$WORK_FILE"
 
 echo "Restored $SOURCE into the SQLite volume."
-docker compose -f "$COMPOSE_FILE" start api >/dev/null
+docker compose -f "$COMPOSE_FILE" start api >/dev/null 2>&1 || docker compose -f "$COMPOSE_FILE" up -d --no-deps api >/dev/null
 API_STOPPED=false
 echo "API started again."

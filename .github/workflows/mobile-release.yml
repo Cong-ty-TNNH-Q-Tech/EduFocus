@@ -181,7 +181,7 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/edufocus-release.keystore"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$RUNNER_TEMP/edufocus-release.keystore"
           test -s "$RUNNER_TEMP/edufocus-release.keystore"
 
       - name: Publish signed APK and AAB
