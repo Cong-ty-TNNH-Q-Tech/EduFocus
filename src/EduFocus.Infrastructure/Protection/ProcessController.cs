@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.Versioning;
+using EduFocus.Domain.Protection;
 
 namespace EduFocus.Infrastructure.Protection;
 
@@ -200,7 +201,7 @@ public sealed class WindowsProcessController : IProcessController
             try
             {
                 if (!VerifyProcessIdentity(process, expectedStartTimeUtc, expectedProcessName))
-                    return true;
+                    return process.HasExited;
 
                 if (process.MainWindowHandle == IntPtr.Zero)
                     return false;
@@ -267,6 +268,20 @@ public sealed class WindowsProcessController : IProcessController
         }
     }
 
+    public static bool MatchesExpectedProcessName(string? actualProcessName, string? expectedProcessName)
+    {
+        if (string.IsNullOrWhiteSpace(expectedProcessName))
+            return true;
+
+        if (!ProcessNameNormalizer.TryNormalize(actualProcessName, out var normalizedActual)
+            || !ProcessNameNormalizer.TryNormalize(expectedProcessName, out var normalizedExpected))
+        {
+            return false;
+        }
+
+        return string.Equals(normalizedActual, normalizedExpected, StringComparison.Ordinal);
+    }
+
     private static bool VerifyProcessIdentity(
         Process process,
         DateTime? expectedStartTimeUtc,
@@ -275,8 +290,7 @@ public sealed class WindowsProcessController : IProcessController
         if (process.HasExited)
             return false;
 
-        if (!string.IsNullOrWhiteSpace(expectedProcessName)
-            && !string.Equals(process.ProcessName, expectedProcessName, StringComparison.OrdinalIgnoreCase))
+        if (!MatchesExpectedProcessName(process.ProcessName, expectedProcessName))
         {
             return false;
         }

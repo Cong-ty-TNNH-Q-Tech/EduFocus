@@ -386,21 +386,6 @@ public sealed class ProcessWatcher : IProcessWatcher, IAsyncDisposable
         return set.ToFrozenSet(StringComparer.Ordinal);
     }
 
-    private static string? NormalizeName(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-            return null;
-
-        var name = value.Trim();
-
-        var separator = name.LastIndexOfAny(['\\', '/']);
-        if (separator >= 0)
-            name = name[(separator + 1)..];
-
-        if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-            name = name[..^4];
-
-        name = name.Trim().ToLowerInvariant();
-        return name.Length is < 1 or > 128 ? null : name;
-    }
+    private static string? NormalizeName(string? value) =>
+        EduFocus.Domain.Protection.ProcessNameNormalizer.NormalizeOrNull(value);
 }

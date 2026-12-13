@@ -1,6 +1,7 @@
 using EduFocus.Domain.Common;
 using EduFocus.Domain.Enums;
 using EduFocus.Domain.Privacy;
+using EduFocus.Domain.Protection;
 using EduFocus.Domain.ValueObjects;
 
 namespace EduFocus.Domain.Entities;
@@ -171,17 +172,7 @@ public sealed class BlockedAttempt
 
     private static string NormalizeProcessName(string value)
     {
-        var name = value.Trim();
-
-        var separator = name.LastIndexOfAny(['\\', '/']);
-        if (separator >= 0)
-            name = name[(separator + 1)..];
-
-        if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-            name = name[..^4];
-
-        name = name.Trim().ToLowerInvariant();
-        if (name.Length is < 1 or > MaxProcessNameLength)
+        if (!ProcessNameNormalizer.TryNormalize(value, out var name) || name.Length > MaxProcessNameLength)
             throw new ArgumentException("Value must be a process name.", nameof(value));
 
         return name;

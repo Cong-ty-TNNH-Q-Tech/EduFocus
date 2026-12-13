@@ -285,28 +285,8 @@ public sealed class BlockRule
     private static string EnsureTrailingSlash(string url) =>
         url.EndsWith('/') ? url : url + "/";
 
-    private static bool TryNormalizeProcessName(string? value, out string normalized)
-    {
-        normalized = string.Empty;
-        if (string.IsNullOrWhiteSpace(value))
-            return false;
-
-        var name = value.Trim();
-
-        var separator = name.LastIndexOfAny(['\\', '/']);
-        if (separator >= 0)
-            name = name[(separator + 1)..];
-
-        if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-            name = name[..^4];
-
-        name = name.Trim().ToLowerInvariant();
-        if (name.Length is < 1 or > 128)
-            return false;
-
-        normalized = name;
-        return true;
-    }
+    private static bool TryNormalizeProcessName(string? value, out string normalized) =>
+        ProcessNameNormalizer.TryNormalize(value, out normalized);
 
     private static bool ContainsDomainSegment(string domain, string segment) =>
         domain.Equals(segment, StringComparison.Ordinal)
