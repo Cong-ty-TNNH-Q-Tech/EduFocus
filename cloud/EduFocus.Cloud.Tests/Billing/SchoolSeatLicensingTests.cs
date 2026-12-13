@@ -477,6 +477,233 @@ public sealed class SchoolSeatLicensingTests
             (await roMobileClient.PostAsJsonAsync("/v1/billing/checkout", new CreateCheckoutRequest(SubscriptionPlanCodes.B2CFamilyMonthly), Json)).StatusCode);
     }
 
+    [Fact]
+    public async Task Buying_monthly_B2C_on_9_month_school_voucher_never_stacks_onto_released_school_contract_and_protects_cancelled_or_manual_grant_plans()
+    {
+        const string webhookSecret = "issue215-payos-secret-key-2026-edufocus";
+        await TestDatabase.ResetAsync();
+        await using var factory = new CloudApiFactory(
+            TestDatabase.ConnectionString,
+            new Dictionary<string, string>
+            {
+                ["Billing:PlatformAdminApiKey"] = PlatformAdminKey,
+                ["Billing:PayOsWebhookSecret"] = webhookSecret,
+                ["Billing:TrialDays"] = "0",
+            });
+        using var anon = factory.CreateClient();
+
+        using var createOrgReq = new HttpRequestMessage(HttpMethod.Post, "/v1/school-admin/organizations")
+        {
+            Content = JsonContent.Create(
+                new CreateSchoolOrgRequest(
+                    "THPT-ISSUE-215",
+                    "Trường THPT Kiểm Chứng 215",
+                    "Hà Nội",
+                    null,
+                    TotalPurchasedSeats: 10,
+                    ContractExpiresAtUtc: DateTimeOffset.UtcNow.AddMonths(9),
+                    AllowLiveSnapshotFeature: false),
+                options: Json),
+        };
+        createOrgReq.Headers.Add(SchoolAdminAuthenticationDefaults.PlatformHeaderName, PlatformAdminKey);
+        var org = (await (await anon.SendAsync(createOrgReq)).Content.ReadFromJsonAsync<CreateSchoolOrgResponse>(Json))!;
+
+        using var schoolAdmin = factory.CreateClient();
+        schoolAdmin.DefaultRequestHeaders.Add(SchoolAdminAuthenticationDefaults.HeaderName, org.SchoolAdminApiKey);
+
+        var issuedBatch = (await (await schoolAdmin.PostAsJsonAsync(
+                "/v1/school-admin/vouchers/batch",
+                new IssueVoucherBatchRequest("single_use", 2, "11A1"),
+                Json))
+            .Content.ReadFromJsonAsync<IssueVoucherBatchResponse>(Json))!;
+        var singleUseCode = issuedBatch.Vouchers[0].VoucherCode;
+        var secondCode = issuedBatch.Vouchers[1].VoucherCode;
+
+        // Revoke secondCode and verify seat summary excludes revoked vouchers from IssuedVouchersCount
+        await using (var db = factory.Services.CreateAsyncScope().ServiceProvider.GetRequiredService<CloudDbContext>())
+        {
+            await db.SchoolVouchers
+                .Where(v => v.VoucherCode == secondCode)
+                .ExecuteUpdateAsync(s => s.SetProperty(v => v.RevokedAtUtc, DateTimeOffset.UtcNow));
+        }
+
+        var preSummary = (await schoolAdmin.GetFromJsonAsync<SchoolSeatSummaryDto>("/v1/school-admin/seats/summary", Json))!;
+        Assert.Equal(1, Assert.Single(preSummary.ByClass).IssuedVouchersCount);
+
+        // 1. Family 1 redeems 9-month single-use school voucher, then buys a 1-month B2C Monthly plan (49,000 VND)
+        using var mobile1 = CreateAuthenticatedClient(factory, await PairMobileTokenAsync(anon, 2151));
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await mobile1.PostAsJsonAsync("/v1/billing/redeem-voucher", new RedeemVoucherRequest(singleUseCode), Json)).StatusCode);
+
+        var checkout = (await (await mobile1.PostAsJsonAsync(
+                "/v1/billing/checkout",
+                new CreateCheckoutRequest(SubscriptionPlanCodes.B2CFamilyMonthly),
+                Json))
+            .Content.ReadFromJsonAsync<CheckoutSessionDto>(Json))!;
+
+        var paidAt = DateTimeOffset.UtcNow;
+        var webhookBody = JsonSerializer.SerializeToUtf8Bytes(
+            new PayOsWebhookPayload(checkout.OrderCode, "payos-215-no-stack", 49000, "PAID", paidAt),
+            Json);
+        var sig = Convert.ToHexStringLower(
+            System.Security.Cryptography.HMACSHA256.HashData(Encoding.UTF8.GetBytes(webhookSecret), webhookBody));
+        using var webhookReq = new HttpRequestMessage(HttpMethod.Post, "/v1/billing/webhooks/payos")
+        {
+            Content = new ByteArrayContent(webhookBody),
+        };
+        webhookReq.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        webhookReq.Headers.Add("X-PayOS-Signature", sig);
+        using var webhookResp = await anon.SendAsync(webhookReq);
+        Assert.Equal(HttpStatusCode.OK, webhookResp.StatusCode);
+
+        // School seat released back to 0, AND B2C Monthly period MUST be ~1 month from paidAt (NEVER 9+1 = 10 months!)
+        var postSummary = (await schoolAdmin.GetFromJsonAsync<SchoolSeatSummaryDto>("/v1/school-admin/seats/summary", Json))!;
+        Assert.Equal(0, postSummary.ActivatedSeatsCount);
+
+        var b2cStatus = (await mobile1.GetFromJsonAsync<FamilySubscriptionStatusDto>("/v1/billing/subscription", Json))!;
+        Assert.Equal(SubscriptionPlanCodes.B2CFamilyMonthly, b2cStatus.PlanCode);
+        Assert.Equal(SubscriptionSourceCode.VietQrPayOs, b2cStatus.Source);
+        Assert.InRange((b2cStatus.CurrentPeriodEndUtc!.Value - paidAt).TotalDays, 28, 32);
+
+        // 2. Cancelled (non-renewing) paid B2C subscription and ManualGrant with 11 months remaining reject 9-month school voucher
+        await using (var db = factory.Services.CreateAsyncScope().ServiceProvider.GetRequiredService<CloudDbContext>())
+        {
+            var sub = await db.FamilySubscriptions.SingleAsync(s => s.FamilyId == b2cStatus.FamilyId);
+            sub.PlanCode = SubscriptionPlanCodes.B2CFamilyYearly;
+            sub.Status = FamilySubscriptionStatus.Cancelled;
+            sub.Source = FamilySubscriptionSource.VietQrPayOs;
+            sub.CurrentPeriodEndUtc = DateTimeOffset.UtcNow.AddMonths(11);
+            await db.SaveChangesAsync();
+        }
+
+        var cancelledDowngrade = await mobile1.PostAsJsonAsync(
+            "/v1/billing/redeem-voucher",
+            new RedeemVoucherRequest(singleUseCode),
+            Json);
+        Assert.Equal(HttpStatusCode.Conflict, cancelledDowngrade.StatusCode);
+        Assert.Equal(
+            "active_subscription_longer",
+            (await cancelledDowngrade.Content.ReadFromJsonAsync<ApiErrorResponse>(Json))!.Error.Code);
+
+        await using (var db = factory.Services.CreateAsyncScope().ServiceProvider.GetRequiredService<CloudDbContext>())
+        {
+            var sub = await db.FamilySubscriptions.SingleAsync(s => s.FamilyId == b2cStatus.FamilyId);
+            sub.Status = FamilySubscriptionStatus.Active;
+            sub.Source = FamilySubscriptionSource.ManualGrant;
+            await db.SaveChangesAsync();
+        }
+
+        var manualGrantDowngrade = await mobile1.PostAsJsonAsync(
+            "/v1/billing/redeem-voucher",
+            new RedeemVoucherRequest(singleUseCode),
+            Json);
+        Assert.Equal(HttpStatusCode.Conflict, manualGrantDowngrade.StatusCode);
+        Assert.Equal(0, (await schoolAdmin.GetFromJsonAsync<SchoolSeatSummaryDto>("/v1/school-admin/seats/summary", Json))!.ActivatedSeatsCount);
+    }
+
+    [Fact]
+    public async Task Concurrent_webhook_upgrade_and_family_delete_never_double_decrement_school_seats_or_voucher_counts()
+    {
+        const string webhookSecret = "issue215-race-secret-key-2026-edufocus";
+        await TestDatabase.ResetAsync();
+        await using var factory = new CloudApiFactory(
+            TestDatabase.ConnectionString,
+            new Dictionary<string, string>
+            {
+                ["Billing:PlatformAdminApiKey"] = PlatformAdminKey,
+                ["Billing:PayOsWebhookSecret"] = webhookSecret,
+                ["Billing:TrialDays"] = "0",
+            });
+        using var anon = factory.CreateClient();
+
+        using var createOrgReq = new HttpRequestMessage(HttpMethod.Post, "/v1/school-admin/organizations")
+        {
+            Content = JsonContent.Create(
+                new CreateSchoolOrgRequest(
+                    "THPT-RACE-215",
+                    "Trường THPT Đua Tranh 215",
+                    "Hà Nội",
+                    null,
+                    TotalPurchasedSeats: 10,
+                    ContractExpiresAtUtc: DateTimeOffset.UtcNow.AddMonths(6)),
+                options: Json),
+        };
+        createOrgReq.Headers.Add(SchoolAdminAuthenticationDefaults.PlatformHeaderName, PlatformAdminKey);
+        var org = (await (await anon.SendAsync(createOrgReq)).Content.ReadFromJsonAsync<CreateSchoolOrgResponse>(Json))!;
+
+        using var schoolAdmin = factory.CreateClient();
+        schoolAdmin.DefaultRequestHeaders.Add(SchoolAdminAuthenticationDefaults.HeaderName, org.SchoolAdminApiKey);
+
+        var classCode = Assert.Single((await (await schoolAdmin.PostAsJsonAsync(
+                "/v1/school-admin/vouchers/batch",
+                new IssueVoucherBatchRequest("class_pool", 1, "10C1", MaxRedemptionsPerVoucher: 20),
+                Json))
+            .Content.ReadFromJsonAsync<IssueVoucherBatchResponse>(Json))!.Vouchers).VoucherCode;
+
+        // Baseline family keeps ActivatedSeatsCount >= 1 so any double-decrement on the racing family is observable (would drop 2 -> 0 instead of 2 -> 1)!
+        using var baselineMobile = CreateAuthenticatedClient(factory, await PairMobileTokenAsync(anon, 2150));
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await baselineMobile.PostAsJsonAsync("/v1/billing/redeem-voucher", new RedeemVoucherRequest(classCode), Json)).StatusCode);
+
+        for (var round = 0; round < 6; round++)
+        {
+            using var racingMobile = CreateAuthenticatedClient(factory, await PairMobileTokenAsync(anon, 2160 + round));
+            Assert.Equal(
+                HttpStatusCode.OK,
+                (await racingMobile.PostAsJsonAsync("/v1/billing/redeem-voucher", new RedeemVoucherRequest(classCode), Json)).StatusCode);
+
+            var checkout = (await (await racingMobile.PostAsJsonAsync(
+                    "/v1/billing/checkout",
+                    new CreateCheckoutRequest(SubscriptionPlanCodes.B2CFamilyMonthly),
+                    Json))
+                .Content.ReadFromJsonAsync<CheckoutSessionDto>(Json))!;
+
+            var webhookBody = JsonSerializer.SerializeToUtf8Bytes(
+                new PayOsWebhookPayload(checkout.OrderCode, $"payos-race-{round}", 49000, "PAID", DateTimeOffset.UtcNow),
+                Json);
+            var sig = Convert.ToHexStringLower(
+                System.Security.Cryptography.HMACSHA256.HashData(Encoding.UTF8.GetBytes(webhookSecret), webhookBody));
+
+            async Task<HttpResponseMessage> SendWebhookAsync()
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Post, "/v1/billing/webhooks/payos")
+                {
+                    Content = new ByteArrayContent(webhookBody),
+                };
+                req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+                req.Headers.Add("X-PayOS-Signature", sig);
+                return await anon.SendAsync(req);
+            }
+
+            async Task<HttpResponseMessage> SendDeleteFamilyAsync()
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Delete, "/v1/family")
+                {
+                    Content = JsonContent.Create(new { confirmation = "XÓA" }, options: Json),
+                };
+                return await racingMobile.SendAsync(req);
+            }
+
+            var results = await Task.WhenAll(SendWebhookAsync(), SendDeleteFamilyAsync());
+            foreach (var res in results)
+            {
+                Assert.NotEqual(HttpStatusCode.InternalServerError, res.StatusCode);
+                res.Dispose();
+            }
+
+            await using var db = factory.Services.CreateAsyncScope().ServiceProvider.GetRequiredService<CloudDbContext>();
+            var orgRow = await db.SchoolOrganizations.AsNoTracking().SingleAsync(o => o.Id == org.SchoolId);
+            var voucherRow = await db.SchoolVouchers.AsNoTracking().SingleAsync(v => v.SchoolOrganizationId == org.SchoolId);
+            var actualAllocations = await db.SchoolSeatAllocations.CountAsync(a => a.SchoolOrganizationId == org.SchoolId);
+
+            Assert.Equal(1, actualAllocations);
+            Assert.Equal(1, orgRow.ActivatedSeatsCount);
+            Assert.Equal(1, voucherRow.RedeemedCount);
+        }
+    }
+
     private sealed class TestIpStartupFilter : IStartupFilter
     {
         public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) =>

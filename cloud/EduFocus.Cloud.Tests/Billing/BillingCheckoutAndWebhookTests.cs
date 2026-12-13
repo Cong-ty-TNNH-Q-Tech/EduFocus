@@ -238,6 +238,101 @@ public sealed class BillingCheckoutAndWebhookTests
     }
 
     [Fact]
+    public async Task Rejects_expired_sandbox_checkout_and_rejects_activation_on_soft_deleted_family()
+    {
+        await TestDatabase.ResetAsync();
+        await using var factory = new CloudApiFactory(
+            TestDatabase.ConnectionString,
+            new Dictionary<string, string>
+            {
+                ["Billing:Provider"] = "Sandbox",
+                ["Billing:PayOsWebhookSecret"] = WebhookSecret,
+                ["Billing:GooglePlayVerificationSecret"] = GooglePlaySecret,
+                ["Billing:TrialDays"] = "0",
+            });
+        using var anonymous = factory.CreateClient();
+        var (_, mobileToken, familyId) = await PairFamilyAsync(anonymous);
+        using var mobile = CreateAuthenticatedClient(factory, mobileToken);
+
+        // 1. Expired sandbox checkout MUST be rejected with 410 Gone
+        var expiredCheckout = (await (await mobile.PostAsJsonAsync(
+                "/v1/billing/checkout",
+                new CreateCheckoutRequest(SubscriptionPlanCodes.B2CFamilyMonthly),
+                Json))
+            .Content.ReadFromJsonAsync<CheckoutSessionDto>(Json))!;
+
+        await using (var db = TestDatabase.CreateContext())
+        {
+            await db.PaymentTransactions
+                .Where(t => t.OrderCode == expiredCheckout.OrderCode)
+                .ExecuteUpdateAsync(s => s.SetProperty(t => t.ExpiresAtUtc, DateTimeOffset.UtcNow.AddMinutes(-1)));
+        }
+
+        var expiredCompleteResp = await mobile.PostAsJsonAsync(
+            "/v1/billing/sandbox/complete",
+            new SandboxCompleteCheckoutRequest(expiredCheckout.OrderCode),
+            Json);
+        Assert.Equal(HttpStatusCode.Gone, expiredCompleteResp.StatusCode);
+
+        // 2. Valid sandbox checkout records ManualGrant source
+        var validCheckout = (await (await mobile.PostAsJsonAsync(
+                "/v1/billing/checkout",
+                new CreateCheckoutRequest(SubscriptionPlanCodes.B2CFamilyMonthly),
+                Json))
+            .Content.ReadFromJsonAsync<CheckoutSessionDto>(Json))!;
+        var validCompleteResp = await mobile.PostAsJsonAsync(
+            "/v1/billing/sandbox/complete",
+            new SandboxCompleteCheckoutRequest(validCheckout.OrderCode),
+            Json);
+        Assert.Equal(HttpStatusCode.OK, validCompleteResp.StatusCode);
+        var validDto = (await validCompleteResp.Content.ReadFromJsonAsync<BillingActivationResultDto>(Json))!;
+        Assert.True(validDto.Activated);
+        Assert.Equal(SubscriptionSourceCode.ManualGrant, validDto.Subscription!.Source);
+
+        // 3. Soft-deleted family (DeletedAtUtc != null) MUST reject webhook and Google Play activations with 404 NotFound
+        var softDelCheckout = (await (await mobile.PostAsJsonAsync(
+                "/v1/billing/checkout",
+                new CreateCheckoutRequest(SubscriptionPlanCodes.B2CFamilyMonthly),
+                Json))
+            .Content.ReadFromJsonAsync<CheckoutSessionDto>(Json))!;
+
+        await using (var db = TestDatabase.CreateContext())
+        {
+            await db.Families
+                .Where(f => f.Id == familyId)
+                .ExecuteUpdateAsync(s => s.SetProperty(f => f.DeletedAtUtc, DateTimeOffset.UtcNow));
+        }
+
+        var webhookBody = JsonSerializer.SerializeToUtf8Bytes(
+            new PayOsWebhookPayload(softDelCheckout.OrderCode, "sandbox-soft-deleted-1", 49000, "PAID"),
+            Json);
+        using var softDelWebhookReq = new HttpRequestMessage(HttpMethod.Post, "/v1/billing/webhooks/sandbox")
+        {
+            Content = new ByteArrayContent(webhookBody),
+        };
+        softDelWebhookReq.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        softDelWebhookReq.Headers.Add("X-Webhook-Signature", ComputeHexHmac(WebhookSecret, webhookBody));
+        using var softDelWebhookResp = await anonymous.SendAsync(softDelWebhookReq);
+        Assert.Equal(HttpStatusCode.NotFound, softDelWebhookResp.StatusCode);
+
+        var obf = GooglePlayBillingVerifier.ComputeObfuscatedAccountId(familyId);
+        var canonical = Encoding.UTF8.GetBytes($"{SubscriptionPlanCodes.B2CFamilyMonthly}|GPA.SOFTDEL|tok-sd|{obf}");
+        var gplaySig = Convert.ToBase64String(HMACSHA256.HashData(Encoding.UTF8.GetBytes(GooglePlaySecret), canonical));
+        var softDelGplayResp = await mobile.PostAsJsonAsync(
+            "/v1/billing/google-play/verify",
+            new GooglePlayVerifyRequest(SubscriptionPlanCodes.B2CFamilyMonthly, "tok-sd", "GPA.SOFTDEL", obf, gplaySig),
+            Json);
+        Assert.True(softDelGplayResp.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.NotFound);
+
+        await using (var db = TestDatabase.CreateContext())
+        {
+            var softDelTx = await db.PaymentTransactions.SingleAsync(t => t.OrderCode == softDelCheckout.OrderCode);
+            Assert.Equal(EduFocus.Cloud.Data.Entities.PaymentTransactionStatus.Pending, softDelTx.Status);
+            Assert.False(await db.PaymentTransactions.AnyAsync(t => t.ProviderTransactionId == "GPA.SOFTDEL"));
+        }
+    }
+
+    [Fact]
     public async Task Webhook_with_pending_status_leaves_order_pending_and_rejects_sandbox_webhook_when_gateway_is_not_sandbox()
     {
         await TestDatabase.ResetAsync();
