@@ -268,6 +268,84 @@ public sealed class LiveSnapshotViewModelTests
         Assert.False(fastHarness.ViewModel.HasActiveSnapshot);
     }
 
+    [Fact]
+    public async Task Backgrounding_during_biometric_without_resuming_aborts_before_CreateCommand_and_FlagSecureScopeTracker_stays_balanced()
+    {
+        // 1. Parent triggers biometric prompt, then locks phone / switches apps while prompt finishes (no OnWindowForegrounded):
+        // MUST abort strictly BEFORE POST /v1/commands and BEFORE GET /v1/snapshots/{id}/blob!
+        var authGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var authEntered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var harness = new SnapshotMobileHarness(
+            customAuthHook: async ct =>
+            {
+                authEntered.TrySetResult(true);
+                return await authGate.Task.WaitAsync(ct);
+            });
+        harness.ConfigureServerEncryptedPayload(
+            SnapshotPartStatuses.Ok,
+            [0xFF, 0xD8, 0x55, 0xFF, 0xD9],
+            SnapshotPartStatuses.Ok,
+            null);
+
+        harness.ViewModel.OnViewerAttached();
+        var captureTask = harness.ViewModel.CaptureNowCommand.ExecuteAsync(null);
+        await authEntered.Task;
+        Assert.True(harness.Service.IsAwaitingSystemAuth);
+
+        // App moves to background and stays backgrounded when auth completes:
+        harness.ViewModel.OnWindowBackgrounded();
+        authGate.TrySetResult(true);
+        await captureTask;
+
+        Assert.Equal(0, harness.Api.CreateCommandCalls);
+        Assert.Equal(0, harness.Api.DownloadBlobCalls);
+        Assert.False(harness.ViewModel.HasActiveSnapshot);
+        Assert.False(harness.ViewModel.IsCapturing);
+
+        // 2. FlagSecureScopeTracker: transient null Window never sets holdsScope=true or unbalances ActiveScopeCount!
+        var tracker = new FlagSecureScopeTracker();
+        var windowAvailable = false;
+        var flagSecureActive = false;
+        var page1Holds = false;
+        var page2Holds = false;
+
+        Assert.False(tracker.TryAcquire(
+            ref page1Holds,
+            () => windowAvailable ? (true, false) : (false, false)));
+        Assert.False(page1Holds);
+        Assert.Equal(0, tracker.ActiveScopeCount);
+
+        // Window becomes available on Page 2 (or retry on foreground):
+        windowAvailable = true;
+        Assert.True(tracker.TryAcquire(
+            ref page2Holds,
+            () =>
+            {
+                flagSecureActive = true;
+                return (true, false);
+            }));
+        Assert.True(page2Holds);
+        Assert.True(flagSecureActive);
+        Assert.Equal(1, tracker.ActiveScopeCount);
+
+        // Releasing Page 1 (which failed to acquire) MUST NOT decrement Page 2's active FLAG_SECURE!
+        tracker.Release(ref page1Holds, () => flagSecureActive = false);
+        Assert.Equal(1, tracker.ActiveScopeCount);
+        Assert.True(flagSecureActive);
+
+        // Page 1 retries on foreground and acquires cleanly alongside Page 2:
+        Assert.True(tracker.TryAcquire(ref page1Holds, () => (true, false)));
+        Assert.Equal(2, tracker.ActiveScopeCount);
+
+        tracker.Release(ref page2Holds, () => flagSecureActive = false);
+        Assert.Equal(1, tracker.ActiveScopeCount);
+        Assert.True(flagSecureActive);
+
+        tracker.Release(ref page1Holds, () => flagSecureActive = false);
+        Assert.Equal(0, tracker.ActiveScopeCount);
+        Assert.False(flagSecureActive);
+    }
+
     private sealed class SnapshotMobileHarness
     {
         public SnapshotMobileHarness(

@@ -223,4 +223,76 @@ public sealed class SnapshotEnvelopeCryptoTests
         Assert.Null(decryptedScreenOnly.WebcamHeight);
         Assert.Equal(SnapshotPartStatuses.NotRequested, decryptedScreenOnly.WebcamStatus);
     }
+
+    [Fact]
+    public void DecryptManifestToBytes_decodes_large_jpegs_without_Base64_strings_and_rejects_tampering()
+    {
+        var (recipientPrivate, recipientPublic) = SnapshotEnvelopeCrypto.GenerateX25519KeyPair();
+        var familyId = Guid.NewGuid();
+        var desktopId = Guid.NewGuid();
+        var mobileId = Guid.NewGuid();
+        var commandId = Guid.NewGuid();
+        var now = new DateTimeOffset(2026, 12, 13, 8, 15, 0, TimeSpan.Zero);
+        var expiresUnix = now.AddSeconds(60).ToUnixTimeSeconds();
+
+        var largeScreenJpeg = RandomNumberGenerator.GetBytes(112 * 1024);
+        var largeWebcamJpeg = RandomNumberGenerator.GetBytes(56 * 1024);
+
+        var envelope = SnapshotEnvelopeCrypto.EncryptManifest(
+            commandId,
+            now,
+            SnapshotCaptureMode.Both,
+            SnapshotPartStatuses.Ok,
+            largeScreenJpeg,
+            1920,
+            1080,
+            SnapshotPartStatuses.Ok,
+            largeWebcamJpeg,
+            1280,
+            720,
+            recipientPublic,
+            familyId,
+            desktopId,
+            mobileId,
+            expiresUnix);
+
+        var decrypted = SnapshotEnvelopeCrypto.DecryptManifestToBytes(
+            envelope,
+            recipientPrivate,
+            commandId,
+            familyId,
+            desktopId,
+            mobileId,
+            expiresUnix);
+
+        Assert.Equal(commandId, decrypted.CommandId);
+        Assert.Equal(now, decrypted.CapturedAtUtc);
+        Assert.Equal(SnapshotCaptureMode.Both, decrypted.CaptureMode);
+        Assert.Equal(SnapshotPartStatuses.Ok, decrypted.ScreenStatus);
+        Assert.Equal(1920, decrypted.ScreenWidth);
+        Assert.Equal(1080, decrypted.ScreenHeight);
+        Assert.Equal(largeScreenJpeg, decrypted.ScreenJpegBytes);
+        Assert.Equal(SnapshotPartStatuses.Ok, decrypted.WebcamStatus);
+        Assert.Equal(1280, decrypted.WebcamWidth);
+        Assert.Equal(720, decrypted.WebcamHeight);
+        Assert.Equal(largeWebcamJpeg, decrypted.WebcamJpegBytes);
+
+        // Zeroing the returned buffers overwrites every byte cleanly in place:
+        CryptographicOperations.ZeroMemory(decrypted.ScreenJpegBytes);
+        CryptographicOperations.ZeroMemory(decrypted.WebcamJpegBytes);
+        Assert.All(decrypted.ScreenJpegBytes!, b => Assert.Equal(0, b));
+        Assert.All(decrypted.WebcamJpegBytes!, b => Assert.Equal(0, b));
+
+        var tampered = envelope.ToArray();
+        tampered[^2] ^= 0x5A;
+        Assert.ThrowsAny<CryptographicException>(() =>
+            SnapshotEnvelopeCrypto.DecryptManifestToBytes(
+                tampered,
+                recipientPrivate,
+                commandId,
+                familyId,
+                desktopId,
+                mobileId,
+                expiresUnix));
+    }
 }
