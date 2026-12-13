@@ -149,6 +149,14 @@ public interface ILiveSnapshotService
         string desktopDisplayName,
         SnapshotCaptureMode mode,
         CancellationToken cancellationToken = default);
+
+    Task<LiveSnapshotCaptureOutcome> RequestAndDecryptSnapshotAsync(
+        Guid targetDesktopDeviceId,
+        string desktopDisplayName,
+        SnapshotCaptureMode mode,
+        Func<bool>? isViewerForeground,
+        CancellationToken cancellationToken = default) =>
+        RequestAndDecryptSnapshotAsync(targetDesktopDeviceId, desktopDisplayName, mode, cancellationToken);
 }
 
 public sealed class LiveSnapshotService : ILiveSnapshotService
@@ -209,10 +217,23 @@ public sealed class LiveSnapshotService : ILiveSnapshotService
         return await _keyStore.GetShortFingerprintAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    public Task<LiveSnapshotCaptureOutcome> RequestAndDecryptSnapshotAsync(
+        Guid targetDesktopDeviceId,
+        string desktopDisplayName,
+        SnapshotCaptureMode mode,
+        CancellationToken cancellationToken = default) =>
+        RequestAndDecryptSnapshotAsync(
+            targetDesktopDeviceId,
+            desktopDisplayName,
+            mode,
+            isViewerForeground: null,
+            cancellationToken);
+
     public async Task<LiveSnapshotCaptureOutcome> RequestAndDecryptSnapshotAsync(
         Guid targetDesktopDeviceId,
         string desktopDisplayName,
         SnapshotCaptureMode mode,
+        Func<bool>? isViewerForeground,
         CancellationToken cancellationToken = default)
     {
         if (!_appState.IsLinked
@@ -262,6 +283,15 @@ public sealed class LiveSnapshotService : ILiveSnapshotService
                 "Đã hủy yêu cầu xem nhanh (chưa xác thực sinh trắc học hoặc mã khóa thiết bị).");
         }
 
+        // Re-check viewer foreground state immediately after system biometric/PIN sheet closes:
+        // if the parent locked the screen or switched apps during authentication, abort BEFORE
+        // sending POST /v1/commands (preventing silent background capture, student toast, and quota burn).
+        cancellationToken.ThrowIfCancellationRequested();
+        if (isViewerForeground is not null && !isViewerForeground())
+        {
+            throw new OperationCanceledException("Snapshot viewer left foreground during system authentication.");
+        }
+
         using var pushListener = _pushEvents is not null
             ? new CommandPushWaiter(_pushEvents)
             : null;
@@ -285,6 +315,14 @@ public sealed class LiveSnapshotService : ILiveSnapshotService
 
             if (command.Status == RemoteCommandStatus.Succeeded)
             {
+                // Re-check viewer foreground state strictly BEFORE GET /v1/snapshots/{id}/blob
+                // so a backgrounded app never burns the one-time E2EE ciphertext unseen.
+                cancellationToken.ThrowIfCancellationRequested();
+                if (isViewerForeground is not null && !isViewerForeground())
+                {
+                    throw new OperationCanceledException("Snapshot viewer left foreground before burn-on-read download.");
+                }
+
                 return await DownloadAndDecryptAsync(
                         command,
                         familyId,
@@ -484,7 +522,7 @@ public sealed class LiveSnapshotService : ILiveSnapshotService
             var expiresUnix = command.ExpiresAtUtc.ToUnixTimeSeconds();
             var manifest = await _keyStore
                 .WithPrivateKeyAsync(
-                    privateKey => SnapshotEnvelopeCrypto.DecryptManifest(
+                    privateKey => SnapshotEnvelopeCrypto.DecryptManifestToBytes(
                         envelope,
                         privateKey.Span,
                         command.Id,
@@ -495,27 +533,20 @@ public sealed class LiveSnapshotService : ILiveSnapshotService
                     cancellationToken)
                 .ConfigureAwait(false);
 
-            var screenBytes = !string.IsNullOrWhiteSpace(manifest.ScreenJpegBase64)
-                ? Convert.FromBase64String(manifest.ScreenJpegBase64)
-                : null;
-            var webcamBytes = !string.IsNullOrWhiteSpace(manifest.WebcamJpegBase64)
-                ? Convert.FromBase64String(manifest.WebcamJpegBase64)
-                : null;
-
             var session = new DecryptedLiveSnapshotSession(
                 manifest.CommandId,
                 manifest.CapturedAtUtc,
                 manifest.CaptureMode,
                 manifest.ScreenStatus,
-                screenBytes,
+                manifest.ScreenJpegBytes,
                 manifest.ScreenWidth,
                 manifest.ScreenHeight,
                 manifest.WebcamStatus,
-                webcamBytes,
+                manifest.WebcamJpegBytes,
                 manifest.WebcamWidth,
                 manifest.WebcamHeight);
 
-            var note = DescribePartialCaptureNote(manifest);
+            var note = DescribePartialCaptureNote(manifest.ScreenStatus, manifest.WebcamStatus);
             return new LiveSnapshotCaptureOutcome(
                 LiveSnapshotOutcomeStatus.Captured,
                 session,
@@ -535,19 +566,19 @@ public sealed class LiveSnapshotService : ILiveSnapshotService
         }
     }
 
-    private static string DescribePartialCaptureNote(SnapshotPayloadManifestDto manifest)
+    private static string DescribePartialCaptureNote(string screenStatus, string webcamStatus)
     {
-        if (manifest.WebcamStatus == SnapshotPartStatuses.CameraBusyOnlineClass)
+        if (webcamStatus == SnapshotPartStatuses.CameraBusyOnlineClass)
         {
             return "Đã nhận ảnh màn hình. Webcam hiện đang bận bởi ứng dụng học trực tuyến (Zoom/Google Meet/Teams) nên EduFocus không can thiệp.";
         }
 
-        if (manifest.WebcamStatus == SnapshotPartStatuses.DisabledByConsent)
+        if (webcamStatus == SnapshotPartStatuses.DisabledByConsent)
         {
             return "Đã nhận ảnh màn hình (quyền xem nhanh Webcam đang tắt trong Parent Mode trên máy tính).";
         }
 
-        if (manifest.ScreenStatus == SnapshotPartStatuses.DisabledByConsent)
+        if (screenStatus == SnapshotPartStatuses.DisabledByConsent)
         {
             return "Đã nhận ảnh webcam (quyền xem nhanh Màn hình đang tắt trong Parent Mode trên máy tính).";
         }

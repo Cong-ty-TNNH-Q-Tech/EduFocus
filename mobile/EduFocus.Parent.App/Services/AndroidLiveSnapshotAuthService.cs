@@ -72,7 +72,16 @@ public sealed class AndroidLiveSnapshotAuthService : ILiveSnapshotAuthService
             return false;
         }
 
-        return outcome == SystemAuthPromptOutcome.Authorized;
+        if (outcome == SystemAuthPromptOutcome.Authorized)
+        {
+            // Yield one UI message-pump turn on Android's MainThread Looper so any pending
+            // Window.Activated / Window.Resumed callback from dismissing ConfirmDeviceCredentialActivity
+            // runs before LiveSnapshotService checks isViewerForeground().
+            await MainThread.InvokeOnMainThreadAsync(() => { });
+            return !cancellationToken.IsCancellationRequested;
+        }
+
+        return false;
     }
 
     private static FragmentActivity? GetUsableActivity()

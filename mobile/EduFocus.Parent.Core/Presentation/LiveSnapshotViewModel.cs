@@ -79,6 +79,8 @@ public sealed partial class LiveSnapshotViewModel : ObservableObject, IDisposabl
 
     public bool ShowEmptyPlaceholder => !HasActiveSnapshot && !IsCapturing;
 
+    public bool IsViewerForeground => _isViewerAttached && !_isWindowBackgrounded;
+
     public bool CanCapture =>
         _appState.IsLinked
         && TargetDesktopDeviceId != Guid.Empty
@@ -253,6 +255,7 @@ public sealed partial class LiveSnapshotViewModel : ObservableObject, IDisposabl
                     TargetDesktopDeviceId,
                     DesktopDisplayName,
                     SelectedMode,
+                    () => IsViewerForeground,
                     captureCts.Token)
                 .ConfigureAwait(true);
 

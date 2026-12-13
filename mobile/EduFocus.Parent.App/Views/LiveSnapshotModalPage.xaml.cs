@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using Android.Views;
 using EduFocus.Parent.App.Services;
 using EduFocus.Parent.Core.Presentation;
+using EduFocus.Parent.Core.Snapshots;
 
 namespace EduFocus.Parent.App.Views;
 
@@ -9,9 +10,7 @@ namespace EduFocus.Parent.App.Views;
 [QueryProperty(nameof(DesktopNameParam), "name")]
 public partial class LiveSnapshotModalPage : ContentPage
 {
-    private static readonly object SecureGate = new();
-    private static int _secureScopeCount;
-    private static bool _windowHadPreExistingSecureFlag;
+    private static readonly FlagSecureScopeTracker SecureTracker = new();
 
     private readonly LiveSnapshotViewModel _viewModel;
     private Microsoft.Maui.Controls.Window? _attachedWindow;
@@ -132,7 +131,15 @@ public partial class LiveSnapshotModalPage : ContentPage
 
     private void OnWindowForegrounded(object? sender, EventArgs e)
     {
-        MainThread.BeginInvokeOnMainThread(() => _viewModel.OnWindowForegrounded());
+        MainThread.BeginInvokeOnMainThread(() =>
+        {
+            if (_isAppearingActive)
+            {
+                AcquireFlagSecure();
+            }
+
+            _viewModel.OnWindowForegrounded();
+        });
     }
 
     private void OnWindowBackgrounded(object? sender, EventArgs e)
@@ -280,57 +287,29 @@ public partial class LiveSnapshotModalPage : ContentPage
 
     private void AcquireFlagSecure()
     {
-        if (_holdsSecureScope)
-            return;
-
-        _holdsSecureScope = true;
-        try
-        {
-            var androidWindow = Platform.CurrentActivity?.Window;
-            if (androidWindow is null)
-                return;
-
-            lock (SecureGate)
+        SecureTracker.TryAcquire(
+            ref _holdsSecureScope,
+            tryApplySecureFlag: () =>
             {
-                if (_secureScopeCount == 0)
-                {
-                    var currentFlags = androidWindow.Attributes?.Flags ?? 0;
-                    _windowHadPreExistingSecureFlag = (currentFlags & WindowManagerFlags.Secure) != 0;
-                    androidWindow.AddFlags(WindowManagerFlags.Secure);
-                }
+                var androidWindow = Platform.CurrentActivity?.Window;
+                if (androidWindow is null)
+                    return (Applied: false, HadPreExistingFlag: false);
 
-                _secureScopeCount++;
-            }
-        }
-        catch
-        {
-        }
+                var currentFlags = androidWindow.Attributes?.Flags ?? 0;
+                var hadPreExisting = (currentFlags & WindowManagerFlags.Secure) != 0;
+                androidWindow.AddFlags(WindowManagerFlags.Secure);
+                return (Applied: true, HadPreExistingFlag: hadPreExisting);
+            });
     }
 
     private void ReleaseFlagSecure()
     {
-        if (!_holdsSecureScope)
-            return;
-
-        _holdsSecureScope = false;
-        try
-        {
-            var androidWindow = Platform.CurrentActivity?.Window;
-            lock (SecureGate)
+        SecureTracker.Release(
+            ref _holdsSecureScope,
+            clearSecureFlag: () =>
             {
-                if (_secureScopeCount > 0)
-                    _secureScopeCount--;
-
-                if (_secureScopeCount == 0)
-                {
-                    if (!_windowHadPreExistingSecureFlag)
-                        androidWindow?.ClearFlags(WindowManagerFlags.Secure);
-                    _windowHadPreExistingSecureFlag = false;
-                }
-            }
-        }
-        catch
-        {
-        }
+                var androidWindow = Platform.CurrentActivity?.Window;
+                androidWindow?.ClearFlags(WindowManagerFlags.Secure);
+            });
     }
 }
