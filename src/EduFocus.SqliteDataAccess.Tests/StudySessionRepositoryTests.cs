@@ -615,6 +615,54 @@ public sealed class StudySessionRepositoryTests
         ended.Should().ContainSingle().Which.Id.Should().Be(recent.Id);
     }
 
+    [Fact]
+    public async Task Targeted_CompleteSession_and_AppSettings_protection_transitions_never_overwrite_concurrent_counters_or_parent_settings()
+    {
+        await using var db = new TempDatabase();
+        await db.CreateInitializer().InitializeAsync();
+
+        var sessionRepo = new SqliteStudySessionRepository(db.ContextFactory);
+        var settingsRepo = new SqliteAppSettingsRepository(db.ContextFactory);
+
+        var initialSettings = AppSettings.CreateDefault(Now);
+        await settingsRepo.AddAsync(initialSettings);
+
+        var session = StudySession.Start(Now, new DateOnly(2026, 10, 29), SessionTrigger.Manual, monitoringEnabled: true);
+        await sessionRepo.AddAsync(session);
+
+        // Simulate Process A (Service) reading a snapshot BEFORE Process B (WPF) increments counters & saves privacy settings:
+        var staleActiveSnapshot = (await sessionRepo.GetActiveAsync())!;
+        staleActiveSnapshot.StudySeconds.Should().Be(0);
+
+        // Process B increments counters in SQLite and updates Parent Mode thresholds/yawn toggle:
+        (await sessionRepo.AddActivitySecondsAsync(session.Id, ActivityCategory.Study, 45, 0, 15, 45, Now.AddSeconds(10))).Should().BeTrue();
+        (await sessionRepo.AddAttentionSecondsAsync(session.Id, AttentionState.Focused, 40, 0.92, Now.AddSeconds(11))).Should().BeTrue();
+        (await sessionRepo.IncrementYawnCountAsync(session.Id, Now.AddSeconds(12), 2)).Should().BeTrue();
+
+        var parentEdited = (await settingsRepo.GetAsync())!;
+        parentEdited.UpdateThresholds(12, 25, 10, Now.AddSeconds(13));
+        parentEdited.UpdateGazeAndYawnOptions(true, false, true, Now.AddSeconds(13));
+        await settingsRepo.UpdateAsync(parentEdited);
+
+        // Process A disables protection & completes the session using targeted ExecuteUpdateAsync methods:
+        (await settingsRepo.SetProtectionDisabledAsync(Now.AddHours(1), Now.AddSeconds(15))).Should().BeTrue();
+        (await sessionRepo.CompleteSessionAsync(staleActiveSnapshot.Id, Now.AddSeconds(15))).Should().BeTrue();
+
+        // Zero counter seconds, yawns, or Parent Mode threshold edits are lost!
+        var finalSession = await ReadSessionAsync(db, session.Id.Value);
+        finalSession.Status.Should().Be(StudySessionStatus.Completed);
+        finalSession.StudySeconds.Should().Be(45);
+        finalSession.FocusedSeconds.Should().Be(40);
+        finalSession.YawnCount.Should().Be(2);
+        finalSession.MonitoringEligibleSeconds.Should().Be(45);
+
+        var finalSettings = (await settingsRepo.GetAsync())!;
+        finalSettings.ProtectionEnabled.Should().BeFalse();
+        finalSettings.ScheduleOverrideUntilUtc.Should().Be(Now.AddHours(1));
+        finalSettings.DistractionThresholdSeconds.Should().Be(12);
+        finalSettings.EnableYawnDetection.Should().BeFalse();
+    }
+
     private static StudySession BuildSession(
         DateTime startedAtUtc,
         DateOnly localDate,

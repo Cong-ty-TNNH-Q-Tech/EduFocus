@@ -197,6 +197,55 @@ public sealed class LicenseEntitlementServiceTests
         harness.Audits.Entries.Should().Contain(x => x.EventType == AuditEventType.LicenseTamperDetected);
     }
 
+    [Fact]
+    public async Task HasCachedEntitlement_reloads_SQLCipher_lease_written_by_another_process_after_TTL_without_restart()
+    {
+        var harness = new Harness(BaseNow);
+
+        // 1. UI starts unlinked -> caches UnlinkedFree (Payload == null)
+        (await harness.Service.GetCurrentStatusAsync()).State.Should().Be(LocalLicenseState.UnlinkedFree);
+        harness.Service.HasCachedEntitlement(DesktopEntitlementCodes.AdvancedAttentionAi).Should().BeFalse();
+
+        // 2. Service process pairs and writes a verified Pro lease directly into SQLCipher
+        await harness.SeedLinkedCloudAsync();
+        var signed = harness.SignLease(
+            FakeCloudSyncPort.FamilyId,
+            FakeCloudSyncPort.DesktopDeviceId,
+            "b2c_family_yearly",
+            null,
+            [DesktopEntitlementCodes.AdvancedAttentionAi, DesktopEntitlementCodes.LiveSnapshot],
+            BaseNow,
+            BaseNow.AddDays(365),
+            BaseNow.AddDays(7),
+            BaseNow.AddDays(10));
+        var payload = signed.Payload!;
+        await harness.Leases.UpsertAsync(LicenseLease.Create(
+            payload.FamilyId,
+            payload.DesktopDeviceId,
+            payload.PlanCode,
+            payload.SchoolOrganizationName,
+            payload.Entitlements,
+            signed.SignedToken,
+            BaseNow.UtcDateTime,
+            BaseNow.AddDays(365).UtcDateTime,
+            BaseNow.AddDays(7).UtcDateTime,
+            BaseNow.AddDays(10).UtcDateTime,
+            harness.Monotonic.Ticks.Ticks,
+            BaseNow.UtcDateTime,
+            BaseNow.UtcDateTime));
+
+        // 3. Advance monotonic clock past CachedEvaluationTtl (16s): first call triggers background warm,
+        //    next frame tick immediately sees Pro entitlement without restarting EduFocus.WPF!
+        harness.AdvanceTime(TimeSpan.FromSeconds(16));
+        _ = harness.Service.HasCachedEntitlement(DesktopEntitlementCodes.AdvancedAttentionAi);
+        for (var i = 0; i < 20 && !harness.Service.HasCachedEntitlement(DesktopEntitlementCodes.AdvancedAttentionAi); i++)
+        {
+            await Task.Delay(10);
+        }
+
+        harness.Service.HasCachedEntitlement(DesktopEntitlementCodes.AdvancedAttentionAi).Should().BeTrue();
+    }
+
     private sealed class Harness
     {
         private readonly byte[] _hmacSecret = RandomNumberGenerator.GetBytes(32);

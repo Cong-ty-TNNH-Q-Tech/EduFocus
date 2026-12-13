@@ -264,6 +264,46 @@ public sealed class CloudCommandWorkerTests
         harness.Worker.Dispose();
     }
 
+    [Fact]
+    public async Task NotifyLinkChanged_immediately_cancels_in_flight_25s_long_poll_even_without_pollFilterResolver()
+    {
+        var harness = new Harness(linked: true);
+        var pollEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var pollCancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        harness.Sync.CustomPollAsync = async ct =>
+        {
+            pollEntered.TrySetResult();
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(30), ct);
+                return null;
+            }
+            catch (OperationCanceledException)
+            {
+                pollCancelled.TrySetResult();
+                throw;
+            }
+        };
+
+        harness.Worker.Start();
+        try
+        {
+            await pollEntered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            // Unlink link and notify worker (no pollFilterResolver configured, matching EduFocus.WPF):
+            harness.Links.Stored!.Unlink(Start.UtcDateTime);
+            harness.Worker.NotifyLinkChanged();
+
+            await pollCancelled.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        }
+        finally
+        {
+            await harness.Worker.StopAsync(TimeSpan.FromSeconds(2));
+            harness.Worker.Dispose();
+        }
+    }
+
     private sealed class Harness
     {
         public Harness(bool linked = true)
