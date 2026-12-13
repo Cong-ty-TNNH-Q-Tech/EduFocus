@@ -48,6 +48,17 @@ public sealed class AttentionStateWindow
         Prune(now);
         _entries.Add(new Entry(now, classification));
 
+        // Temporal drowsiness signals (EyesClosedSustained, PerclosHigh, FrequentYawning)
+        // have already satisfied their own multi-second / multi-minute sliding window guard;
+        // record them in window history without adding a second 6-second majority delay (#231).
+        if (classification.State == RawAttentionState.Drowsy
+            && classification.Reason is AttentionReasons.EyesClosedSustained
+                or AttentionReasons.PerclosHigh
+                or AttentionReasons.FrequentYawning)
+        {
+            return classification;
+        }
+
         if (_entries.Count < _minimumSamples)
             return null;
 
