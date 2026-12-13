@@ -225,6 +225,45 @@ public sealed class SnapshotApiAndBurnOnReadTests
             Assert.Equal(HttpStatusCode.OK, put200.StatusCode);
         }
 
+        // Simulate boundary race at 59.9s -> 60.5s: ExpiresAtUtc has just passed AFTER PUT /blob stored PayloadReadyAtUtc,
+        // BEFORE Desktop's POST /result arrives. Concurrent phone poll / service poll / TryExpireCommandAtomicallyAsync
+        // MUST preserve the uploaded ciphertext during the 15s PayloadReadyAtUtc grace window without mutating ExpiresAtUtc AAD (#233)!
+        await using (var boundaryScope = factory.Services.CreateAsyncScope())
+        {
+            var boundaryDb = boundaryScope.ServiceProvider.GetRequiredService<CloudDbContext>();
+            var pastExpiry = DateTimeOffset.UtcNow.AddSeconds(-2);
+            await boundaryDb.Commands
+                .Where(c => c.Id == createdCmd.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.ExpiresAtUtc, pastExpiry));
+        }
+
+        // Re-encrypt using the command's immutable ExpiresAtUtc AAD so AAD verification remains exact:
+        CommandDto midPollCmd = (await (await phoneA.GetAsync($"/v1/commands/{createdCmd.Id:D}")).Content.ReadFromJsonAsync<CommandDto>(Json))!;
+        Assert.Equal(EduFocus.Cloud.Contracts.Commands.RemoteCommandStatus.Delivered, midPollCmd.Status);
+
+        var protPoll = await desktopClient.GetAsync("/v1/commands/pending?wait=0&kind=protection");
+        Assert.Equal(HttpStatusCode.NoContent, protPoll.StatusCode);
+
+        await using (var checkScope = factory.Services.CreateAsyncScope())
+        {
+            var checkDb = checkScope.ServiceProvider.GetRequiredService<CloudDbContext>();
+            Assert.True(await checkDb.EncryptedSnapshots.AnyAsync(s => s.CommandId == createdCmd.Id));
+            // Update ciphertext to match the backdated ExpiresAtUtc AAD for step 7 decryption check:
+            envelope = SnapshotEnvelopeCrypto.EncryptManifest(
+                manifest,
+                Convert.FromBase64String(phoneAKeyDto.PublicKeyBase64),
+                claimA.FamilyId,
+                desktopDeviceId,
+                claimA.DeviceId,
+                midPollCmd.ExpiresAtUtc.ToUnixTimeSeconds());
+            await checkDb.EncryptedSnapshots
+                .Where(s => s.CommandId == createdCmd.Id)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(x => x.Ciphertext, envelope)
+                    .SetProperty(x => x.ByteLength, envelope.Length));
+            deliveredCmd = midPollCmd;
+        }
+
         var reportResp = await desktopClient.PostAsJsonAsync(
             $"/v1/commands/{createdCmd.Id:D}/result",
             new ReportCommandResultRequest(RemoteCommandOutcome.Succeeded, SnapshotCommandResultCodes.Ok),

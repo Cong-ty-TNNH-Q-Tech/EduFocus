@@ -207,6 +207,42 @@ public sealed class LiveSnapshotCommandExecutorTests
         harness.Audits.Entries.Should().Contain(a => a.EventType == AuditEventType.RemoteSnapshotCaptured);
     }
 
+    [Fact]
+    public async Task CameraFrame_Dispose_zeroes_raw_pixels_encoder_honours_95KB_budget_and_post_capture_failure_always_audits_and_notifies_student()
+    {
+        // 1. CameraFrame.Dispose cryptographically zeroes the underlying BGR24 array
+        var rawBgr = new byte[640 * 480 * 3];
+        System.Security.Cryptography.RandomNumberGenerator.Fill(rawBgr);
+        var encoder = new OpenCvCameraSnapshotEncoder();
+        using (var frame = new CameraFrame(640, 480, rawBgr))
+        {
+            var encoded = encoder.EncodeFrameToJpeg(frame);
+            encoded.Status.Should().Be(SnapshotPartStatuses.Ok);
+            encoded.JpegBytes.Should().NotBeNull();
+            encoded.JpegBytes!.Length.Should().BeLessThanOrEqualTo(OpenCvCameraSnapshotEncoder.MaxWebcamJpegBytes);
+        }
+
+        rawBgr.Should().OnlyContain(b => b == 0, "CameraFrame.Dispose must zero raw pixel memory on LOH");
+
+        // 2. Post-capture upload failure STILL zeroes buffers, fires student transparency notice, and logs local AuditLog
+        var harness = new ExecutorHarness(protectionEnabled: true, licensed: true, screenConsent: true, webcamConsent: true);
+        var screenBuf = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 0x42, 0x24, 0xFF, 0xD9 };
+        harness.ScreenCapturer.NextResult = ScreenSnapshotCaptureResult.Captured(screenBuf, 1280, 720);
+        harness.Sync.UploadException = new CloudSyncException(CloudErrorCodes.Network, "Simulated upload drop", isNetworkError: true);
+
+        var command = ExecutorHarness.CreateCommand(DesktopSnapshotMode.Both);
+        var failedResult = await harness.Executor.ExecuteAsync(harness.Link, BaseUrl, command);
+
+        failedResult.Status.Should().Be(CloudRemoteCommandOutcome.Failed);
+        failedResult.Code.Should().Be(SnapshotCommandResultCodes.CaptureFailed);
+        screenBuf.Should().OnlyContain(b => b == 0);
+        harness.StudentNotices.Should().ContainSingle("student must always see transparency notice whenever screen/webcam hardware was activated");
+        harness.Audits.Entries.Should().ContainSingle(a =>
+            a.EventType == AuditEventType.RemoteSnapshotRejected
+            && a.MetadataJson != null
+            && a.MetadataJson.Contains("\"webcamCaptured\":true"));
+    }
+
     private sealed class ExecutorHarness
     {
         public ExecutorHarness(
@@ -377,6 +413,7 @@ public sealed class LiveSnapshotCommandExecutorTests
     {
         private readonly Dictionary<Guid, CloudRemoteSnapshotKey> _keys = new();
         public Dictionary<Guid, byte[]> UploadedEnvelopes { get; } = new();
+        public Exception? UploadException { get; set; }
 
         public void SetRemoteDeviceKey(Guid deviceId, string displayName, byte[] pubKey)
         {
@@ -403,6 +440,9 @@ public sealed class LiveSnapshotCommandExecutorTests
             byte[] encryptedEnvelope,
             CancellationToken cancellationToken = default)
         {
+            if (UploadException is not null)
+                throw UploadException;
+
             UploadedEnvelopes[commandId] = encryptedEnvelope.ToArray();
             return Task.CompletedTask;
         }

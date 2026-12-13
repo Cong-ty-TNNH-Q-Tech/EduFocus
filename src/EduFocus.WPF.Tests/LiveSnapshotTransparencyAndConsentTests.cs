@@ -218,6 +218,29 @@ public sealed class LiveSnapshotTransparencyAndConsentTests
         var extracted = WindowsScreenSnapshotCapturer.ExtractAndZeroStreamBytes(stream);
         extracted.Should().Equal(secretJpegBytes);
         stream.GetBuffer().Should().OnlyContain(b => b == 0);
+
+        // High-entropy 1920x1080 bitmap adaptively steps down quality/scale so output stays <= 240 KB budget (#233):
+        using var noisyBitmap = new Bitmap(1920, 1080, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+        var rect = new Rectangle(0, 0, noisyBitmap.Width, noisyBitmap.Height);
+        var bmpData = noisyBitmap.LockBits(rect, System.Drawing.Imaging.ImageLockMode.WriteOnly, noisyBitmap.PixelFormat);
+        try
+        {
+            var noisyBytes = new byte[Math.Abs(bmpData.Stride) * noisyBitmap.Height];
+            var rng = new Random(20261213);
+            rng.NextBytes(noisyBytes);
+            System.Runtime.InteropServices.Marshal.Copy(noisyBytes, 0, bmpData.Scan0, noisyBytes.Length);
+        }
+        finally
+        {
+            noisyBitmap.UnlockBits(bmpData);
+        }
+
+        var adaptive = WindowsScreenSnapshotCapturer.EncodeAdaptiveJpeg(noisyBitmap);
+        adaptive.Status.Should().Be("ok");
+        adaptive.JpegBytes.Should().NotBeNull();
+        adaptive.JpegBytes!.Length.Should().BeLessThanOrEqualTo(WindowsScreenSnapshotCapturer.MaxScreenJpegBytes);
+        adaptive.JpegBytes[0].Should().Be(0xFF);
+        adaptive.JpegBytes[1].Should().Be(0xD8);
     }
 
     private sealed class StubProtectionUseCase : IProtectionUseCase
