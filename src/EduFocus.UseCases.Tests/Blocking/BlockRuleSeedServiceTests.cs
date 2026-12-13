@@ -124,6 +124,61 @@ public sealed class BlockRuleSeedServiceTests
         harness.Audits.Entries[^1].MetadataJson.Should().Contain("\"seedVersion\":2");
     }
 
+    [Fact]
+    public async Task Seed_upgrades_legacy_Exact_built_in_rules_to_Suffix_in_place_preserving_disabled_state_and_custom_rules()
+    {
+        var v2 = new BuiltInRuleCatalog(
+            2,
+            [
+                new BuiltInRuleDefinition(RuleType.Domain, "chatgpt.com", BlockRuleCategory.Chatbot, BlockRuleEffect.Block, RuleMatchType.Exact),
+                new BuiltInRuleDefinition(RuleType.Domain, "perplexity.ai", BlockRuleCategory.Chatbot, BlockRuleEffect.Block, RuleMatchType.Exact),
+            ]);
+
+        var harness = new BlockingHarness(v2);
+        await harness.Seed.EnsureSeededAsync();
+
+        // Parent disables chatgpt.com and also manually creates a custom Suffix rule for perplexity.ai:
+        var chatgpt = harness.Rules.Rules.Single(r => r.NormalizedValue == "chatgpt.com");
+        var originalChatgptId = chatgpt.Id;
+        chatgpt.SetEnabled(false, harness.Clock.GetUtcNow().UtcDateTime);
+
+        var parentCustomSuffix = BlockRule.Create(
+            RuleType.Domain,
+            RuleMatchType.Suffix,
+            "perplexity.ai",
+            BlockRuleCategory.Custom,
+            BlockRuleEffect.Block,
+            harness.Clock.GetUtcNow().UtcDateTime,
+            isEnabled: false,
+            isBuiltIn: false);
+        harness.Rules.Rules.Add(parentCustomSuffix);
+
+        var v3 = new BuiltInRuleCatalog(
+            3,
+            [
+                new BuiltInRuleDefinition(RuleType.Domain, "chatgpt.com", BlockRuleCategory.Chatbot, BlockRuleEffect.Block, RuleMatchType.Suffix),
+                new BuiltInRuleDefinition(RuleType.Domain, "perplexity.ai", BlockRuleCategory.Chatbot, BlockRuleEffect.Block, RuleMatchType.Suffix),
+                new BuiltInRuleDefinition(RuleType.Domain, "chat.deepseek.com", BlockRuleCategory.Chatbot, BlockRuleEffect.Block, RuleMatchType.Suffix),
+            ]);
+
+        var upgradeResult = await harness.CreateSeedService(v3).EnsureSeededAsync();
+
+        upgradeResult.SeedVersion.Should().Be(3);
+        upgradeResult.Added.Should().Be(1);
+        upgradeResult.Updated.Should().Be(2);
+        harness.Rules.Rules.Should().HaveCount(3);
+
+        var upgradedChatgpt = harness.Rules.Rules.Single(r => r.NormalizedValue == "chatgpt.com");
+        upgradedChatgpt.Id.Should().Be(originalChatgptId);
+        upgradedChatgpt.MatchType.Should().Be(RuleMatchType.Suffix);
+        upgradedChatgpt.IsEnabled.Should().BeFalse();
+
+        var survivingPerplexity = harness.Rules.Rules.Single(r => r.NormalizedValue == "perplexity.ai");
+        survivingPerplexity.Id.Should().Be(parentCustomSuffix.Id);
+        survivingPerplexity.IsBuiltIn.Should().BeFalse();
+        survivingPerplexity.IsEnabled.Should().BeFalse();
+    }
+
     private static BuiltInRuleDefinition Definition(string value, BlockRuleCategory category) =>
         new(RuleType.Domain, value, category, BlockRuleEffect.Block);
 }

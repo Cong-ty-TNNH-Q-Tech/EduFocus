@@ -151,4 +151,34 @@ public sealed class BlockRuleRepositoryTests
 
         await act.Should().NotThrowAsync();
     }
+
+    [Fact]
+    public async Task Built_in_rule_upgrade_from_Exact_to_Suffix_persists_in_place_on_SQLite()
+    {
+        await using var db = new TempDatabase();
+        await db.CreateInitializer().InitializeAsync();
+
+        var repository = new SqliteBlockRuleRepository(db.ContextFactory);
+        var builtIn = BlockRule.Create(
+            RuleType.Domain,
+            RuleMatchType.Exact,
+            "perplexity.ai",
+            BlockRuleCategory.Chatbot,
+            BlockRuleEffect.Block,
+            Now,
+            isEnabled: false,
+            isBuiltIn: true);
+        await repository.AddAsync(builtIn);
+
+        var loaded = (await repository.GetAsync(builtIn.Id))!;
+        loaded.UpgradeBuiltInDefinition(RuleMatchType.Suffix, BlockRuleCategory.Chatbot, Now.AddMinutes(1));
+        await repository.UpdateAsync(loaded);
+
+        var all = await repository.ListAsync();
+        var persisted = all.Should().ContainSingle().Subject;
+        persisted.Id.Should().Be(builtIn.Id);
+        persisted.MatchType.Should().Be(RuleMatchType.Suffix);
+        persisted.IsEnabled.Should().BeFalse();
+        persisted.EnforcementStatus.Should().Be(EnforcementStatus.Enforced);
+    }
 }

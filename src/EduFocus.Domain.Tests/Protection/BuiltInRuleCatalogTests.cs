@@ -16,13 +16,15 @@ public class BuiltInRuleCatalogTests
         var catalog = BuiltInRuleCatalog.Default;
 
         catalog.Version.Should().Be(BuiltInRuleCatalog.CurrentVersion);
-        catalog.Rules.Should().HaveCount(21);
+        catalog.Rules.Should().HaveCount(22);
 
         foreach (var definition in catalog.Rules)
         {
+            definition.MatchType.Should().Be(RuleMatchType.Suffix);
             var rule = CreateRule(definition);
 
             rule.NormalizedValue.Should().Be(definition.Value);
+            rule.MatchType.Should().Be(RuleMatchType.Suffix);
             rule.EnforcementStatus.Should().Be(EnforcementStatus.Enforced);
             rule.IsEffective(Now).Should().Be(definition.IsEnabledByDefault);
         }
@@ -47,6 +49,7 @@ public class BuiltInRuleCatalogTests
             "poe.com",
             "character.ai",
             "deepseek.com",
+            "chat.deepseek.com",
             "grok.com",
             "meta.ai",
             "you.com",
@@ -81,7 +84,31 @@ public class BuiltInRuleCatalogTests
         set.EvaluateDomain(DomainName.Parse("teams.microsoft.com"), Now).Should().Be(RuleDecision.Allow);
         set.EvaluateDomain(DomainName.Parse("zoom.us"), Now).Should().Be(RuleDecision.Allow);
         set.EvaluateDomain(DomainName.Parse("chatgpt.com"), Now).Should().Be(RuleDecision.Block);
+        set.EvaluateDomain(DomainName.Parse("www.chatgpt.com"), Now).Should().Be(RuleDecision.Block);
         set.EvaluateDomain(DomainName.Parse("chat.openai.com"), Now).Should().Be(RuleDecision.Block);
+        set.EvaluateDomain(DomainName.Parse("www.perplexity.ai"), Now).Should().Be(RuleDecision.Block);
+        set.EvaluateDomain(DomainName.Parse("www.meta.ai"), Now).Should().Be(RuleDecision.Block);
+        set.EvaluateDomain(DomainName.Parse("chat.deepseek.com"), Now).Should().Be(RuleDecision.Block);
+        set.EvaluateDomain(DomainName.Parse("www.claude.ai"), Now).Should().Be(RuleDecision.Block);
+        set.EvaluateDomain(DomainName.Parse("www.poe.com"), Now).Should().Be(RuleDecision.Block);
+        set.EvaluateDomain(DomainName.Parse("www.character.ai"), Now).Should().Be(RuleDecision.Block);
+        set.EvaluateDomain(DomainName.Parse("www.huggingface.co"), Now).Should().Be(RuleDecision.Block);
+
+        var hosts = BlockRuleLimits.ResolveEffectiveDomainHosts(
+            BuiltInRuleCatalog.Default.Rules.Select(CreateRule),
+            Now);
+        hosts.BoundedHosts.Should().Contain(
+        [
+            "chatgpt.com",
+            "www.chatgpt.com",
+            "perplexity.ai",
+            "www.perplexity.ai",
+            "meta.ai",
+            "www.meta.ai",
+            "deepseek.com",
+            "www.deepseek.com",
+            "chat.deepseek.com",
+        ]);
     }
 
     [Fact]
