@@ -734,6 +734,70 @@ public sealed class PushFlowTests
         }
     }
 
+    [Fact]
+    public async Task WebPush_registration_unlocks_pending_no_transport_notifications_immediately_without_24h_backoff()
+    {
+        var connectionString = TestConnectionString();
+        if (connectionString is null)
+        {
+            return;
+        }
+
+        await ResetDatabaseAsync(connectionString);
+        var fake = new FakePushSender();
+        await using var factory = CreateFactory(
+            connectionString,
+            fake,
+            new Dictionary<string, string>
+            {
+                ["Push:WebSocketEnabled"] = "true",
+                ["Push:Enabled"] = "true",
+                ["Push:VapidPublicKey"] = P256dh,
+                ["Push:VapidPrivateKey"] = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+                ["Push:VapidSubject"] = "mailto:admin@example.com",
+                ["Push:AllowedEndpointHosts:0"] = "push.example.com",
+            });
+        using var anonymous = factory.CreateClient();
+        var paired = await PairAsync(anonymous);
+        using var desktop = CreateClient(factory, paired.DesktopToken);
+        using var mobile = CreateClient(factory, paired.MobileToken);
+        await PutPreferencesAsync(mobile, Preferences(quietStart: 0, quietEnd: 0));
+
+        // 1. Ingest alert BEFORE any WSS or WebPush transport exists -> parked in 24h "no_transport" backoff.
+        await IngestAsync(desktop, SecurityAlert("security-no-transport-wake", DateTimeOffset.UtcNow));
+        await DispatchAsync(factory);
+
+        await using (var db = CreateContext(connectionString))
+        {
+            var parked = await db.Notifications.AsNoTracking().SingleAsync();
+            Assert.Equal(NotificationStatus.Pending, parked.Status);
+            Assert.Equal("no_transport", parked.FailureCode);
+            Assert.NotNull(parked.LastAttemptAtUtc);
+        }
+
+        await DispatchAsync(factory);
+        Assert.Equal(0, fake.Calls);
+
+        // 2. Registering a valid WebPush/UnifiedPush endpoint MUST clear LastAttemptAtUtc and wake PushDispatchSignal!
+        await RegisterAsync(mobile, Endpoint1);
+
+        await using (var db = CreateContext(connectionString))
+        {
+            var unlocked = await db.Notifications.AsNoTracking().SingleAsync();
+            Assert.Equal(NotificationStatus.Pending, unlocked.Status);
+            Assert.Null(unlocked.LastAttemptAtUtc);
+        }
+
+        await DispatchAsync(factory);
+        Assert.Equal(1, fake.Calls);
+
+        await using (var db = CreateContext(connectionString))
+        {
+            var delivered = await db.Notifications.AsNoTracking().SingleAsync();
+            Assert.Equal(NotificationStatus.Sent, delivered.Status);
+        }
+    }
+
     private static string? TestConnectionString() =>
         Environment.GetEnvironmentVariable(TestDbVariable) is { Length: > 0 } value
             ? value

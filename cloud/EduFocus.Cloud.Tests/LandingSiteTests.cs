@@ -404,6 +404,15 @@ public sealed class LandingSiteTests
             "if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')",
             cloudCi,
             StringComparison.Ordinal);
+        Assert.Contains("GIT_REF_NAME: ${{ github.ref_name }}", cloudCi, StringComparison.Ordinal);
+        Assert.DoesNotContain("edufocus-cloud-api:${{ github.ref_name }}", cloudCi, StringComparison.Ordinal);
+        Assert.Contains("oci_tag=\"${GIT_REF_NAME//+/_}\"", cloudCi, StringComparison.Ordinal);
+
+        var restoreScript = File.ReadAllText(Path.Combine(repoRoot, "cloud", "scripts", "restore.sh"));
+        Assert.Contains("up -d --no-deps api", restoreScript, StringComparison.Ordinal);
+
+        var mobileRelease = File.ReadAllText(Path.Combine(repoRoot, ".github", "workflows", "mobile-release.yml"));
+        Assert.Contains("tr -d '[:space:]' | base64 --decode", mobileRelease, StringComparison.Ordinal);
     }
 
     private static bool IsCiEnvironment() =>
