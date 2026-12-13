@@ -130,12 +130,16 @@ public static class AttentionClassifier
                 AttentionReasons.GazeDownOffScreen);
         }
 
-        var absYaw = Math.Abs(signedYaw);
-        var absPitch = Math.Abs(signedPitch);
-        var pitchWithinBounds = absPitch <= thresholds.PitchRatio
-            || (thresholds.AllowNoteTakingDownGaze && signedPitch >= 0 && combinedVertical <= thresholds.GazeDownPhoneThreshold + 0.25);
+        var calibratedAbsYaw = Math.Abs(signedYaw - (thresholds.GazeHorizontalWeight * thresholds.GazeCalibrationOffsetX));
+        var calibratedAbsVertical = Math.Abs(combinedVertical);
+        var pitchWithinBounds = calibratedAbsVertical <= thresholds.PitchRatio
+            || (thresholds.AllowNoteTakingDownGaze
+                && combinedVertical >= 0
+                && combinedVertical <= thresholds.GazeDownPhoneThreshold + 0.25);
 
-        if (absYaw > thresholds.YawRatio && combinedHorizontal <= thresholds.GazeCompensatedFrontalThreshold && pitchWithinBounds)
+        if (calibratedAbsYaw > thresholds.YawRatio
+            && combinedHorizontal <= thresholds.GazeCompensatedFrontalThreshold
+            && pitchWithinBounds)
         {
             return new AttentionClassification(
                 RawAttentionState.Focused,
@@ -143,7 +147,7 @@ public static class AttentionClassifier
                 AttentionReasons.GazeCompensatedFrontal);
         }
 
-        if (absYaw <= thresholds.YawRatio && pitchWithinBounds)
+        if (calibratedAbsYaw <= thresholds.YawRatio && pitchWithinBounds)
         {
             return new AttentionClassification(
                 RawAttentionState.Focused,

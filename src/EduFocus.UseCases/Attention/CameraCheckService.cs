@@ -259,10 +259,14 @@ public sealed class CameraCheckService : ICameraCheckUseCase
                                 && analysis.Face.GazeHorizontalRatio.HasValue
                                 && analysis.Face.GazeVerticalRatio.HasValue)
                             {
-                                samples.Add((
-                                    analysis.Face.GazeHorizontalRatio.Value,
-                                    analysis.Face.GazeVerticalRatio.Value,
-                                    true));
+                                // Combine iris ratio with head-pose ratio in gaze-equivalent units so
+                                // signedYaw + 1.35 * (gazeX - offsetX) == 0 and
+                                // signedPitch + 1.25 * (gazeY - offsetY) == 0 at calibrated screen center (#231).
+                                var combinedCenterX = analysis.Face.GazeHorizontalRatio.Value
+                                    + ((analysis.Face.SignedHeadYawRatio ?? 0.0) / 1.35);
+                                var combinedCenterY = analysis.Face.GazeVerticalRatio.Value
+                                    + ((analysis.Face.SignedHeadPitchRatio ?? 0.0) / 1.25);
+                                samples.Add((combinedCenterX, combinedCenterY, true));
                             }
                             else if (analysis.Face.LandmarksAvailable)
                             {

@@ -603,8 +603,8 @@ public sealed class AttentionMonitorService : IAttentionMonitorUseCase, IAsyncDi
             var obs = state == AttentionState.CameraUnavailable ? null : _lastObservation;
             double? gazeOffset = obs is { GazeReliable: true, GazeHorizontalRatio: { } gx, GazeVerticalRatio: { } gy }
                 ? Math.Min(5.0, Math.Sqrt(
-                    Math.Pow(gx - _activeThresholds.GazeCalibrationOffsetX, 2) +
-                    Math.Pow(gy - _activeThresholds.GazeCalibrationOffsetY, 2)))
+                    Math.Pow(gx + ((obs.SignedHeadYawRatio ?? 0.0) / _activeThresholds.GazeHorizontalWeight) - _activeThresholds.GazeCalibrationOffsetX, 2) +
+                    Math.Pow(gy + ((obs.SignedHeadPitchRatio ?? 0.0) / _activeThresholds.GazeVerticalWeight) - _activeThresholds.GazeCalibrationOffsetY, 2)))
                 : null;
 
             var attentionEvent = AttentionEvent.Open(
