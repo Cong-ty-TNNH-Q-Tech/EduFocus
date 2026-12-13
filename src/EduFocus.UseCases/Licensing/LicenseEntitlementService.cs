@@ -33,6 +33,7 @@ public sealed class LicenseEntitlementService : ILicenseEntitlementUseCase
 {
     public static readonly TimeSpan ClockRollbackTolerance = TimeSpan.FromMinutes(5);
     public static readonly TimeSpan HighWaterMarkPersistThreshold = TimeSpan.FromMinutes(15);
+    public static readonly TimeSpan CachedEvaluationTtl = TimeSpan.FromSeconds(15);
 
     private readonly ICloudLinkRepository _links;
     private readonly ILicenseLeaseRepository _leases;
@@ -52,6 +53,7 @@ public sealed class LicenseEntitlementService : ILicenseEntitlementUseCase
     private CachedEvaluation? _cachedEvaluation;
     private string? _lastTamperAuditFingerprint;
     private DateTimeOffset? _lastCloudRefreshAttemptUtc;
+    private int _backgroundWarmInFlight;
 
     public LicenseEntitlementService(
         ICloudLinkRepository links,
@@ -132,17 +134,23 @@ public sealed class LicenseEntitlementService : ILicenseEntitlementUseCase
             anchor = _sessionAnchor;
         }
 
+        var monotonicTicks = _monotonicClock.GetTickCount().Ticks;
         if (cached is null)
         {
-            _ = WarmCacheBestEffortAsync();
+            TriggerBackgroundWarmIfIdle();
             return false;
+        }
+
+        if (monotonicTicks < cached.EvaluatedAtMonotonicTicks
+            || monotonicTicks - cached.EvaluatedAtMonotonicTicks >= CachedEvaluationTtl.Ticks)
+        {
+            TriggerBackgroundWarmIfIdle();
         }
 
         if (!cached.Snapshot.IsProActive || cached.Payload is not { } payload)
             return false;
 
         var wallNow = _timeProvider.GetUtcNow();
-        var monotonicTicks = _monotonicClock.GetTickCount().Ticks;
 
         if (anchor is not null && monotonicTicks >= anchor.MonotonicTicks)
         {
@@ -636,6 +644,14 @@ public sealed class LicenseEntitlementService : ILicenseEntitlementUseCase
         }
     }
 
+    private void TriggerBackgroundWarmIfIdle()
+    {
+        if (Interlocked.CompareExchange(ref _backgroundWarmInFlight, 1, 0) != 0)
+            return;
+
+        _ = WarmCacheBestEffortAsync();
+    }
+
     private async Task WarmCacheBestEffortAsync()
     {
         try
@@ -645,13 +661,18 @@ public sealed class LicenseEntitlementService : ILicenseEntitlementUseCase
         catch
         {
         }
+        finally
+        {
+            Interlocked.Exchange(ref _backgroundWarmInFlight, 0);
+        }
     }
 
     private void SetCachedEvaluation(LocalLicenseStatusSnapshot snapshot, VerifiedLicensePayload? payload)
     {
+        var evaluatedAtTicks = Math.Max(0L, _monotonicClock.GetTickCount().Ticks);
         lock (_stateLock)
         {
-            _cachedEvaluation = new CachedEvaluation(snapshot, payload);
+            _cachedEvaluation = new CachedEvaluation(snapshot, payload, evaluatedAtTicks);
         }
     }
 
@@ -724,5 +745,6 @@ public sealed class LicenseEntitlementService : ILicenseEntitlementUseCase
 
     private sealed record CachedEvaluation(
         LocalLicenseStatusSnapshot Snapshot,
-        VerifiedLicensePayload? Payload);
+        VerifiedLicensePayload? Payload,
+        long EvaluatedAtMonotonicTicks);
 }

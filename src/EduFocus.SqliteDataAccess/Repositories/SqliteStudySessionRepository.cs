@@ -449,4 +449,79 @@ public sealed class SqliteStudySessionRepository : IStudySessionRepository
 
         return affected > 0;
     }
+
+    public async Task<bool> CompleteSessionAsync(
+        StudySessionId sessionId,
+        DateTime endedAtUtc,
+        CancellationToken cancellationToken = default)
+    {
+        if (endedAtUtc.Kind != DateTimeKind.Utc)
+            throw new ArgumentException("The timestamp must be UTC.", nameof(endedAtUtc));
+
+        await using var context = _contextFactory.CreateDbContext();
+        var affected = await context.StudySessions
+            .Where(x => x.Id == sessionId && x.Status == StudySessionStatus.Active)
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(x => x.Status, StudySessionStatus.Completed)
+                    .SetProperty(
+                        x => x.EndedAtUtc,
+                        x => x.LastHeartbeatAtUtc > endedAtUtc ? x.LastHeartbeatAtUtc : endedAtUtc)
+                    .SetProperty(
+                        x => x.LastHeartbeatAtUtc,
+                        x => x.LastHeartbeatAtUtc > endedAtUtc ? x.LastHeartbeatAtUtc : endedAtUtc)
+                    .SetProperty(
+                        x => x.UpdatedAtUtc,
+                        x => x.UpdatedAtUtc > endedAtUtc ? x.UpdatedAtUtc : endedAtUtc),
+                cancellationToken);
+
+        return affected > 0;
+    }
+
+    public async Task<bool> InterruptSessionAsync(
+        StudySessionId sessionId,
+        CancellationToken cancellationToken = default)
+    {
+        await using var context = _contextFactory.CreateDbContext();
+        var affected = await context.StudySessions
+            .Where(x => x.Id == sessionId && x.Status == StudySessionStatus.Active)
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(x => x.Status, StudySessionStatus.Interrupted)
+                    .SetProperty(x => x.EndedAtUtc, x => x.LastHeartbeatAtUtc)
+                    .SetProperty(
+                        x => x.UpdatedAtUtc,
+                        x => x.LastHeartbeatAtUtc > x.UpdatedAtUtc ? x.LastHeartbeatAtUtc : x.UpdatedAtUtc),
+                cancellationToken);
+
+        return affected > 0;
+    }
+
+    public async Task<bool> AbortSessionAsync(
+        StudySessionId sessionId,
+        DateTime abortedAtUtc,
+        CancellationToken cancellationToken = default)
+    {
+        if (abortedAtUtc.Kind != DateTimeKind.Utc)
+            throw new ArgumentException("The timestamp must be UTC.", nameof(abortedAtUtc));
+
+        await using var context = _contextFactory.CreateDbContext();
+        var affected = await context.StudySessions
+            .Where(x => x.Id == sessionId && x.Status == StudySessionStatus.Active)
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(x => x.Status, StudySessionStatus.Aborted)
+                    .SetProperty(
+                        x => x.EndedAtUtc,
+                        x => x.LastHeartbeatAtUtc > abortedAtUtc ? x.LastHeartbeatAtUtc : abortedAtUtc)
+                    .SetProperty(
+                        x => x.LastHeartbeatAtUtc,
+                        x => x.LastHeartbeatAtUtc > abortedAtUtc ? x.LastHeartbeatAtUtc : abortedAtUtc)
+                    .SetProperty(
+                        x => x.UpdatedAtUtc,
+                        x => x.UpdatedAtUtc > abortedAtUtc ? x.UpdatedAtUtc : abortedAtUtc),
+                cancellationToken);
+
+        return affected > 0;
+    }
 }

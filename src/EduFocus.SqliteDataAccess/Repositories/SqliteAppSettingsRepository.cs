@@ -1,4 +1,5 @@
 using EduFocus.Domain.Entities;
+using EduFocus.Domain.Enums;
 using EduFocus.Ports.Outbound.Persistence;
 using EduFocus.SqliteDataAccess.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -50,5 +51,80 @@ public sealed class SqliteAppSettingsRepository : IAppSettingsRepository
         await using var context = _contextFactory.CreateDbContext();
         context.AppSettings.Update(settings);
         await context.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task<bool> SetProtectionEnabledAsync(
+        ProtectionSource source,
+        DateTime nowUtc,
+        CancellationToken cancellationToken = default)
+    {
+        if (!Enum.IsDefined(source) || source == ProtectionSource.None)
+            throw new ArgumentOutOfRangeException(nameof(source), source, "A valid protection source is required.");
+        if (nowUtc.Kind != DateTimeKind.Utc)
+            throw new ArgumentException("The timestamp must be UTC.", nameof(nowUtc));
+
+        await using var context = _contextFactory.CreateDbContext();
+        var affected = await context.AppSettings
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(x => x.ProtectionEnabled, true)
+                    .SetProperty(x => x.ProtectionSource, source)
+                    .SetProperty(x => x.ScheduleOverrideUntilUtc, (DateTime?)null)
+                    .SetProperty(x => x.LastCleanShutdownAtUtc, (DateTime?)null)
+                    .SetProperty(
+                        x => x.UpdatedAtUtc,
+                        x => x.UpdatedAtUtc < nowUtc ? nowUtc : x.UpdatedAtUtc),
+                cancellationToken);
+
+        return affected > 0;
+    }
+
+    public async Task<bool> SetProtectionDisabledAsync(
+        DateTime? scheduleOverrideUntilUtc,
+        DateTime nowUtc,
+        CancellationToken cancellationToken = default)
+    {
+        if (nowUtc.Kind != DateTimeKind.Utc)
+            throw new ArgumentException("The timestamp must be UTC.", nameof(nowUtc));
+        if (scheduleOverrideUntilUtc is { Kind: not DateTimeKind.Utc })
+            throw new ArgumentException("The override timestamp must be UTC.", nameof(scheduleOverrideUntilUtc));
+
+        var effectiveOverride = scheduleOverrideUntilUtc is { } until && until > nowUtc
+            ? until
+            : (DateTime?)null;
+
+        await using var context = _contextFactory.CreateDbContext();
+        var affected = await context.AppSettings
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(x => x.ProtectionEnabled, false)
+                    .SetProperty(x => x.ProtectionSource, ProtectionSource.None)
+                    .SetProperty(x => x.ScheduleOverrideUntilUtc, effectiveOverride)
+                    .SetProperty(
+                        x => x.UpdatedAtUtc,
+                        x => x.UpdatedAtUtc < nowUtc ? nowUtc : x.UpdatedAtUtc),
+                cancellationToken);
+
+        return affected > 0;
+    }
+
+    public async Task<bool> ClearScheduleOverrideAsync(
+        DateTime nowUtc,
+        CancellationToken cancellationToken = default)
+    {
+        if (nowUtc.Kind != DateTimeKind.Utc)
+            throw new ArgumentException("The timestamp must be UTC.", nameof(nowUtc));
+
+        await using var context = _contextFactory.CreateDbContext();
+        var affected = await context.AppSettings
+            .ExecuteUpdateAsync(
+                setters => setters
+                    .SetProperty(x => x.ScheduleOverrideUntilUtc, (DateTime?)null)
+                    .SetProperty(
+                        x => x.UpdatedAtUtc,
+                        x => x.UpdatedAtUtc < nowUtc ? nowUtc : x.UpdatedAtUtc),
+                cancellationToken);
+
+        return affected > 0;
     }
 }

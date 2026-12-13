@@ -366,6 +366,7 @@ public partial class App : Application
             provider.GetRequiredService<ICloudExecutedCommandRepository>(),
             () =>
             {
+                provider.GetService<ILicenseEntitlementUseCase>()?.InvalidateCache();
                 if (serviceManaged)
                     provider.GetService<ServiceCloudWakeNotifier>()?.NotifyNewEvent();
                 else

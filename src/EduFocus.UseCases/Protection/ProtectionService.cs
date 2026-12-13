@@ -198,7 +198,7 @@ public sealed class ProtectionService : IProtectionUseCase
 
             var settingsNow = now < settings.UpdatedAtUtc ? settings.UpdatedAtUtc : now;
             settings.EnableProtection(settingsNow, source);
-            await _settings.UpdateAsync(settings, cancellationToken);
+            await _settings.SetProtectionEnabledAsync(source, settingsNow, cancellationToken);
             await WriteAuditAsync(
                 actor,
                 AuditEventType.ProtectionOn,
@@ -316,7 +316,7 @@ public sealed class ProtectionService : IProtectionUseCase
 
             var clearNow = now < settings.UpdatedAtUtc ? settings.UpdatedAtUtc : now;
             settings.ClearScheduleOverride(clearNow);
-            await _settings.UpdateAsync(settings, cancellationToken);
+            await _settings.ClearScheduleOverrideAsync(clearNow, cancellationToken);
 
             return new ProtectionOperationResult(CreateStatus(settings, null), Changed: true, []);
         }
@@ -357,8 +357,10 @@ public sealed class ProtectionService : IProtectionUseCase
 
             if (wasEnabled)
             {
+                DateTime? effectiveOverride = null;
                 if (overrideUntil is { } until && until > settingsNow)
                 {
+                    effectiveOverride = until;
                     settings.DisableProtectionWithScheduleOverride(until, settingsNow);
                     description = $"{description} Schedule override until {until:u}.";
                 }
@@ -367,12 +369,12 @@ public sealed class ProtectionService : IProtectionUseCase
                     settings.DisableProtection(settingsNow);
                 }
 
-                await _settings.UpdateAsync(settings, cancellationToken);
+                await _settings.SetProtectionDisabledAsync(effectiveOverride, settingsNow, cancellationToken);
             }
             else if (overrideToClear)
             {
                 settings.ClearScheduleOverride(settingsNow);
-                await _settings.UpdateAsync(settings, cancellationToken);
+                await _settings.ClearScheduleOverrideAsync(settingsNow, cancellationToken);
             }
 
             if (active is not null)
@@ -394,7 +396,7 @@ public sealed class ProtectionService : IProtectionUseCase
                         "Could not close open attention events when disabling protection.",
                         ex);
                 }
-                await _sessions.UpdateAsync(active, cancellationToken);
+                await _sessions.CompleteSessionAsync(active.Id, endedAt, cancellationToken);
             }
 
             if (wasEnabled)
@@ -511,7 +513,7 @@ public sealed class ProtectionService : IProtectionUseCase
             stoppedSensors = true;
 
             active.Interrupt();
-            await _sessions.UpdateAsync(active, cancellationToken);
+            await _sessions.InterruptSessionAsync(active.Id, cancellationToken);
 
             try
             {
@@ -754,7 +756,7 @@ public sealed class ProtectionService : IProtectionUseCase
             if (abortAt < session.UpdatedAtUtc)
                 abortAt = session.UpdatedAtUtc;
             session.Abort(abortAt);
-            await _sessions.UpdateAsync(session, CancellationToken.None);
+            await _sessions.AbortSessionAsync(session.Id, abortAt, CancellationToken.None);
         }
         catch (Exception ex)
         {

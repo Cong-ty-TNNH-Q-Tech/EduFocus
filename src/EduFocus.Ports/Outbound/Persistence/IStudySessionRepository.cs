@@ -132,4 +132,51 @@ public interface IStudySessionRepository
         DateTime nowUtc,
         CancellationToken cancellationToken = default) =>
         Task.FromResult(true);
+
+    async Task<bool> CompleteSessionAsync(
+        StudySessionId sessionId,
+        DateTime endedAtUtc,
+        CancellationToken cancellationToken = default)
+    {
+        var session = await GetByIdAsync(sessionId, cancellationToken).ConfigureAwait(false);
+        if (session is null || !session.IsActive)
+            return false;
+
+        var effectiveEnd = endedAtUtc < session.LastHeartbeatAtUtc ? session.LastHeartbeatAtUtc : endedAtUtc;
+        if (effectiveEnd < session.UpdatedAtUtc)
+            effectiveEnd = session.UpdatedAtUtc;
+        session.Complete(effectiveEnd);
+        await UpdateAsync(session, cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    async Task<bool> InterruptSessionAsync(
+        StudySessionId sessionId,
+        CancellationToken cancellationToken = default)
+    {
+        var session = await GetByIdAsync(sessionId, cancellationToken).ConfigureAwait(false);
+        if (session is null || !session.IsActive)
+            return false;
+
+        session.Interrupt();
+        await UpdateAsync(session, cancellationToken).ConfigureAwait(false);
+        return true;
+    }
+
+    async Task<bool> AbortSessionAsync(
+        StudySessionId sessionId,
+        DateTime abortedAtUtc,
+        CancellationToken cancellationToken = default)
+    {
+        var session = await GetByIdAsync(sessionId, cancellationToken).ConfigureAwait(false);
+        if (session is null || !session.IsActive)
+            return false;
+
+        var effectiveEnd = abortedAtUtc < session.LastHeartbeatAtUtc ? session.LastHeartbeatAtUtc : abortedAtUtc;
+        if (effectiveEnd < session.UpdatedAtUtc)
+            effectiveEnd = session.UpdatedAtUtc;
+        session.Abort(effectiveEnd);
+        await UpdateAsync(session, cancellationToken).ConfigureAwait(false);
+        return true;
+    }
 }
