@@ -8,6 +8,7 @@ using EduFocus.Cloud.Contracts.Devices;
 using EduFocus.Cloud.Contracts.Pairing;
 using EduFocus.Cloud.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace EduFocus.Cloud.Tests;
 
@@ -260,21 +261,73 @@ public sealed class PairingFlowTests
         var s4Err = await s4Blocked.Content.ReadFromJsonAsync<ApiErrorResponse>(Json);
         Assert.Equal("device_limit_reached", s4Err!.Error.Code);
 
-        // 4. Mom's phone adds PC #2 and PC #3 (MaxDesktopDevices = 3), then 4th PC is blocked with 409 device_limit_reached!
+        // 4a. Mobile token calling POST /v1/pairing/sessions directly is rejected with 403 Forbidden (no phantom Desktop created).
         using var momClient = CreateAuthenticatedClient(factory, momClaim.MobileToken);
+        var phantomBlocked = await momClient.PostAsJsonAsync(
+            "/v1/pairing/sessions",
+            new CreatePairingSessionRequest("Phantom PC", "windows"));
+        Assert.Equal(HttpStatusCode.Forbidden, phantomBlocked.StatusCode);
+
+        // 4b. Mom's phone adopts standalone PC #2 and PC #3 via authenticated POST /v1/pairing/claim (MaxDesktopDevices = 3),
+        // preserving Mom's existing FamilyId, DeviceId, and MobileToken, then 4th PC adoption is blocked with 409 device_limit_reached!
         for (var pcIdx = 2; pcIdx <= 3; pcIdx++)
         {
-            var pcRes = await momClient.PostAsJsonAsync(
+            var standalonePc = await (await anonymous.PostAsJsonAsync(
                 "/v1/pairing/sessions",
-                new CreatePairingSessionRequest($"PC Học tập {pcIdx}", "windows"));
-            Assert.Equal(HttpStatusCode.OK, pcRes.StatusCode);
+                new CreatePairingSessionRequest($"PC Học tập {pcIdx}", "windows")))
+                .Content.ReadFromJsonAsync<PairingSessionResponse>(Json);
+            Assert.NotNull(standalonePc);
+
+            var adoptRes = await momClient.PostAsJsonAsync(
+                "/v1/pairing/claim",
+                new ClaimPairingRequest(standalonePc!.Code, "Điện thoại Mẹ", "android", SessionId: standalonePc.SessionId.ToString("D")));
+            Assert.Equal(HttpStatusCode.OK, adoptRes.StatusCode);
+            var adopted = await adoptRes.Content.ReadFromJsonAsync<ClaimPairingResponse>(Json);
+            Assert.NotNull(adopted);
+            Assert.Equal(momClaim.FamilyId, adopted!.FamilyId);
+            Assert.Equal(momClaim.DeviceId, adopted.DeviceId);
+            Assert.Equal(momClaim.MobileToken, adopted.MobileToken);
         }
 
-        var pc4Blocked = await momClient.PostAsJsonAsync(
+        var standalonePc4 = await (await anonymous.PostAsJsonAsync(
             "/v1/pairing/sessions",
-            new CreatePairingSessionRequest("PC Học tập 4", "windows"));
+            new CreatePairingSessionRequest("PC Học tập 4", "windows")))
+            .Content.ReadFromJsonAsync<PairingSessionResponse>(Json);
+        var pc4Blocked = await momClient.PostAsJsonAsync(
+            "/v1/pairing/claim",
+            new ClaimPairingRequest(standalonePc4!.Code, "Điện thoại Mẹ", "android", SessionId: standalonePc4.SessionId.ToString("D")));
         Assert.Equal(HttpStatusCode.Conflict, pc4Blocked.StatusCode);
         Assert.Equal("device_limit_reached", (await pc4Blocked.Content.ReadFromJsonAsync<ApiErrorResponse>(Json))!.Error.Code);
+
+        // 4c. Revoking Phone #3 frees 1 Mobile slot, and if Mom accidentally scans a new "Add phone" QR from Desktop #1
+        // with her ALREADY-LINKED phone, ClaimAsync handles it idempotently without creating a duplicate Mobile device row!
+        await using (var db = TestDatabase.CreateContext(connectionString))
+        {
+            var thirdMobile = await db.Devices
+                .Where(d => d.FamilyId == momClaim.FamilyId && d.Kind == EduFocus.Cloud.Data.Entities.DeviceKind.Mobile && d.Id != momClaim.DeviceId && d.Id != dadClaim.DeviceId)
+                .SingleAsync();
+            thirdMobile.RevokedAtUtc = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync();
+        }
+
+        var sameFamSession = await (await desktop1.PostAsJsonAsync(
+            "/v1/pairing/sessions",
+            new CreatePairingSessionRequest("PC Học tập 1", "windows")))
+            .Content.ReadFromJsonAsync<PairingSessionResponse>(Json);
+        var idempotentRes = await momClient.PostAsJsonAsync(
+            "/v1/pairing/claim",
+            new ClaimPairingRequest(sameFamSession!.Code, "Điện thoại Mẹ (Quét lại)", "android", SessionId: sameFamSession.SessionId.ToString("D")));
+        Assert.Equal(HttpStatusCode.OK, idempotentRes.StatusCode);
+        var idempotentClaim = await idempotentRes.Content.ReadFromJsonAsync<ClaimPairingResponse>(Json);
+        Assert.Equal(momClaim.FamilyId, idempotentClaim!.FamilyId);
+        Assert.Equal(momClaim.DeviceId, idempotentClaim.DeviceId);
+
+        await using (var db = TestDatabase.CreateContext(connectionString))
+        {
+            var activeMobiles = await db.Devices
+                .CountAsync(d => d.FamilyId == momClaim.FamilyId && d.Kind == EduFocus.Cloud.Data.Entities.DeviceKind.Mobile && d.RevokedAtUtc == null);
+            Assert.Equal(2, activeMobiles);
+        }
 
         // 5. Anti-trial-reset: backdate the installation anchor by 20 days, delete the old family, and re-pair the same PC.
         await using (var db = TestDatabase.CreateContext(connectionString))
@@ -300,6 +353,82 @@ public sealed class PairingFlowTests
         Assert.NotNull(subStatus);
         Assert.Equal(EduFocus.Cloud.Contracts.Billing.SubscriptionStatusCode.Expired, subStatus!.Status);
         Assert.Empty(subStatus.Entitlements);
+    }
+
+    [Fact]
+    public async Task Trial_anchor_survives_api_restart_retention_cleanup_and_cross_family_adoption()
+    {
+        var connectionString = Environment.GetEnvironmentVariable(TestDbVariable);
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            return;
+        }
+
+        await ResetDatabaseAsync(connectionString);
+        const string expiredInstallId = "desktop-install-restart-adopt-001";
+
+        // 1. First API process instance records the installation anchor without any explicit Cloud:PairingCodeHmacKey:
+        await using (var firstFactory = new CloudApiFactory(connectionString))
+        {
+            using var anon1 = firstFactory.CreateClient();
+            var initial = await anon1.PostAsJsonAsync(
+                "/v1/pairing/sessions",
+                new CreatePairingSessionRequest("PC Cũ", "windows", "2.4.0", "Asia/Ho_Chi_Minh", expiredInstallId));
+            Assert.Equal(HttpStatusCode.OK, initial.StatusCode);
+        }
+
+        // Backdate all audit logs (including PairingInstallationAnchor) by 400 days (older than CloudAuditDays = 365):
+        var fourHundredDaysAgo = DateTimeOffset.UtcNow.AddDays(-400);
+        await using (var db = TestDatabase.CreateContext(connectionString))
+        {
+            await db.CloudAuditLogs.ExecuteUpdateAsync(s => s.SetProperty(a => a.CreatedAtUtc, fourHundredDaysAgo));
+        }
+
+        // 2. Second API process instance (simulating daily backup.sh container restart) runs retention cleanup AND re-evaluates trial:
+        await using var secondFactory = new CloudApiFactory(connectionString);
+        await using (var scope = secondFactory.Services.CreateAsyncScope())
+        {
+            var maintenance = scope.ServiceProvider.GetRequiredService<EduFocus.Cloud.Api.Jobs.CloudMaintenanceService>();
+            await maintenance.RunAsync(CancellationToken.None);
+        }
+
+        await using (var db = TestDatabase.CreateContext(connectionString))
+        {
+            // Regular 400-day-old audit logs are purged, while PairingInstallationAnchor MUST be preserved!
+            Assert.False(await db.CloudAuditLogs.AnyAsync(a => a.Action == "PairingCreated"));
+            Assert.True(await db.CloudAuditLogs.AnyAsync(
+                a => a.Action == EduFocus.Cloud.Api.Billing.FamilyEntitlementEvaluator.PairingInstallationAnchorAction));
+        }
+
+        // 3. Create a brand-new caller Family (fresh PC-A + Mom Phone), then have Mom adopt the expired-anchor PC-B via POST /v1/pairing/claim:
+        using var anon2 = secondFactory.CreateClient();
+        var freshPc = await (await anon2.PostAsJsonAsync(
+            "/v1/pairing/sessions",
+            new CreatePairingSessionRequest("PC Mới Tinh", "windows", "2.4.0", "Asia/Ho_Chi_Minh", "fresh-install-999")))
+            .Content.ReadFromJsonAsync<PairingSessionResponse>(Json);
+        var freshClaim = await (await anon2.PostAsJsonAsync(
+            "/v1/pairing/claim",
+            new ClaimPairingRequest(freshPc!.Code, "Điện thoại Phụ huynh", "android", SessionId: freshPc.SessionId.ToString("D"))))
+            .Content.ReadFromJsonAsync<ClaimPairingResponse>(Json);
+
+        var expiredShellPc = await (await anon2.PostAsJsonAsync(
+            "/v1/pairing/sessions",
+            new CreatePairingSessionRequest("PC Cũ Đã Hết Hạn", "windows", "2.4.0", "Asia/Ho_Chi_Minh", expiredInstallId)))
+            .Content.ReadFromJsonAsync<PairingSessionResponse>(Json);
+
+        using var parentClient = CreateAuthenticatedClient(secondFactory, freshClaim!.MobileToken);
+        var adoptRes = await parentClient.PostAsJsonAsync(
+            "/v1/pairing/claim",
+            new ClaimPairingRequest(expiredShellPc!.Code, "Điện thoại Phụ huynh", "android", SessionId: expiredShellPc.SessionId.ToString("D")));
+        Assert.Equal(HttpStatusCode.OK, adoptRes.StatusCode);
+
+        // The adopting family inherits TrialInheritedAnchor from the expired PC and cannot launder a fresh 14-day trial!
+        var subAfterAdopt = await parentClient.GetFromJsonAsync<EduFocus.Cloud.Contracts.Billing.FamilySubscriptionStatusDto>(
+            "/v1/billing/subscription",
+            Json);
+        Assert.NotNull(subAfterAdopt);
+        Assert.Equal(EduFocus.Cloud.Contracts.Billing.SubscriptionStatusCode.Expired, subAfterAdopt!.Status);
+        Assert.Empty(subAfterAdopt.Entitlements);
     }
 
     private static HttpClient CreateAuthenticatedClient(CloudApiFactory factory, string token)

@@ -850,4 +850,86 @@ public sealed class PairingServiceTests
              "timeZoneId":"Asia/Ho_Chi_Minh",
              "linkedAtUtc":"2026-11-17T08:00:00+00:00"}
             """);
+
+    [Fact]
+    public async Task Same_server_multi_pc_adoption_sends_bearer_token_preserves_family_state_and_never_self_revokes()
+    {
+        const string existingFamilyId = "11111111-2222-3333-4444-555555555555";
+        var (service, handler, tokens, state, settings, store) = CreateLinkedState(
+            responder: _ => HttpStubs.Json(HttpStatusCode.OK, $$"""
+                {"mobileToken":"efm_old-token",
+                 "familyId":"{{existingFamilyId}}",
+                 "deviceId":"{{OldDeviceId}}",
+                 "desktopName":"Student PC 2",
+                 "timeZoneId":"Asia/Ho_Chi_Minh",
+                 "linkedAtUtc":"2026-12-13T10:00:00+00:00"}
+                """),
+            seedCache: true);
+
+        var lastSeen = new DateTimeOffset(2026, 12, 13, 9, 30, 0, TimeSpan.Zero);
+        settings.QuietHoursOnboardingDone = true;
+        settings.PushWebSocketEnabled = true;
+        settings.NotificationsLastSeenUtc = lastSeen;
+
+        var response = await service.ClaimAsync(
+            new PairingClaim("ABCD2345", "https://cloud.example.com", Guid.Parse(SessionId)),
+            Identity(),
+            replaceExisting: true);
+
+        Assert.Equal(Guid.Parse(existingFamilyId), response.FamilyId);
+        Assert.Equal(Guid.Parse(OldDeviceId), response.DeviceId);
+        Assert.Equal("Student PC 2", state.DesktopName);
+
+        // Must send ONLY 1 request (authenticated POST /v1/pairing/claim) and NEVER self-revoke DELETE /v1/devices/{OldDeviceId}!
+        var claimReq = Assert.Single(handler.Requests);
+        Assert.Equal(HttpMethod.Post, claimReq.Method);
+        Assert.Equal("Bearer", claimReq.Headers.Authorization?.Scheme);
+        Assert.Equal("efm_old-token", claimReq.Headers.Authorization?.Parameter);
+
+        Assert.Equal("efm_old-token", tokens.Token);
+        Assert.NotNull(store.Get(ParentDataCache.DailyKey));
+        Assert.NotNull(store.Get(ParentDataCache.NotificationsKey));
+        Assert.True(settings.QuietHoursOnboardingDone);
+        Assert.True(settings.PushWebSocketEnabled);
+        Assert.Equal(lastSeen, settings.NotificationsLastSeenUtc);
+        Assert.False(settings.HasPendingRevoke);
+    }
+
+    [Fact]
+    public async Task Same_server_claim_falls_back_to_anonymous_when_previous_bearer_token_was_revoked_401()
+    {
+        var callCount = 0;
+        var (service, handler, tokens, state, settings, store) = CreateLinkedState(
+            responder: request =>
+            {
+                callCount++;
+                if (callCount == 1 && request.Headers.Authorization is not null)
+                {
+                    return HttpStubs.Json(
+                        HttpStatusCode.Unauthorized,
+                        """{"error":{"code":"unauthorized","message":"Thiết bị điện thoại đã bị thu hồi."}}""");
+                }
+
+                return Claimed();
+            },
+            seedCache: true);
+
+        settings.QuietHoursOnboardingDone = true;
+
+        var response = await service.ClaimAsync(
+            new PairingClaim("ABCD2345", "https://cloud.example.com", null),
+            Identity(),
+            replaceExisting: true);
+
+        Assert.Equal(Guid.Parse(NewFamilyId), response.FamilyId);
+        Assert.Equal(Guid.Parse(NewDeviceId), state.DeviceId);
+        Assert.Equal("efm_new-token", tokens.Token);
+
+        // Request 1: authenticated claim (401); Request 2: anonymous fallback claim (200); NO redundant DELETE!
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.Equal("efm_old-token", handler.Requests[0].Headers.Authorization?.Parameter);
+        Assert.Null(handler.Requests[1].Headers.Authorization);
+        Assert.Null(store.Get(ParentDataCache.DailyKey));
+        Assert.False(settings.QuietHoursOnboardingDone);
+    }
 }
