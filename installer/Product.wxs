@@ -59,14 +59,16 @@
     <Launch Condition="VersionNT64"
             Message="EduFocus requires 64-bit Windows."/>
 
-    <!-- Upgrade and uninstall close the app and the resident watchdog so no
-         file stays locked. A terminated session is recovered on next start. -->
+    <!-- Upgrade and uninstall close the app and the resident watchdog cleanly
+         via Windows Restart Manager (WM_QUERYENDSESSION / WM_ENDSESSION) and
+         the elevated SignalInstallerShutdown event before falling back to the
+         short 5s CloseApplication safety net (#226). -->
     <util:CloseApplication Target="EduFocus.exe"
                            Description="EduFocus is running and will be closed so the installer can continue."
-                           CloseMessage="yes"
-                           ElevatedCloseMessage="yes"
+                           CloseMessage="no"
+                           ElevatedCloseMessage="no"
                            RebootPrompt="no"
-                           Timeout="30"
+                           Timeout="5"
                            TerminateProcess="1"/>
 
     <!-- Keep user data unless the uninstall dialog (or a silent uninstall with
@@ -82,6 +84,13 @@
       <ComponentRef Id="AppShortcutDesktop"/>
       <ComponentRef Id="AppShortcutStartMenu"/>
     </Feature>
+
+    <CustomAction Id="SignalInstallerShutdown"
+                  FileRef="MainExeFile"
+                  ExeCommand="--installer-shutdown --wait-ms 5000"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="ignore"/>
 
     <!-- Creates %ProgramData%\EduFocus with the Administrators/SYSTEM-only ACL
          before the database exists. Failure fails the install on purpose. -->
@@ -126,6 +135,9 @@
                   Return="ignore"/>
 
     <InstallExecuteSequence>
+      <Custom Action="SignalInstallerShutdown"
+              After="InstallInitialize"
+              Condition="Installed"/>
       <Custom Action="PrepareDataDirectory"
               After="InstallFiles"
               Condition='NOT REMOVE~="ALL"'/>

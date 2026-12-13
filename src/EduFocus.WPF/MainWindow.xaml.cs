@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using EduFocus.WPF.Services;
 using EduFocus.WPF.ViewModels;
@@ -8,11 +9,15 @@ namespace EduFocus.WPF;
 
 public partial class MainWindow : Window
 {
+    public const int WmQueryEndSession = 0x0011;
+    public const int WmEndSession = 0x0016;
+
     private readonly MainWindowViewModel _viewModel;
     private readonly Func<ParentModeWindow> _parentModeWindowFactory;
     private readonly TrayIconService _tray;
     private readonly AppExitState _exitState;
     private readonly DispatcherTimer _refreshTimer;
+    private HwndSource? _hwndSource;
 
     public MainWindow(
         MainWindowViewModel viewModel,
@@ -37,13 +42,70 @@ public partial class MainWindow : Window
         Closed += OnClosed;
     }
 
-    private void OnSourceInitialized(object? sender, EventArgs e) =>
+    private void OnSourceInitialized(object? sender, EventArgs e)
+    {
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle != IntPtr.Zero)
+        {
+            _hwndSource = HwndSource.FromHwnd(handle);
+            _hwndSource?.AddHook(WndProc);
+        }
+
         WindowViewportSizer.FitToWorkArea(
             this,
             desiredWidth: 1120,
             desiredHeight: 740,
             preferredMinWidth: 840,
             preferredMinHeight: 520);
+    }
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled) =>
+        ProcessSessionWindowMessage(
+            msg,
+            wParam,
+            _exitState,
+            () => Dispatcher.BeginInvoke(() => Application.Current?.Shutdown()),
+            ref handled);
+
+    public static IntPtr ProcessSessionWindowMessage(
+        int msg,
+        IntPtr wParam,
+        AppExitState exitState,
+        Action requestShutdown,
+        ref bool handled)
+    {
+        ArgumentNullException.ThrowIfNull(exitState);
+        ArgumentNullException.ThrowIfNull(requestShutdown);
+
+        if (msg == WmQueryEndSession)
+        {
+            // Windows Restart Manager (MSI upgrade/uninstall) and Windows Logoff/Shutdown
+            // probe readiness via WM_QUERYENDSESSION before sending WM_ENDSESSION.
+            exitState.ApproveExit();
+            handled = true;
+            return new IntPtr(1);
+        }
+
+        if (msg == WmEndSession)
+        {
+            if (wParam != IntPtr.Zero)
+            {
+                exitState.ApproveExit();
+                handled = true;
+                requestShutdown();
+            }
+            else
+            {
+                // Another application cancelled the logoff/restart session: restore
+                // the close guard so Alt+F4 cannot bypass the parent PIN afterward.
+                exitState.RevokeExitApproval();
+            }
+
+            return IntPtr.Zero;
+        }
+
+        return IntPtr.Zero;
+    }
 
     protected override void OnClosing(CancelEventArgs e)
     {
@@ -99,6 +161,12 @@ public partial class MainWindow : Window
 
     private void OnClosed(object? sender, EventArgs e)
     {
+        if (_hwndSource is not null)
+        {
+            _hwndSource.RemoveHook(WndProc);
+            _hwndSource = null;
+        }
+
         SourceInitialized -= OnSourceInitialized;
         _refreshTimer.Stop();
         _refreshTimer.Tick -= OnRefreshTick;

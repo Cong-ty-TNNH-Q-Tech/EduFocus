@@ -12,6 +12,7 @@ public static class WatchdogNames
     public const string WatchdogStopEvent = @"Global\EduFocus_Watchdog_Stop";
     public const string LocalWatchdogMutex = @"Local\EduFocus_Watchdog_Mutex";
     public const string LocalWatchdogStopEvent = @"Local\EduFocus_Watchdog_Stop";
+    public const string InstallerShutdownEvent = @"Global\EduFocus_Installer_Shutdown";
     public const string SessionEndingEvent = "EduFocus_SessionEnding";
     public const string LogonTaskName = "EduFocusLogon";
     public const string HealthTaskName = "EduFocusWatchdog";

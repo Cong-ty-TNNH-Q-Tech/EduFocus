@@ -1,5 +1,6 @@
 using System.IO;
 using System.Net.Http;
+using System.Runtime.InteropServices;
 using System.Windows;
 using EduFocus.Domain.Attention;
 using EduFocus.Domain.Protection;
@@ -43,12 +44,19 @@ namespace EduFocus.WPF;
 
 public partial class App : Application
 {
+    private const uint RestartNoCrash = 0x1;
+    private const uint RestartNoHang = 0x2;
+
     public static ServiceProvider Services { get; private set; } = null!;
     private static System.Threading.Mutex? _mutex;
     private static bool _ownsMutex;
     private static IDisposable? _correlationScope;
+    private IDisposable? _installerShutdownListener;
     private bool _startupCompleted;
     private bool _trayStarted;
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern int RegisterApplicationRestart(string? pwzCommandline, uint dwFlags);
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -83,6 +91,9 @@ public partial class App : Application
                 Application.Current.Shutdown();
                 return;
             }
+
+            TryRegisterForRestartManager();
+            _installerShutdownListener = InstallerShutdownSignal.TryCreateListener(OnInstallerShutdownSignaled);
 
             var serviceManaged = ServiceInstallationProbe.IsServiceManaged();
             var serviceCollection = new ServiceCollection();
@@ -646,6 +657,9 @@ public partial class App : Application
                     command.WaitTimeout,
                     command.DeleteUserData),
                 WatchdogCommandMode.PrepareDataDirectory => PrepareDataDirectory(provider),
+                WatchdogCommandMode.InstallerShutdown => await SignalInstallerShutdownAsync(
+                    provider,
+                    command.WaitTimeout),
                 _ => 0
             };
 
@@ -762,6 +776,11 @@ public partial class App : Application
         {
             logger.Warning(LogCategories.Watchdog, $"Graceful watchdog stop threw {ex.GetType().Name}.");
         }
+
+        // Signal any running tray/UI instance via the Administrators/SYSTEM-only
+        // shutdown event and give it a brief window to run App.OnExit cleanly
+        // before falling back to Process.Kill (#226).
+        SignalAndWaitForUiExitBestEffort(TimeSpan.FromSeconds(3));
 
         // Always sweep residual EduFocus processes even if RequestStopAsync returned true,
         // because a newly spawned process may not yet own Global\EduFocus_Watchdog_Mutex
@@ -1056,9 +1075,152 @@ public partial class App : Application
         return services.BuildServiceProvider();
     }
 
+    private static void TryRegisterForRestartManager()
+    {
+        try
+        {
+            // Opt into Windows Restart Manager WM_QUERYENDSESSION / WM_ENDSESSION
+            // notifications during MSI upgrades/uninstalls even when MainWindow is
+            // hidden in the system tray (#226).
+            _ = RegisterApplicationRestart(null, RestartNoCrash | RestartNoHang);
+        }
+        catch
+        {
+            // Best effort on older/restricted hosts.
+        }
+    }
+
+    private void OnInstallerShutdownSignaled()
+    {
+        try
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                try
+                {
+                    Services?.GetService<IWatchdogRuntimePort>()?.NotifyCleanExit();
+                }
+                catch { }
+
+                try
+                {
+                    Services?.GetService<AppExitState>()?.ApproveExit();
+                }
+                catch { }
+
+                Shutdown();
+            });
+        }
+        catch
+        {
+            // Dispatcher may already be shutting down.
+        }
+    }
+
+    private static async Task<int> SignalInstallerShutdownAsync(
+        ServiceProvider provider,
+        TimeSpan waitTimeout)
+    {
+        var logger = provider.GetRequiredService<IAppLogger>();
+        var exitCode = 0;
+
+        try
+        {
+            _ = await provider.GetRequiredService<IWatchdogRuntimePort>().RequestStopAsync(waitTimeout);
+        }
+        catch (Exception ex)
+        {
+            logger.Warning(LogCategories.Watchdog, $"Installer watchdog stop threw {ex.GetType().Name}.");
+        }
+
+        var cleanlyExited = SignalAndWaitForUiExitBestEffort(waitTimeout);
+        if (!cleanlyExited)
+        {
+            exitCode = 1;
+            logger.Warning(LogCategories.App, "EduFocus UI process did not exit within the installer shutdown window.");
+        }
+        else
+        {
+            logger.Info(LogCategories.App, "Installer shutdown signal completed cleanly.");
+        }
+
+        return exitCode;
+    }
+
+    private static bool SignalAndWaitForUiExitBestEffort(TimeSpan timeout)
+    {
+        try
+        {
+            _ = InstallerShutdownSignal.TrySignal();
+        }
+        catch
+        {
+            // Non-elevated callers cannot signal; elevated MSI deferred actions run as SYSTEM.
+        }
+
+        var selfPid = Environment.ProcessId;
+        var deadline = DateTime.UtcNow + (timeout > TimeSpan.Zero ? timeout : TimeSpan.FromSeconds(3));
+        while (DateTime.UtcNow < deadline)
+        {
+            if (!AnyOtherEduFocusProcessRunning(selfPid))
+                return true;
+
+            System.Threading.Thread.Sleep(100);
+        }
+
+        return !AnyOtherEduFocusProcessRunning(selfPid);
+    }
+
+    private static bool AnyOtherEduFocusProcessRunning(int selfPid)
+    {
+        foreach (var name in new[] { "EduFocus", "EduFocus.WPF" })
+        {
+            System.Diagnostics.Process[] processes;
+            try
+            {
+                processes = System.Diagnostics.Process.GetProcessesByName(name);
+            }
+            catch
+            {
+                continue;
+            }
+
+            var anyAlive = false;
+            foreach (var proc in processes)
+            {
+                using (proc)
+                {
+                    if (proc.Id == selfPid)
+                        continue;
+
+                    try
+                    {
+                        if (!proc.HasExited)
+                            anyAlive = true;
+                    }
+                    catch
+                    {
+                        anyAlive = true;
+                    }
+                }
+            }
+
+            if (anyAlive)
+                return true;
+        }
+
+        return false;
+    }
+
     protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
     {
         var logger = Services?.GetService<IAppLogger>();
+
+        try
+        {
+            Services?.GetService<AppExitState>()?.ApproveExit();
+        }
+        catch { }
 
         try
         {
@@ -1148,6 +1310,8 @@ public partial class App : Application
         }
         finally
         {
+            _installerShutdownListener?.Dispose();
+            _installerShutdownListener = null;
             _correlationScope?.Dispose();
         }
 

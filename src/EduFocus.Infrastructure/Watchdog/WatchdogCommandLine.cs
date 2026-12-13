@@ -17,7 +17,10 @@ public enum WatchdogCommandMode
     Uninstall,
 
     /// <summary>Installer step: create the data directory with the restricted ACL.</summary>
-    PrepareDataDirectory
+    PrepareDataDirectory,
+
+    /// <summary>Elevated installer step: signal running UI/watchdog instances to exit cleanly.</summary>
+    InstallerShutdown
 }
 
 /// <summary>
@@ -51,6 +54,9 @@ public sealed record WatchdogCommandLine(
 
         if (args.Any(a => Equals(a, "--prepare-data-directory")))
             return new WatchdogCommandLine(WatchdogCommandMode.PrepareDataDirectory, false, wait);
+
+        if (args.Any(a => Equals(a, "--installer-shutdown")))
+            return new WatchdogCommandLine(WatchdogCommandMode.InstallerShutdown, false, wait);
 
         if (args.Any(a => Equals(a, "--watchdog-stop")))
             return new WatchdogCommandLine(WatchdogCommandMode.Stop, false, wait);
