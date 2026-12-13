@@ -66,6 +66,24 @@ public sealed record SnapshotPayloadManifestDto(
     int? WebcamWidth,
     int? WebcamHeight);
 
+/// <summary>
+/// Zero-string decrypted manifest representation (<c>ADR-24 §3.4</c>) whose JPEG payloads
+/// are decoded directly from zeroed UTF-8 spans into mutable <c>byte[]</c> buffers so no
+/// immutable Base64 <see cref="string"/> ever lands on the managed Large Object Heap.
+/// </summary>
+public sealed record DecryptedSnapshotManifestBytes(
+    Guid CommandId,
+    DateTimeOffset CapturedAtUtc,
+    SnapshotCaptureMode CaptureMode,
+    string ScreenStatus,
+    byte[]? ScreenJpegBytes,
+    int? ScreenWidth,
+    int? ScreenHeight,
+    string WebcamStatus,
+    byte[]? WebcamJpegBytes,
+    int? WebcamWidth,
+    int? WebcamHeight);
+
 public sealed record SnapshotUploadResponseDto(
     Guid CommandId,
     int ByteLength,

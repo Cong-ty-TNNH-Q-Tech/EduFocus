@@ -341,6 +341,263 @@ public static class SnapshotEnvelopeCrypto
         }
     }
 
+    /// <summary>
+    /// Decrypts an E2EE snapshot envelope directly into raw JPEG <c>byte[]</c> buffers
+    /// using <see cref="Utf8JsonReader.TryGetBytesFromBase64"/> over a pooled &amp; zeroed
+    /// UTF-8 plaintext buffer, avoiding any UTF-16 Base64 <see cref="string"/> allocation
+    /// on the Large Object Heap (<c>ADR-24 §3.4</c>, Issue #222).
+    /// </summary>
+    public static DecryptedSnapshotManifestBytes DecryptManifestToBytes(
+        ReadOnlySpan<byte> envelope,
+        ReadOnlySpan<byte> recipientPrivateKey,
+        Guid commandId,
+        Guid familyId,
+        Guid desktopDeviceId,
+        Guid recipientDeviceId,
+        long commandExpiresUnixSeconds)
+    {
+        if (envelope.Length < MinEnvelopeBytes || envelope.Length > MaxEnvelopeBytes)
+        {
+            throw new CryptographicException("Snapshot envelope byte length is out of bounds.");
+        }
+
+        if (envelope[0] != CurrentEnvelopeVersion)
+        {
+            throw new CryptographicException($"Unsupported snapshot envelope version: 0x{envelope[0]:X2}.");
+        }
+
+        if (recipientPrivateKey.Length != Curve25519Crypto.KeySizeBytes)
+            throw new ArgumentException("Recipient X25519 private key must be 32 bytes.", nameof(recipientPrivateKey));
+        if (commandId == Guid.Empty)
+            throw new ArgumentException("CommandId is required.", nameof(commandId));
+        if (familyId == Guid.Empty)
+            throw new ArgumentException("FamilyId is required.", nameof(familyId));
+        if (desktopDeviceId == Guid.Empty)
+            throw new ArgumentException("DesktopDeviceId is required.", nameof(desktopDeviceId));
+        if (recipientDeviceId == Guid.Empty)
+            throw new ArgumentException("RecipientDeviceId is required.", nameof(recipientDeviceId));
+
+        var ephemeralPublic = envelope.Slice(1, PublicKeySizeBytes);
+        var nonce = envelope.Slice(1 + PublicKeySizeBytes, NonceSizeBytes);
+        var tag = envelope.Slice(1 + PublicKeySizeBytes + NonceSizeBytes, TagSizeBytes);
+        var ciphertext = envelope.Slice(HeaderSizeBytes);
+
+        byte[]? sharedSecret = null;
+        byte[]? aesKey = null;
+        byte[]? pooledPlaintext = null;
+        byte[]? screenJpegBytes = null;
+        byte[]? webcamJpegBytes = null;
+        var succeeded = false;
+
+        try
+        {
+            sharedSecret = Curve25519Crypto.ComputeX25519SharedSecret(recipientPrivateKey, ephemeralPublic);
+            EnsureNonZeroSharedSecret(sharedSecret);
+
+            aesKey = DeriveAes256Key(
+                sharedSecret,
+                commandId,
+                familyId,
+                desktopDeviceId,
+                recipientDeviceId);
+
+            pooledPlaintext = ArrayPool<byte>.Shared.Rent(ciphertext.Length);
+            var plaintextSpan = pooledPlaintext.AsSpan(0, ciphertext.Length);
+            var aad = BuildAad(commandId, commandExpiresUnixSeconds);
+
+            using (var aesGcm = new AesGcm(aesKey, TagSizeBytes))
+            {
+                aesGcm.Decrypt(nonce, ciphertext, tag, plaintextSpan, aad);
+            }
+
+            var parsed = ParseManifestUtf8WithoutBase64Strings(
+                plaintextSpan,
+                out screenJpegBytes,
+                out webcamJpegBytes);
+
+            if (parsed.CommandId != commandId)
+            {
+                throw new CryptographicException("Decrypted snapshot manifest CommandId did not match envelope binding.");
+            }
+
+            succeeded = true;
+            return parsed;
+        }
+        finally
+        {
+            if (!succeeded)
+            {
+                if (screenJpegBytes is not null)
+                    CryptographicOperations.ZeroMemory(screenJpegBytes);
+                if (webcamJpegBytes is not null)
+                    CryptographicOperations.ZeroMemory(webcamJpegBytes);
+            }
+
+            if (sharedSecret is not null)
+                CryptographicOperations.ZeroMemory(sharedSecret);
+            if (aesKey is not null)
+                CryptographicOperations.ZeroMemory(aesKey);
+            if (pooledPlaintext is not null)
+            {
+                CryptographicOperations.ZeroMemory(pooledPlaintext.AsSpan(0, ciphertext.Length));
+                ArrayPool<byte>.Shared.Return(pooledPlaintext);
+            }
+        }
+    }
+
+    private static DecryptedSnapshotManifestBytes ParseManifestUtf8WithoutBase64Strings(
+        ReadOnlySpan<byte> utf8Json,
+        out byte[]? screenJpegBytes,
+        out byte[]? webcamJpegBytes)
+    {
+        screenJpegBytes = null;
+        webcamJpegBytes = null;
+
+        Guid? parsedCommandId = null;
+        DateTimeOffset? capturedAtUtc = null;
+        var captureMode = SnapshotCaptureMode.Both;
+        string? screenStatus = null;
+        int? screenWidth = null;
+        int? screenHeight = null;
+        string? webcamStatus = null;
+        int? webcamWidth = null;
+        int? webcamHeight = null;
+
+        try
+        {
+            var reader = new Utf8JsonReader(utf8Json);
+            if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
+            {
+                throw new CryptographicException("Decrypted snapshot manifest is not a JSON object.");
+            }
+
+            while (reader.Read())
+            {
+                if (reader.TokenType == JsonTokenType.EndObject)
+                {
+                    break;
+                }
+
+                if (reader.TokenType != JsonTokenType.PropertyName)
+                {
+                    throw new CryptographicException("Invalid JSON token in decrypted snapshot manifest.");
+                }
+
+                if (reader.ValueTextEquals("commandId"u8))
+                {
+                    reader.Read();
+                    parsedCommandId = reader.GetGuid();
+                }
+                else if (reader.ValueTextEquals("capturedAtUtc"u8))
+                {
+                    reader.Read();
+                    capturedAtUtc = reader.GetDateTimeOffset();
+                }
+                else if (reader.ValueTextEquals("captureMode"u8))
+                {
+                    reader.Read();
+                    if (reader.TokenType == JsonTokenType.String)
+                    {
+                        if (reader.ValueTextEquals("screen"u8) || reader.ValueTextEquals("Screen"u8))
+                            captureMode = SnapshotCaptureMode.Screen;
+                        else if (reader.ValueTextEquals("webcam"u8) || reader.ValueTextEquals("Webcam"u8))
+                            captureMode = SnapshotCaptureMode.Webcam;
+                        else
+                            captureMode = SnapshotCaptureMode.Both;
+                    }
+                    else if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out var enumInt)
+                        && Enum.IsDefined(typeof(SnapshotCaptureMode), enumInt))
+                    {
+                        captureMode = (SnapshotCaptureMode)enumInt;
+                    }
+                }
+                else if (reader.ValueTextEquals("screenStatus"u8))
+                {
+                    reader.Read();
+                    screenStatus = reader.TokenType == JsonTokenType.Null ? null : reader.GetString();
+                }
+                else if (reader.ValueTextEquals("screenJpegBase64"u8))
+                {
+                    reader.Read();
+                    if (reader.TokenType == JsonTokenType.String)
+                    {
+                        if (!reader.TryGetBytesFromBase64(out var decoded))
+                        {
+                            throw new CryptographicException("Invalid screenJpegBase64 in decrypted snapshot manifest.");
+                        }
+
+                        screenJpegBytes = decoded.Length > 0 ? decoded : null;
+                    }
+                }
+                else if (reader.ValueTextEquals("screenWidth"u8))
+                {
+                    reader.Read();
+                    screenWidth = reader.TokenType == JsonTokenType.Null ? null : reader.GetInt32();
+                }
+                else if (reader.ValueTextEquals("screenHeight"u8))
+                {
+                    reader.Read();
+                    screenHeight = reader.TokenType == JsonTokenType.Null ? null : reader.GetInt32();
+                }
+                else if (reader.ValueTextEquals("webcamStatus"u8))
+                {
+                    reader.Read();
+                    webcamStatus = reader.TokenType == JsonTokenType.Null ? null : reader.GetString();
+                }
+                else if (reader.ValueTextEquals("webcamJpegBase64"u8))
+                {
+                    reader.Read();
+                    if (reader.TokenType == JsonTokenType.String)
+                    {
+                        if (!reader.TryGetBytesFromBase64(out var decoded))
+                        {
+                            throw new CryptographicException("Invalid webcamJpegBase64 in decrypted snapshot manifest.");
+                        }
+
+                        webcamJpegBytes = decoded.Length > 0 ? decoded : null;
+                    }
+                }
+                else if (reader.ValueTextEquals("webcamWidth"u8))
+                {
+                    reader.Read();
+                    webcamWidth = reader.TokenType == JsonTokenType.Null ? null : reader.GetInt32();
+                }
+                else if (reader.ValueTextEquals("webcamHeight"u8))
+                {
+                    reader.Read();
+                    webcamHeight = reader.TokenType == JsonTokenType.Null ? null : reader.GetInt32();
+                }
+                else
+                {
+                    reader.Read();
+                    reader.Skip();
+                }
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or FormatException or InvalidOperationException)
+        {
+            throw new CryptographicException("Malformed JSON in decrypted snapshot manifest.", ex);
+        }
+
+        if (parsedCommandId is not { } validCommandId || validCommandId == Guid.Empty)
+        {
+            throw new CryptographicException("Missing commandId in decrypted snapshot manifest.");
+        }
+
+        return new DecryptedSnapshotManifestBytes(
+            validCommandId,
+            capturedAtUtc ?? DateTimeOffset.UtcNow,
+            captureMode,
+            string.IsNullOrWhiteSpace(screenStatus) ? SnapshotPartStatuses.NotRequested : screenStatus,
+            screenJpegBytes,
+            screenWidth,
+            screenHeight,
+            string.IsNullOrWhiteSpace(webcamStatus) ? SnapshotPartStatuses.NotRequested : webcamStatus,
+            webcamJpegBytes,
+            webcamWidth,
+            webcamHeight);
+    }
+
     private static byte[] DeriveAes256Key(
         ReadOnlySpan<byte> sharedSecret,
         Guid commandId,
