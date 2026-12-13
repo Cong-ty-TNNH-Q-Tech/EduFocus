@@ -223,6 +223,7 @@ public static class PushEndpoints
         HttpContext httpContext,
         CloudDbContext db,
         IOptions<PushOptions> options,
+        PushDispatchSignal dispatchSignal,
         CancellationToken cancellationToken)
     {
         if (httpContext.User.DeviceKind() != DeviceKind.Mobile)
@@ -336,7 +337,18 @@ public static class PushEndpoints
                     new { platform }));
 
                 await db.SaveChangesAsync(cancellationToken);
+
+                await db.Notifications
+                    .Where(n => n.FamilyId == familyId
+                        && n.Status == NotificationStatus.Pending
+                        && n.FailureCode == "no_transport"
+                        && n.LastAttemptAtUtc != null)
+                    .ExecuteUpdateAsync(
+                        setters => setters.SetProperty(n => n.LastAttemptAtUtc, (DateTimeOffset?)null),
+                        cancellationToken);
+
                 await transaction.CommitAsync(cancellationToken);
+                dispatchSignal.Notify();
                 return Results.Ok(new RegisterPushResponse(now));
             }
             catch (DbUpdateException) when (attempt == 0)
