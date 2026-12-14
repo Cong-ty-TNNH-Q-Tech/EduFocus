@@ -7,6 +7,33 @@ và dự án tuân theo [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [2.7.1-rc.1] — 2026-12-14
+
+> **Bản demo dự thi (release candidate):** phát hành dưới dạng GitHub **pre-release** để demo/dự thi,
+> **không phải bản thương mại**. Bản desktop prerelease chưa được ký số nhưng đã ghim khóa công khai
+> Ed25519 production qua repository variable, nên tính năng bản quyền/lease offline hoạt động khi cloud
+> được cấu hình đúng khóa bí mật tương ứng. Luôn đối chiếu SHA-256 với `SHA256SUMS.txt` và chỉ cài từ
+> kênh phát hành chính thức.
+
+### Added & Changed (Xem nhanh, ghép nối & gói dùng thử)
+
+- **Xem nhanh miễn phí 30 lượt/ngày:** nâng hạn mức ngày của gói dùng thử từ 3 lên 30 lượt trong cloud rate limiter; giữ cooldown 60 giây và giới hạn 6 lượt/giờ toàn cục; đồng bộ thông báo server, copy trên app di động và ADR-25.
+- **Ghép nối là đủ để Xem nhanh:** tự động phê duyệt khóa công khai X25519 của điện thoại khi ghép nối và bật mặc định đồng ý chụp màn hình/webcam; vẫn giữ mã hóa đầu-cuối và ghim khóa TOFU.
+- **Ẩn cấu hình Cloud Relay:** bỏ trường nhập endpoint trên desktop và mobile; endpoint production được nhúng lúc build qua `CloudRelayBaseUrl`.
+
+### Fixed & Hardening (Cài đặt, thanh toán & bản quyền)
+
+- **MSI nâng cấp sớm không còn lỗi 2613:** đổi `SignalInstallerShutdown` sang immediate để không nằm giữa `InstallInitialize` và `RemoveExistingProducts` (ICE63), đảm bảo MajorUpgrade `afterInstallInitialize` đóng app/service trước khi thay file.
+- **Gói bản quyền trên mobile:** bỏ thông tin tài khoản ngân hàng khỏi thẻ thanh toán; VietQR vẫn do backend cấu hình.
+- **Bản quyền ngoại tuyến:** bản Release desktop/service của tag này nhúng khóa công khai Ed25519 production; cloud phải cấu hình `BILLING_LICENSE_SIGNING_PRIVATE_KEY_BASE64` khớp khóa để cấp lease.
+
+### Breaking changes
+
+- Không có thay đổi phá vỡ tương thích API đồng bộ báo cáo/thông báo so với `2.7.0-rc.3`.
+- Cloud phải được cấu hình khóa ký Ed25519 khớp khóa công khai đã ghim trước khi tính năng bản quyền/Xem nhanh hoạt động; nếu thiếu, desktop fail-closed và trả `LicenseRequired`.
+
+---
+
 ## [2.7.0-rc.3] — 2026-12-14
 
 > **Bản demo dự thi (release candidate 3):** phát hành dưới dạng GitHub **pre-release** để demo/dự thi,
