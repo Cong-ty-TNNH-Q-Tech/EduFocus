@@ -242,7 +242,7 @@ public sealed class LandingSiteTests
         Assert.Contains("port_in_redirect off;", nginxConf, StringComparison.Ordinal);
         Assert.Contains("gzip on;", nginxConf, StringComparison.Ordinal);
         Assert.Contains("application/manifest+json", nginxConf, StringComparison.Ordinal);
-        Assert.Contains("location ~* ^/assets/.+\\.[A-Za-z0-9_-]{8,}\\.(?:css|js|mjs|woff2?)$", nginxConf, StringComparison.Ordinal);
+        Assert.Contains("location ~* \"^/assets/.+\\.[A-Za-z0-9_-]{8,}\\.(?:css|js|mjs|woff2?)$\"", nginxConf, StringComparison.Ordinal);
         Assert.Contains("add_header Cache-Control \"public, max-age=31536000, immutable\";", nginxConf, StringComparison.Ordinal);
         Assert.Contains("add_header Cache-Control \"public, max-age=3600, must-revalidate\";", nginxConf, StringComparison.Ordinal);
         Assert.Contains("add_header Cache-Control \"public, max-age=60, must-revalidate\";", nginxConf, StringComparison.Ordinal);
