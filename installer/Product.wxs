@@ -26,6 +26,7 @@
     <!-- Same UpgradeCode keeps the 1.x → 2.0 upgrade path. The old product is
          removed first so a major upgrade never produces two installs. -->
     <MajorUpgrade
+      AllowSameVersionUpgrades="yes"
       DowngradeErrorMessage="A newer version of EduFocus is already installed."
       Schedule="afterInstallInitialize"/>
 
@@ -88,12 +89,17 @@
     <!-- Signals Global\EduFocus_Installer_Shutdown and Global\EduFocus_Watchdog_Stop
          directly from 64-bit Windows PowerShell without invoking any pre-upgrade
          EduFocus.exe on disk before InstallFiles (which on pre-#226 versions would
-         not recognize the installer-shutdown flag in Session 0) (#226, #230). -->
+         not recognize the installer-shutdown flag in Session 0) (#226, #230).
+
+         Execute="immediate" on purpose: with MajorUpgrade Schedule="afterInstallInitialize"
+         nothing that generates script actions may be sequenced between InstallInitialize
+         and RemoveExistingProducts (ICE63/MSI 2613). An immediate action runs in the
+         elevated execute sequence right before RemoveExistingProducts while staying
+         legal for early major upgrades. -->
     <CustomAction Id="SignalInstallerShutdown"
                   Directory="System64Folder"
                   ExeCommand="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -WindowStyle Hidden -Command &quot;$ErrorActionPreference='SilentlyContinue'; foreach($n in @('Global\EduFocus_Installer_Shutdown','Global\EduFocus_Watchdog_Stop')){ try{ $h=[System.Threading.EventWaitHandle]::OpenExisting($n); [void]$h.Set(); $h.Dispose() }catch{} }; $rt=Join-Path $env:ProgramData 'EduFocus\runtime'; if(Test-Path -LiteralPath $rt){ Set-Content -LiteralPath (Join-Path $rt 'watchdog.stop') -Value 'installer' -Force }; Get-Process -Name 'EduFocus' | ForEach-Object { [void]$_.WaitForExit(4500) }&quot;"
-                  Execute="deferred"
-                  Impersonate="no"
+                  Execute="immediate"
                   Return="ignore"/>
 
     <!-- Creates %ProgramData%\EduFocus with the Administrators/SYSTEM-only ACL
