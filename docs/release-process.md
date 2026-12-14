@@ -144,7 +144,9 @@ chỉ trừ khi đặt repository variable `REQUIRE_CODE_SIGNING = true`.
 Để phát hành **prerelease demo** khi chưa có chứng chỉ, đặt repository variable
 `ALLOW_UNSIGNED_PRERELEASE = true`. Workflow chỉ bỏ yêu cầu ký khi version có hậu tố prerelease
 (ví dụ `2.7.0-rc.2`) và tự chèn cảnh báo unsigned vào release notes; bản final không có hậu tố vẫn
-**fail-closed**. `REQUIRE_CODE_SIGNING = true` luôn được ưu tiên và ghi đè ngoại lệ này. Gỡ variable
+**fail-closed**. Cùng variable này cũng cho phép thiếu `LICENSE_PINNED_PUBLIC_KEY_BASE64` ở bản
+prerelease demo (license lease bị tắt fail-closed trên client); bản final vẫn bắt buộc khóa production.
+`REQUIRE_CODE_SIGNING = true` luôn được ưu tiên và ghi đè ngoại lệ này. Gỡ variable
 ngay khi đã cấu hình chứng chỉ.
 
 ### 4.2. Cách workflow ký

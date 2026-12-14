@@ -94,10 +94,15 @@ jobs:
         env:
           REF_TYPE: ${{ github.ref_type }}
           DRY_RUN: ${{ steps.ver.outputs.dry_run }}
+          VERSION: ${{ steps.ver.outputs.version }}
+          ALLOW_UNSIGNED_PRERELEASE: ${{ vars.ALLOW_UNSIGNED_PRERELEASE }}
           CLOUD_RELAY_BASE_URL: ${{ vars.CLOUD_RELAY_BASE_URL }}
           LICENSE_PINNED_PUBLIC_KEY_BASE64: ${{ vars.LICENSE_PINNED_PUBLIC_KEY_BASE64 }}
         run: |
           $isOfficialRelease = ($env:REF_TYPE -eq "tag") -or ($env:DRY_RUN -ne "true")
+          $isPrerelease = $env:VERSION -match "-"
+          $allowUnsignedPrerelease = $env:ALLOW_UNSIGNED_PRERELEASE -match "^(?i:true|1|yes)$"
+          $requiresProductionKey = $isOfficialRelease -and -not ($isPrerelease -and $allowUnsignedPrerelease)
           $devPublicKeyBase64 = "PUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw="
 
           $relayRaw = if ($null -eq $env:CLOUD_RELAY_BASE_URL) { "" } else { $env:CLOUD_RELAY_BASE_URL.Trim() }
@@ -121,10 +126,10 @@ jobs:
 
           $keyRaw = if ($null -eq $env:LICENSE_PINNED_PUBLIC_KEY_BASE64) { "" } else { $env:LICENSE_PINNED_PUBLIC_KEY_BASE64.Trim() }
           if ([string]::IsNullOrWhiteSpace($keyRaw)) {
-              if ($isOfficialRelease) {
+              if ($requiresProductionKey) {
                   throw "Repository variable LICENSE_PINNED_PUBLIC_KEY_BASE64 is required for official releases (Release builds fail closed without a pinned 32-byte Ed25519 public key)."
               }
-              Write-Warning "LICENSE_PINNED_PUBLIC_KEY_BASE64 is not configured for this dry-run build."
+              Write-Warning "LICENSE_PINNED_PUBLIC_KEY_BASE64 is not configured; prerelease '$env:VERSION' will be published with license lease gating disabled (fail-closed at runtime)."
           } else {
               try {
                   $keyBytes = [System.Convert]::FromBase64String($keyRaw)
