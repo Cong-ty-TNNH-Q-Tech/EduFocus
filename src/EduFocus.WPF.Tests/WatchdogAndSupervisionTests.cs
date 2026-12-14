@@ -51,7 +51,19 @@ public sealed class WatchdogAndSupervisionTests
         crashedOwner.Start();
         crashedOwner.Join();
 
-        var recovered = WatchdogHost.TryAcquireWatchdogMutex(mutexName, logger, out var ownedMutex);
+        // Thread termination releases the last handle lazily on some Windows builds, so retry
+        // briefly until the OS marks the orphaned mutex abandoned.
+        var recovered = false;
+        Mutex? ownedMutex = null;
+        for (var attempt = 0; attempt < 50 && !recovered; attempt++)
+        {
+            recovered = WatchdogHost.TryAcquireWatchdogMutex(mutexName, logger, out ownedMutex);
+            if (!recovered)
+            {
+                Thread.Sleep(20);
+            }
+        }
+
         try
         {
             recovered.Should().BeTrue();
