@@ -630,6 +630,120 @@ public sealed class CloudLinkServiceTests
             .Which.HasRemoteKeyConflict.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task Parent_authenticated_pairing_auto_pins_the_new_phone_key_even_when_another_phone_is_already_approved()
+    {
+        var harness = CloudLinkHarness.Create(authenticated: true);
+        var trustedRepo = new InMemoryTrustedDeviceRepository();
+        var service = new EduFocus.UseCases.Cloud.CloudLinkService(
+            harness.Links,
+            harness.Outbox,
+            harness.Sync,
+            harness.Session,
+            harness.Audits,
+            harness.Correlation,
+            harness.Logger,
+            harness.Clock,
+            trustedDevices: trustedRepo);
+
+        await service.AcceptConsentAsync();
+        await service.EnableAsync(CloudLinkHarness.Options());
+
+        // An older phone remains approved in the family.
+        var oldDeviceId = Guid.NewGuid();
+        var oldKeyBytes = Enumerable.Range(1, 32).Select(i => (byte)i).ToArray();
+        await trustedRepo.UpsertAsync(CloudTrustedDevice.PinNew(
+            oldDeviceId,
+            "Điện thoại cũ",
+            "android",
+            Convert.ToBase64String(oldKeyBytes),
+            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(oldKeyBytes)),
+            CloudLinkHarness.Start.UtcDateTime,
+            approvedByParent: true));
+
+        var newKeyBytes = Enumerable.Range(33, 32).Select(i => (byte)i).ToArray();
+        var newKeyBase64 = Convert.ToBase64String(newKeyBytes);
+        var newFingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(newKeyBytes));
+        harness.Sync.PairingStatus = FakeCloudSyncPort.CreateClaimedStatus();
+        harness.Sync.RemoteStatus = FakeCloudSyncPort.CreateRemoteStatus();
+        harness.Sync.RemoteSnapshotKeys =
+        [
+            new CloudRemoteSnapshotKey(
+                FakeCloudSyncPort.MobileDeviceId,
+                "Điện thoại mới",
+                "android",
+                newKeyBase64,
+                newFingerprint,
+                CloudLinkHarness.Start.UtcDateTime),
+        ];
+
+        var snapshot = await service.GetStatusAsync();
+
+        var pinned = await trustedRepo.GetByDeviceIdAsync(FakeCloudSyncPort.MobileDeviceId);
+        pinned.Should().NotBeNull();
+        pinned!.ApprovedByParentAtUtc.Should().NotBeNull();
+        pinned.SnapshotPublicKeyBase64.Should().Be(newKeyBase64);
+        pinned.KeyFingerprintSha256.Should().Be(newFingerprint);
+        (await trustedRepo.GetByDeviceIdAsync(oldDeviceId)).Should().NotBeNull();
+
+        snapshot.TrustedSnapshotDevices.Should().Contain(
+            d => d.DeviceId == FakeCloudSyncPort.MobileDeviceId && !d.HasRemoteKeyConflict);
+    }
+
+    [Fact]
+    public async Task Parent_authenticated_pairing_auto_approves_a_rotated_key_for_the_same_phone()
+    {
+        var harness = CloudLinkHarness.Create(authenticated: true);
+        var trustedRepo = new InMemoryTrustedDeviceRepository();
+        var service = new EduFocus.UseCases.Cloud.CloudLinkService(
+            harness.Links,
+            harness.Outbox,
+            harness.Sync,
+            harness.Session,
+            harness.Audits,
+            harness.Correlation,
+            harness.Logger,
+            harness.Clock,
+            trustedDevices: trustedRepo);
+
+        await service.AcceptConsentAsync();
+        await service.EnableAsync(CloudLinkHarness.Options());
+
+        var oldKeyBytes = Enumerable.Range(1, 32).Select(i => (byte)i).ToArray();
+        await trustedRepo.UpsertAsync(CloudTrustedDevice.PinNew(
+            FakeCloudSyncPort.MobileDeviceId,
+            "Điện thoại của mẹ",
+            "android",
+            Convert.ToBase64String(oldKeyBytes),
+            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(oldKeyBytes)),
+            CloudLinkHarness.Start.UtcDateTime,
+            approvedByParent: true));
+
+        var newKeyBytes = Enumerable.Range(33, 32).Select(i => (byte)i).ToArray();
+        var newKeyBase64 = Convert.ToBase64String(newKeyBytes);
+        var newFingerprint = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(newKeyBytes));
+        harness.Sync.PairingStatus = FakeCloudSyncPort.CreateClaimedStatus();
+        harness.Sync.RemoteStatus = FakeCloudSyncPort.CreateRemoteStatus();
+        harness.Sync.RemoteSnapshotKeys =
+        [
+            new CloudRemoteSnapshotKey(
+                FakeCloudSyncPort.MobileDeviceId,
+                "Điện thoại của mẹ",
+                "android",
+                newKeyBase64,
+                newFingerprint,
+                CloudLinkHarness.Start.UtcDateTime),
+        ];
+
+        await service.GetStatusAsync();
+
+        var pinned = await trustedRepo.GetByDeviceIdAsync(FakeCloudSyncPort.MobileDeviceId);
+        pinned.Should().NotBeNull();
+        pinned!.ApprovedByParentAtUtc.Should().NotBeNull();
+        pinned.SnapshotPublicKeyBase64.Should().Be(newKeyBase64);
+        pinned.KeyFingerprintSha256.Should().Be(newFingerprint);
+    }
+
     private sealed class InMemoryTrustedDeviceRepository : EduFocus.Ports.Outbound.Persistence.ICloudTrustedDeviceRepository
     {
         private readonly Dictionary<Guid, CloudTrustedDevice> _items = [];

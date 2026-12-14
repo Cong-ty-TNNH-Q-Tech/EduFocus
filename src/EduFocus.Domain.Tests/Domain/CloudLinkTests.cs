@@ -141,6 +141,11 @@ public sealed class CloudLinkTests
         link.PairingExpiresAtUtc.Should().BeNull();
         link.HasActivitySharingConsent.Should().BeTrue();
         link.ActivitySharingConsentAtUtc.Should().Be(Now.AddSeconds(20));
+        link.HasScreenSnapshotConsent.Should().BeTrue();
+        link.HasWebcamSnapshotConsent.Should().BeTrue();
+        link.ScreenSnapshotConsentAtUtc.Should().Be(Now.AddSeconds(20));
+        link.WebcamSnapshotConsentAtUtc.Should().Be(Now.AddSeconds(20));
+        link.SnapshotConsentVersion.Should().Be(PrivacyNoticeVersion.Current);
     }
 
     [Fact]

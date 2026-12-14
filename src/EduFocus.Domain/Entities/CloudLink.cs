@@ -311,6 +311,20 @@ public sealed class CloudLink
             ActivitySharingConsentVersion ??= resolvedActivityVersion;
         }
 
+        if (!preservingExistingFamily)
+        {
+            if (ScreenSnapshotConsentAtUtc is null && WebcamSnapshotConsentAtUtc is null)
+            {
+                ScreenSnapshotConsentAtUtc = linkedAtUtc;
+                WebcamSnapshotConsentAtUtc = linkedAtUtc;
+                SnapshotConsentVersion = ConsentVersion ?? PrivacyNoticeVersion.Current;
+            }
+            else if (ScreenSnapshotConsentAtUtc is not null || WebcamSnapshotConsentAtUtc is not null)
+            {
+                SnapshotConsentVersion ??= ConsentVersion ?? PrivacyNoticeVersion.Current;
+            }
+        }
+
         PairingSessionId = null;
         PairingCode = null;
         PairingExpiresAtUtc = null;

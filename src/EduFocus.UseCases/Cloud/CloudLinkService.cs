@@ -505,6 +505,7 @@ public sealed class CloudLinkService : ICloudLinkUseCase
                             remoteStatus.Devices,
                             now,
                             allowParentAuthorizedInitialBootstrap: true,
+                            newlyPairedMobileDeviceId: null,
                             cancellationToken)
                         .ConfigureAwait(false);
                 }
@@ -842,8 +843,32 @@ public sealed class CloudLinkService : ICloudLinkUseCase
                             remote.Devices,
                             now,
                             allowParentAuthorizedInitialBootstrap: isParentAuthenticated,
+                            newlyPairedMobileDeviceId: status.MobileDeviceId,
                             cancellationToken)
                         .ConfigureAwait(false);
+
+                    // The phone registers its snapshot key right after claiming the code; give that
+                    // upload a short grace period so pairing alone is enough for remote snapshots.
+                    if (isParentAuthenticated && status.MobileDeviceId is { } pairedMobileDeviceId)
+                    {
+                        for (var attempt = 0; attempt < 3; attempt++)
+                        {
+                            if (trusted.Any(d => d.DeviceId == pairedMobileDeviceId && !d.HasRemoteKeyConflict))
+                                break;
+
+                            await Task.Delay(TimeSpan.FromMilliseconds(500), cancellationToken).ConfigureAwait(false);
+                            trusted = await ReconcileTrustedSnapshotKeysAsync(
+                                    baseUrl,
+                                    token,
+                                    remote.Devices,
+                                    now,
+                                    allowParentAuthorizedInitialBootstrap: true,
+                                    newlyPairedMobileDeviceId: pairedMobileDeviceId,
+                                    cancellationToken)
+                                .ConfigureAwait(false);
+                        }
+                    }
+
                     return (new RemoteSnapshot(remote.Devices.Select(ToDto).ToList(), remote.PendingSyncEvents, trusted), link);
                 }
 
@@ -974,6 +999,7 @@ public sealed class CloudLinkService : ICloudLinkUseCase
                 linkStatus.Devices,
                 now,
                 allowParentAuthorizedInitialBootstrap: false,
+                newlyPairedMobileDeviceId: null,
                 cancellationToken)
             .ConfigureAwait(false);
         return (new RemoteSnapshot(linkStatus.Devices.Select(ToDto).ToList(), linkStatus.PendingSyncEvents, trustedDevices), link);
@@ -1131,6 +1157,7 @@ public sealed class CloudLinkService : ICloudLinkUseCase
         IReadOnlyList<CloudRemoteDevice> remoteDevices,
         DateTime nowUtc,
         bool allowParentAuthorizedInitialBootstrap,
+        Guid? newlyPairedMobileDeviceId,
         CancellationToken cancellationToken)
     {
         if (_trustedDevices is null)
@@ -1157,9 +1184,9 @@ public sealed class CloudLinkService : ICloudLinkUseCase
                 .GetFamilySnapshotKeysAsync(baseUrl, desktopToken, cancellationToken)
                 .ConfigureAwait(false);
 
-            // Bootstrap-pin ONLY the single initial paired parent mobile device during a Parent-PIN-authorized
-            // pairing session or Parent-PIN snapshot consent grant. Unauthenticated background polling and
-            // additional secondary devices NEVER auto-pin without explicit Parent Mode PIN approval (#204).
+            // Parent Mode pairing approves the phone that actually claimed the pairing code. The
+            // phone's key upload may still be in flight, so pairing completion retries this after a
+            // short grace period. Unauthenticated background polling NEVER auto-pins (#204).
             if (allowParentAuthorizedInitialBootstrap)
             {
                 var remainingPinned = await _trustedDevices.ListAsync(cancellationToken).ConfigureAwait(false);
@@ -1174,39 +1201,77 @@ public sealed class CloudLinkService : ICloudLinkUseCase
                         && (activeMobileIds.Count == 0 || activeMobileIds.Contains(k.DeviceId)))
                     .ToList();
 
-                if (!hasApprovedPin && eligibleBootstrapKeys.Count == 1)
+                CloudRemoteSnapshotKey? targetKey = null;
+                if (newlyPairedMobileDeviceId is { } pairedDeviceId)
                 {
-                    var remoteKey = eligibleBootstrapKeys[0];
-                    if (TryValidateAndComputeFingerprint(remoteKey.PublicKeyBase64, out var fingerprint))
+                    targetKey = eligibleBootstrapKeys.FirstOrDefault(k => k.DeviceId == pairedDeviceId);
+                }
+                else if (!hasApprovedPin && eligibleBootstrapKeys.Count == 1)
+                {
+                    targetKey = eligibleBootstrapKeys[0];
+                }
+
+                if (targetKey is not null
+                    && TryValidateAndComputeFingerprint(targetKey.PublicKeyBase64, out var fingerprint))
+                {
+                    var existing = await _trustedDevices
+                        .GetByDeviceIdAsync(targetKey.DeviceId, cancellationToken)
+                        .ConfigureAwait(false);
+
+                    if (existing is null)
                     {
-                        var existing = await _trustedDevices
-                            .GetByDeviceIdAsync(remoteKey.DeviceId, cancellationToken)
-                            .ConfigureAwait(false);
-                        if (existing is null)
-                        {
-                            var pinned = CloudTrustedDevice.PinNew(
-                                remoteKey.DeviceId,
-                                remoteKey.DisplayName,
-                                remoteKey.Platform,
-                                remoteKey.PublicKeyBase64,
-                                fingerprint,
+                        var pinned = CloudTrustedDevice.PinNew(
+                            targetKey.DeviceId,
+                            targetKey.DisplayName,
+                            targetKey.Platform,
+                            targetKey.PublicKeyBase64,
+                            fingerprint,
+                            nowUtc,
+                            approvedByParent: true);
+                        await _trustedDevices.UpsertAsync(pinned, cancellationToken).ConfigureAwait(false);
+                        await WriteAuditAsync(
+                                AuditActor.Parent,
+                                AuditEventType.SnapshotRecipientKeyPinned,
+                                "Auto-approved the X25519 snapshot key of the phone paired in Parent Mode.",
                                 nowUtc,
-                                approvedByParent: true);
-                            await _trustedDevices.UpsertAsync(pinned, cancellationToken).ConfigureAwait(false);
-                            await WriteAuditAsync(
-                                    AuditActor.Parent,
-                                    AuditEventType.SnapshotRecipientKeyPinned,
-                                    "Pinned initial X25519 snapshot key during Parent Mode authorized pairing/consent.",
-                                    nowUtc,
-                                    new
-                                    {
-                                        deviceId = remoteKey.DeviceId,
-                                        displayName = pinned.DisplayName,
-                                        shortFingerprint = ShortFingerprint(fingerprint),
-                                    },
-                                    cancellationToken)
-                                .ConfigureAwait(false);
-                        }
+                                new
+                                {
+                                    deviceId = targetKey.DeviceId,
+                                    displayName = pinned.DisplayName,
+                                    shortFingerprint = ShortFingerprint(fingerprint),
+                                    autoApproved = true,
+                                },
+                                cancellationToken)
+                            .ConfigureAwait(false);
+                    }
+                    else if (existing.ApprovedByParentAtUtc is null
+                        || !existing.IsActive
+                        || !string.Equals(
+                            existing.SnapshotPublicKeyBase64,
+                            targetKey.PublicKeyBase64,
+                            StringComparison.Ordinal))
+                    {
+                        var approved = existing.ApproveRotatedKey(
+                            targetKey.PublicKeyBase64,
+                            fingerprint,
+                            targetKey.DisplayName,
+                            nowUtc);
+                        await _trustedDevices.UpsertAsync(approved, cancellationToken).ConfigureAwait(false);
+                        await WriteAuditAsync(
+                                AuditActor.Parent,
+                                AuditEventType.SnapshotRecipientKeyPinned,
+                                "Auto-approved the rotated X25519 snapshot key of the phone paired in Parent Mode.",
+                                nowUtc,
+                                new
+                                {
+                                    deviceId = targetKey.DeviceId,
+                                    displayName = approved.DisplayName,
+                                    shortFingerprint = ShortFingerprint(fingerprint),
+                                    autoApproved = true,
+                                    rotatedKey = true,
+                                },
+                                cancellationToken)
+                            .ConfigureAwait(false);
                     }
                 }
             }
