@@ -7,6 +7,37 @@ và dự án tuân theo [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ---
 
+## [2.7.0-rc.3] — 2026-12-14
+
+> **Bản demo dự thi (release candidate 3):** phát hành dưới dạng GitHub **pre-release** để demo/dự thi,
+> **không phải bản thương mại**. Bản desktop prerelease chưa được ký số và chưa ghim khóa Ed25519
+> production nên tính năng bản quyền/lease offline bị tắt an toàn (fail-closed). Luôn đối chiếu SHA-256
+> với `SHA256SUMS.txt` và chỉ cài từ kênh phát hành chính thức.
+
+### Added (Cloud Relay, ghép nối đa máy & an toàn dữ liệu — #234, #235)
+
+- **Ghép nối đa thiết bị cùng gia đình (`#234`):** điện thoại thứ hai xác thực same-origin để gia nhập gia đình hiện có mà không tự thu hồi thiết bị cũ; neo HMAC của bản dùng thử được lưu bền qua khởi động lại và kế thừa khi nhận nuôi thiết bị; giành lại cùng gia đình idempotent, giới hạn thiết bị theo gói và chống reset bản dùng thử; chuyển trạng thái ghép nối nguyên tử trên HTTP, WebSocket và phiên đăng nhập.
+- **Gia cố Cloud Relay (`#235`, `#233`):** bọc ghi SQLite bằng `BEGIN IMMEDIATE` chống tranh chấp đồng thời, rate-limit pre-auth cho `X-School-Admin-Key` / `X-Platform-Admin-Key`, giới hạn ghế và tần suất trường học; wake dispatch WebPush khi đăng ký từ trạng thái `no_transport`; lệnh từ xa hết hạn theo transaction với cửa sổ `PayloadReadyAtUtc` 15 giây.
+- **Snapshot E2EE trên RAM (`#233`):** ngân sách JPEG thích ứng, zero toàn bộ vùng đệm `CameraFrame`, audit sau khi chụp thất bại, giải mã manifest không tạo chuỗi Base64 lớn và theo dõi `FLAG_SECURE` đúng vòng đời; thêm kiểm thử biên 60 giây và foreground cancel.
+
+### Added (Mobile Parent, bảo mật cục bộ & chống hồi quy — #228, #229, #230, #231, #232, #236)
+
+- **Mobile (`#236`, `#232`):** cập nhật badge trên UI thread, hủy yêu cầu chụp khi đóng trang trước khi đốt blob, khóa Paywall khi back, chọn gói và xóa VietQR cũ; đồng bộ `ParentDataCache`, cô lập tải đa máy/gia đình khi chuyển nhanh; thêm bộ chọn điều khiển nhiều máy tính, chuẩn hóa timezone dạng offset và bảo toàn consent của điện thoại thứ hai.
+- **Desktop & Windows Service (`#228`, `#229`, `#230`):** cập nhật đích danh `AppSettings`/`StudySessions` bằng `ExecuteUpdateAsync` để không ghi đè toàn hàng giữa tiến trình; khôi phục làm mới lease Ed25519 sau NTP rollback; tắt máy an toàn qua MSI MajorUpgrade và relaunch `/qb!`; sắp xếp SemVer prerelease của updater; ổn định `WindowViewportSizer` đa màn hình và dán mã khôi phục.
+- **Chú ý & chặn web (`#231`):** FaceMesh 478 điểm dùng ROI vuông, hợp nhất head-pose với bù trung tính mống mắt khi hiệu chuẩn, chuyển tiếp buồn ngủ tức thời và tôn trọng công tắc ngáp; chuẩn hóa hậu tố `.exe` khi so khớp tiến trình; nâng quy tắc chatbot AI lên `Suffix` và giữ thiết lập của phụ huynh.
+
+### Fixed & Hardening (Landing, CI/CD & vận hành)
+
+- **Landing page:** giao diện macOS Sequoia graphite, chế độ Sáng/Tối/Auto đổi trong một frame và theo OS, shell mobile dưới 768px, sitemap 18 route song ngữ, asset băm nội dung, sửa hydration React 19 và regex nginx cho asset băm.
+- **CI/CD & vận hành:** đồng bộ draft release và cổng môi trường fail-fast giữa desktop/mobile, ga CI Cloud theo paths và GHCR, script backup/restore phân tích `.env` an toàn và hỗ trợ VPS mới, xử lý CRLF khi giải mã keystore Android.
+
+### Breaking changes
+
+- Không có thay đổi phá vỡ tương thích API đồng bộ báo cáo và thông báo đẩy so với `2.7.0-rc.2`.
+- Bản build Release Desktop từ `2.7.0` vẫn yêu cầu khóa công khai Ed25519 sản xuất được ghim khi build; bản prerelease demo này không ghim khóa nên các tính năng bản quyền/lease offline bị tắt fail-closed cho đến khi cấu hình `LICENSE_PINNED_PUBLIC_KEY_BASE64`.
+
+---
+
 ## [2.7.0-rc.2] — 2026-12-13
 
 > **Bản demo dự thi (release candidate 2):** phát hành dưới dạng GitHub **pre-release** để demo/dự thi,
