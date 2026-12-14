@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using EduFocus.Parent.Core;
 using EduFocus.Parent.Core.Pairing;
+using EduFocus.Parent.Core.Presentation;
 using EduFocus.Parent.Core.Settings;
 
 namespace EduFocus.Parent.App.ViewModels;
