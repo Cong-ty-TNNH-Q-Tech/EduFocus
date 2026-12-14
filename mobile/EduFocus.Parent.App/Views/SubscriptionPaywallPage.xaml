@@ -171,11 +171,6 @@
 
                         <Border Style="{StaticResource SoftCardBorder}" Padding="12">
                             <VerticalStackLayout Spacing="4">
-                                <Label Text="{Binding CheckoutAccountNameText}"
-                                       FontSize="13"
-                                       FontAttributes="Bold" />
-                                <Label Text="{Binding CheckoutBankText}"
-                                       Style="{StaticResource CaptionLabel}" />
                                 <Label Text="{Binding CheckoutTransferContentText, StringFormat='Nội dung CK: {0}'}"
                                        FontSize="13"
                                        FontAttributes="Bold" />

@@ -104,8 +104,6 @@ public sealed partial class SubscriptionPaywallViewModel : ObservableObject, IDi
     [ObservableProperty] private CheckoutSessionDto? _activeCheckout;
     [ObservableProperty] private string _qrPayload = string.Empty;
     [ObservableProperty] private string _checkoutAmountText = string.Empty;
-    [ObservableProperty] private string _checkoutBankText = string.Empty;
-    [ObservableProperty] private string _checkoutAccountNameText = string.Empty;
     [ObservableProperty] private string _checkoutTransferContentText = string.Empty;
     [ObservableProperty] private string _checkoutOrderCodeText = string.Empty;
     [ObservableProperty] private bool _isSandboxCheckout;
@@ -315,8 +313,6 @@ public sealed partial class SubscriptionPaywallViewModel : ObservableObject, IDi
             ActiveCheckout = session;
             QrPayload = session.QrPayload;
             CheckoutAmountText = FormatVnd(session.AmountVnd);
-            CheckoutBankText = $"BIN {session.BankBin} · STK: {session.AccountNumber}";
-            CheckoutAccountNameText = session.AccountName;
             CheckoutTransferContentText = session.TransferContent;
             CheckoutOrderCodeText = session.OrderCode.ToString(CultureInfo.InvariantCulture);
             IsSandboxCheckout = session.IsSandbox;
@@ -883,8 +879,6 @@ public sealed partial class SubscriptionPaywallViewModel : ObservableObject, IDi
         ActiveCheckout = null;
         QrPayload = string.Empty;
         CheckoutAmountText = string.Empty;
-        CheckoutBankText = string.Empty;
-        CheckoutAccountNameText = string.Empty;
         CheckoutTransferContentText = string.Empty;
         CheckoutOrderCodeText = string.Empty;
         IsSandboxCheckout = false;
