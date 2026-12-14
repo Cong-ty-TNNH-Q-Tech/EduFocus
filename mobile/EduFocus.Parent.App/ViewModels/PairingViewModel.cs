@@ -213,7 +213,7 @@ public sealed partial class PairingViewModel : ObservableObject
         CodeInput = payload.Code;
         NotifyServerUrlState();
         SetStatus(
-            $"Đã nhận liên kết ghép nối ({payload.CloudBaseUrl}). Kiểm tra mã rồi bấm “Ghép nối” để hoàn tất.",
+            "Đã nhận liên kết ghép nối. Kiểm tra mã rồi bấm “Ghép nối” để hoàn tất.",
             false);
     }
 
