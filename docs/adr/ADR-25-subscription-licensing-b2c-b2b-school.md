@@ -29,7 +29,7 @@ Hệ thống kiểm tra quyền tính năng dựa trên tập cờ quyền (`Ent
 | **Truy cập App Phụ huynh Android (`mobile_app_access`)** | ✅ Đầy đủ | 🔒 Khóa màn hình Paywall (chỉ cho phép Xem gói / Nhập mã trường / Xóa dữ liệu `XÓA`) | ✅ Đầy đủ (tối đa 3 PC + 3 Điện thoại) | ✅ Đầy đủ (1–2 PC học sinh + 2 Điện thoại phụ huynh / 1 suất ghế) |
 | **Thông báo đẩy WSS & Điều khiển bật/tắt từ xa (`remote_control`)** | ✅ Đầy đủ | 🔒 Yêu cầu kích hoạt gói | ✅ Đầy đủ | ✅ Đầy đủ |
 | **AI Ánh mắt (Iris Gaze) & Nhận dạng Ngáp (`advanced_attention_ai`)** | ✅ Đầy đủ | 🔒 Tự lùi về Head-Pose cơ bản | ✅ Đầy đủ | ✅ Đầy đủ |
-| **Xem nhanh Màn hình & Webcam E2EE (`live_snapshot`)** | ✅ (Giới hạn 3 lần/ngày) | 🔒 Yêu cầu kích hoạt gói | ✅ Đầy đủ (6 lần/giờ, E2EE) | ✅ Theo chính sách gói trường (chỉ Phụ huynh đã ghép nối được xem!) |
+| **Xem nhanh Màn hình & Webcam E2EE (`live_snapshot`)** | ✅ (Giới hạn 30 lần/ngày) | 🔒 Yêu cầu kích hoạt gói | ✅ Đầy đủ (6 lần/giờ, E2EE) | ✅ Theo chính sách gói trường (chỉ Phụ huynh đã ghép nối được xem!) |
 | **Báo cáo 30–365 ngày & Xuất CSV (`extended_reports`)** | ✅ Đầy đủ | 🔒 Chỉ xem tóm tắt ngày hôm nay trên PC | ✅ Đầy đủ | ✅ Đầy đủ |
 
 > **Chính sách tuân thủ quyền dữ liệu khi hết hạn gói (`GDPR / NĐ 13/2023 Compliance`):**

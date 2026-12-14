@@ -372,7 +372,7 @@ public sealed class LiveSnapshotService : ILiveSnapshotService
                 var rateMsg = rateLimited.Code switch
                 {
                     "trial_snapshot_limit_reached" or "trial_snapshot_daily_cap" =>
-                        "Gói dùng thử giới hạn tối đa 3 lượt xem nhanh mỗi ngày. Nâng cấp Gói Gia đình để mở hạn mức 6 lượt/giờ.",
+                        "Gói dùng thử giới hạn tối đa 30 lượt xem nhanh mỗi ngày. Nâng cấp Gói Gia đình để mở hạn mức 6 lượt/giờ.",
                     "rate_limited" or "snapshot_hourly_cap" =>
                         "Gia đình đã đạt giới hạn tối đa 6 lượt xem nhanh trong 1 giờ để tôn trọng không gian học tập. Vui lòng thử lại sau.",
                     _ =>

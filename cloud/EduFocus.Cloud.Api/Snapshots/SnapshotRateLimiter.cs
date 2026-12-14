@@ -9,7 +9,7 @@ namespace EduFocus.Cloud.Api.Snapshots;
 /// Enforces strict anti-abuse snapshot limits per family (<c>ADR-24 §2 S3</c>, <c>ADR-25 §2</c>):
 /// 1. Hard 60-second cooldown between snapshot commands (<c>1 / 60s</c>).
 /// 2. Maximum 6 snapshot commands per rolling 1-hour window (<c>6 / hour</c>).
-/// 3. Trial families (<c>trial_family</c>) are capped at 3 snapshot commands per 24 hours.
+/// 3. Trial families (<c>trial_family</c>) are capped at 30 snapshot commands per 24 hours.
 /// </summary>
 public sealed class SnapshotRateLimiter
 {
@@ -19,7 +19,7 @@ public sealed class SnapshotRateLimiter
     private static readonly TimeSpan SweepInterval = TimeSpan.FromMinutes(10);
 
     public const int MaxPerHour = 6;
-    public const int MaxPerDayTrial = 3;
+    public const int MaxPerDayTrial = 30;
 
     private readonly ConcurrentDictionary<Guid, FamilyWindow> _windows = new();
     private long _lastSweepUtcTicks;
@@ -84,7 +84,7 @@ public sealed class SnapshotRateLimiter
                     return ApiResults.Error(
                         StatusCodes.Status429TooManyRequests,
                         "trial_snapshot_limit_reached",
-                        "Gói dùng thử giới hạn tối đa 3 lần xem ảnh nhanh mỗi ngày. Nâng cấp Gói Gia đình để mở hạn mức 6 lần/giờ.");
+                        "Gói dùng thử giới hạn tối đa 30 lần xem ảnh nhanh mỗi ngày. Nâng cấp Gói Gia đình để mở hạn mức 6 lần/giờ.");
                 }
 
                 bucket.Timestamps.Add(nowUtc);

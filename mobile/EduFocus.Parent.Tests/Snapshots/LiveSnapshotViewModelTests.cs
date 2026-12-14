@@ -219,7 +219,7 @@ public sealed class LiveSnapshotViewModelTests
     {
         var holdTimers = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        // 1. Server 429 "trial_snapshot_limit_reached" displays 3/day message AND enables inline Upgrade CTA (IsPaywallRequired)
+        // 1. Server 429 "trial_snapshot_limit_reached" displays 30/day message AND enables inline Upgrade CTA (IsPaywallRequired)
         var trialHarness = new SnapshotMobileHarness(customVmDelay: (_, ct) => holdTimers.Task.WaitAsync(ct));
         trialHarness.Api.CreateCommandException = new CloudApiException(
             429,
@@ -230,7 +230,7 @@ public sealed class LiveSnapshotViewModelTests
         await trialHarness.ViewModel.CaptureNowCommand.ExecuteAsync(null);
         Assert.True(trialHarness.ViewModel.HasError);
         Assert.True(trialHarness.ViewModel.IsPaywallRequired);
-        Assert.Contains("3 lượt", trialHarness.ViewModel.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("30 lượt", trialHarness.ViewModel.ErrorMessage, StringComparison.OrdinalIgnoreCase);
 
         // 2. Server 429 "rate_limited" displays 6/hour message WITHOUT forcing paywall CTA
         var hourlyHarness = new SnapshotMobileHarness(customVmDelay: (_, ct) => holdTimers.Task.WaitAsync(ct));
